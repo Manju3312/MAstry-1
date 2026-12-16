@@ -96,6 +96,8 @@ def main() -> int:
     try:
         api_env = os.environ.copy()
         api_env["WEB_ORIGIN"] = f"http://localhost:{web_port}"
+        existing_pp = api_env.get("PYTHONPATH", "")
+        api_env["PYTHONPATH"] = os.pathsep.join([str(ROOT_DIR), str(API_DIR)] + ([existing_pp] if existing_pp else []))
         api_cmd = [uv, "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(api_port)]
         if not args.prod:
             api_cmd.append("--reload")
@@ -105,9 +107,9 @@ def main() -> int:
         web_env["NEXT_PUBLIC_API_BASE_URL"] = f"http://localhost:{api_port}"
         if args.prod:
             subprocess.run([pnpm, "build"], cwd=str(WEB_DIR), env=web_env, check=True)
-            web_cmd = [pnpm, "start", "--", "--port", str(web_port)]
+            web_cmd = [pnpm, "start", "-p", str(web_port)]
         else:
-            web_cmd = [pnpm, "dev", "--", "--port", str(web_port)]
+            web_cmd = [pnpm, "dev", "-p", str(web_port)]
         spawn("web", web_cmd, WEB_DIR, web_env)
 
         print(f"[runner] Website: http://localhost:{web_port} | API: http://localhost:{api_port} (Docs: /docs)")
