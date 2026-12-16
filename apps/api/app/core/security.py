@@ -10,6 +10,51 @@ import jwt
 from app.core.config import settings
 
 
+PERSONAL_EMAIL_DOMAINS: frozenset[str] = frozenset({
+    "gmail.com",
+    "googlemail.com",
+    "yahoo.com",
+    "yahoo.co.in",
+    "yahoo.in",
+    "ymail.com",
+    "rocketmail.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "msn.com",
+    "icloud.com",
+    "me.com",
+    "mac.com",
+    "proton.me",
+    "protonmail.com",
+    "pm.me",
+    "rediffmail.com",
+    "aol.com",
+    "zoho.com",
+    "gmx.com",
+    "mail.com",
+    "yandex.com",
+    "tutanota.com",
+    "fastmail.com",
+})
+
+
+def is_personal_email_domain(email: str) -> bool:
+    domain = email.lower().strip().rsplit("@", 1)[-1] if "@" in email else ""
+    return domain in PERSONAL_EMAIL_DOMAINS
+
+
+def validate_role_email(email: str, account_type: str) -> str | None:
+    """Students may use any valid email; recruiter/employer/institution must use dedicated org/school domains."""
+    if account_type in {"recruiter", "employer", "institution"} and is_personal_email_domain(email):
+        return (
+            "Recruiter, Employer, and Institution accounts must use an official organization or "
+            "school/college domain email (personal webmail like @gmail.com is not permitted). "
+            "Students can sign up or log in with any email."
+        )
+    return None
+
+
 @lru_cache(maxsize=4)
 def _jwks_client(url: str) -> jwt.PyJWKClient:
     return jwt.PyJWKClient(url)

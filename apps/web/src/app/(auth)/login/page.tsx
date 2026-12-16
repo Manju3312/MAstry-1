@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { OAuthButtons } from "@/components/OAuthButtons";
 import { apiFetch, setSessionToken } from "@/lib/api";
 
 export default function LoginPage() {
@@ -51,6 +52,7 @@ export default function LoginPage() {
           {busy ? "Signing in..." : "Sign in"}
         </button>
       </form>
+      <OAuthButtons mode="login" onError={setErr} />
       <div className="mt-4 flex justify-between text-xs text-[var(--mastry-muted)]">
         <Link href="/forgot-password" className="hover:text-[#075BCC]">Forgot password?</Link>
         <Link href="/signup" className="font-semibold text-[#075BCC]">Create account</Link>

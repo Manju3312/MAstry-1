@@ -23,6 +23,14 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class OAuthExchangeRequest(BaseModel):
+    access_token: str = Field(min_length=10)
+    account_type: str = Field(default="student")
+    accepted_terms: bool = True
+    organization_name: str | None = None
+    organization_website: str | None = None
+
+
 class VerifyEmailRequest(BaseModel):
     code: str = Field(min_length=4, max_length=12)
 

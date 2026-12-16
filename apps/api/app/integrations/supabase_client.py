@@ -82,6 +82,36 @@ def update_supabase_auth_password(user_id: str, new_password: str) -> None:
         logger.warning("Supabase Auth password update skipped: %s", exc)
 
 
+def verify_supabase_access_token(access_token: str) -> dict[str, Any] | None:
+    client = get_supabase_admin()
+    if not client:
+        return None
+    try:
+        res = client.auth.get_user(access_token)
+        if not res or not res.user or not res.user.email:
+            return None
+        meta = res.user.user_metadata or {}
+        return {
+            "id": str(res.user.id),
+            "email": res.user.email.lower().strip(),
+            "full_name": str(meta.get("full_name") or meta.get("name") or res.user.email.split("@")[0]).strip(),
+            "email_confirmed": bool(res.user.email_confirmed_at),
+        }
+    except Exception as exc:
+        logger.warning("Supabase access token verification failed: %s", exc)
+        return None
+
+
+def delete_supabase_auth_user(user_id: str) -> None:
+    client = get_supabase_admin()
+    if not client:
+        return
+    try:
+        client.auth.admin.delete_user(user_id)
+    except Exception as exc:
+        logger.warning("Supabase Auth cleanup skipped: %s", exc)
+
+
 def upload_resume_object(object_path: str, content: bytes, content_type: str) -> dict:
     client = get_supabase_admin()
     bucket = (settings.supabase_storage_bucket or "resumes").strip()

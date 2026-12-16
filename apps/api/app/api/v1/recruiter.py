@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.auth.dependencies import get_member_org, require_roles, require_verified_org
 from app.core.database import get_db
+from app.core.security import validate_role_email
 from app.models.entities import (
     Application,
     ApplicationAnswer,
@@ -240,6 +241,8 @@ def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(requir
     org = db.get(Organization, om.organization_id)
     if not org:
         raise HTTPException(404, "Organization not found.")
+    if payload.official_email and (domain_err := validate_role_email(payload.official_email, "recruiter")):
+        raise HTTPException(422, domain_err)
     for field in ("name", "legal_name", "website", "official_email", "industry", "company_size", "city", "state", "description"):
         val = getattr(payload, field)
         if val is not None:

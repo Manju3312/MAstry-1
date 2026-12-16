@@ -8,13 +8,15 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import get_current_user, serialize_user_roles
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import create_access_token, hash_password, validate_role_email, verify_password
 from app.integrations.email import email_configured, send_transactional_email
 from app.integrations.supabase_client import (
     confirm_supabase_auth_email,
     create_supabase_auth_user,
+    delete_supabase_auth_user,
     supabase_admin_configured,
     update_supabase_auth_password,
+    verify_supabase_access_token,
 )
 from app.models.entities import (
     AuditLog,
@@ -31,6 +33,7 @@ from app.models.entities import (
 from app.schemas.payloads import (
     ForgotPasswordRequest,
     LoginRequest,
+    OAuthExchangeRequest,
     ResetPasswordRequest,
     SignupRequest,
     VerifyEmailRequest,
@@ -89,6 +92,10 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
         raise HTTPException(409, "An account with this email already exists.")
     if payload.account_type == "admin":
         raise HTTPException(403, "Admin accounts cannot be self-registered.")
+    if payload.account_type not in {"student", "recruiter", "employer", "institution"}:
+        raise HTTPException(422, "Invalid account type.")
+    if domain_err := validate_role_email(email, payload.account_type):
+        raise HTTPException(422, domain_err)
     if not payload.accepted_terms:
         raise HTTPException(422, "You must accept the Privacy Policy and Terms of Service.")
     if payload.is_minor and not payload.guardian_email:
@@ -217,6 +224,112 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     token = create_access_token(user.id, user.account_type)
     _set_auth_cookie(response, token)
     return {"access_token": token, "user": _serialize_user(db, user)}
+
+
+@router.post("/oauth/exchange")
+def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    verified = verify_supabase_access_token(payload.access_token)
+    if not verified:
+        raise HTTPException(401, "Invalid or expired OAuth session token from Supabase.")
+
+    supa_uid = verified["id"]
+    email = verified["email"]
+    full_name = verified["full_name"] or email.split("@")[0]
+
+    user = db.get(Profile, supa_uid) or db.query(Profile).filter_by(email=email).first()
+    if user and user.status != "active":
+        raise HTTPException(403, "Account is suspended or deleted.")
+
+    has_role_setup = bool(
+        user
+        and (
+            db.query(StudentProfile).filter_by(user_id=user.id).first() is not None
+            or db.query(OrganizationMember).filter_by(user_id=user.id).first() is not None
+            or user.account_type == "admin"
+        )
+    )
+
+    is_new_user = not has_role_setup
+    if is_new_user:
+        if payload.account_type == "admin":
+            raise HTTPException(403, "Admin accounts cannot be self-registered via OAuth.")
+        target_type = payload.account_type if payload.account_type in {"student", "recruiter", "employer", "institution"} else "student"
+        if domain_err := validate_role_email(email, target_type):
+            if user:
+                db.query(UserRole).filter_by(user_id=user.id).delete()
+                db.delete(user)
+                db.commit()
+            delete_supabase_auth_user(supa_uid)
+            raise HTTPException(422, domain_err)
+
+        if not user:
+            user = Profile(
+                id=supa_uid,
+                email=email,
+                password_hash=hash_password(secrets.token_urlsafe(24)),
+                full_name=full_name,
+                account_type=target_type,
+                email_verified=verified["email_confirmed"] or True,
+            )
+            db.add(user)
+        else:
+            user.account_type = target_type
+            user.full_name = user.full_name or full_name
+            user.email_verified = True
+        db.flush()
+
+        role_name = {
+            "student": "student",
+            "recruiter": "recruiter",
+            "employer": "employer_admin",
+            "institution": "institution_admin",
+        }.get(target_type, "student")
+        role = db.query(Role).filter_by(name=role_name).first()
+        if role:
+            db.query(UserRole).filter_by(user_id=user.id).delete()
+            db.add(UserRole(
+                user_id=user.id,
+                role_id=role.id,
+                status="active" if role_name == "student" else "pending",
+            ))
+
+        ip = request.client.host if request.client else None
+        if not db.query(UserConsent).filter_by(user_id=user.id, consent_type="privacy_policy").first():
+            db.add(UserConsent(user_id=user.id, consent_type="privacy_policy", granted=payload.accepted_terms, ip_address=ip))
+            db.add(UserConsent(user_id=user.id, consent_type="terms_of_service", granted=payload.accepted_terms, ip_address=ip))
+
+        if role_name == "student":
+            db.add(StudentProfile(user_id=user.id, onboarding_completed=False, onboarding_step=1))
+        else:
+            org_name = (payload.organization_name or f"{full_name}'s Organization").strip()
+            slug = f"{org_name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(3)}"
+            org = Organization(
+                kind="institution" if role_name == "institution_admin" else "employer",
+                name=org_name,
+                legal_name=org_name,
+                slug=slug,
+                website=payload.organization_website,
+                official_email=email,
+                verification_status="pending",
+                created_by=user.id,
+            )
+            db.add(org)
+            db.flush()
+            db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role=role_name, status="pending"))
+            db.add(OrganizationVerification(organization_id=org.id, submitted_by=user.id, status="pending"))
+
+        db.add(AuditLog(actor_user_id=user.id, action="user_oauth_signup", resource_type="profile", resource_id=user.id, detail={"account_type": target_type}))
+        db.commit()
+    else:
+        assert user is not None
+        if verified["email_confirmed"] and not user.email_verified:
+            user.email_verified = True
+            db.commit()
+
+    assert user is not None
+    token = create_access_token(user.id, user.account_type)
+    _set_auth_cookie(response, token)
+    return {"access_token": token, "user": _serialize_user(db, user), "is_new_user": is_new_user}
 
 
 @router.post("/logout")

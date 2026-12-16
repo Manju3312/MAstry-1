@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { OAuthButtons } from "@/components/OAuthButtons";
 import { apiFetch, setSessionToken } from "@/lib/api";
+import { validateRoleEmail } from "@/lib/emailPolicy";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -17,8 +19,22 @@ export default function SignupPage() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const isOrgRole = accountType !== "student";
+  const emailPlaceholder =
+    accountType === "student"
+      ? "Any email address (Gmail, college, etc.)"
+      : accountType === "institution"
+        ? "Official institution email (e.g. tpo@college.ac.in)"
+        : "Official work email (e.g. hr@company.com)";
+
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const domainError = validateRoleEmail(email, accountType);
+    if (domainError) {
+      setErr(domainError);
+      return;
+    }
+
     setBusy(true);
     setErr("");
     try {
@@ -57,18 +73,28 @@ export default function SignupPage() {
           <button
             key={t.k}
             type="button"
-            onClick={() => setAccountType(t.k)}
+            onClick={() => {
+              setAccountType(t.k);
+              setErr("");
+            }}
             className={`rounded-xl border px-3 py-2 text-xs font-bold ${accountType === t.k ? "border-[#075BCC] bg-[#EFF8FF] text-[#075BCC]" : "border-[var(--mastry-border)]"}`}
           >
             {t.l}
           </button>
         ))}
       </div>
+
+      <div className={`mt-3 rounded-xl px-3 py-2 text-[11px] font-medium ${isOrgRole ? "bg-[#C47A13]/10 text-[#C47A13]" : "bg-[#138A62]/10 text-[#138A62]"}`}>
+        {isOrgRole
+          ? "Dedicated organization or school/college domain email required (e.g. name@company.com or tpo@college.edu). Personal @gmail.com / @yahoo.com addresses are blocked."
+          : "Students can sign up or sign in with any valid email address (Gmail, Outlook, college email, etc.)."}
+      </div>
+
       <form onSubmit={submit} className="mt-4 space-y-3">
         <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full name" className="w-full rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm" />
-        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" className="w-full rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm" />
+        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={emailPlaceholder} className="w-full rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm" />
         <input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 8 chars)" className="w-full rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm" />
-        {accountType !== "student" && (
+        {isOrgRole && (
           <>
             <input required value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="Organization / College name" className="w-full rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm" />
             <input value={orgWebsite} onChange={(e) => setOrgWebsite(e.target.value)} placeholder="Official website (https://...)" className="w-full rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm" />
@@ -83,6 +109,14 @@ export default function SignupPage() {
           {busy ? "Creating account..." : "Create Account"}
         </button>
       </form>
+      <OAuthButtons
+        mode="signup"
+        accountType={accountType}
+        organizationName={orgName}
+        organizationWebsite={orgWebsite}
+        acceptedTerms={accepted}
+        onError={setErr}
+      />
       <p className="mt-4 text-center text-xs text-[var(--mastry-muted)]">
         Already registered? <Link href="/login" className="font-semibold text-[#075BCC]">Sign in</Link>
       </p>

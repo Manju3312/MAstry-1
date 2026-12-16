@@ -150,3 +150,101 @@ def test_real_mode_bootstrap_and_integration_guards():
         assert upload_resume_object("u/test.txt", b"hi", "text/plain")["uploaded"] is False
     finally:
         settings.supabase_secret_key, settings.supabase_service_role_key = prev_sec, prev_srv
+
+
+def test_role_email_domain_policy_and_oauth_exchange(monkeypatch):
+    import uuid
+    import app.api.v1.auth as auth_router
+
+    with TestClient(app) as client:
+        # 1. Students can register with any personal email (@gmail.com, @yahoo.com, etc.)
+        stu = client.post(
+            "/api/v1/auth/signup",
+            json={
+                "full_name": "Gmail Student",
+                "email": f"stu-{os.getpid()}@gmail.com",
+                "password": "StrongPassword!1",
+                "account_type": "student",
+                "accepted_terms": True,
+            },
+        )
+        assert stu.status_code == 201
+
+        # 2. Recruiter, Employer, and Institution MUST use dedicated org/school domain emails
+        for role_type, domain in [("recruiter", "gmail.com"), ("employer", "yahoo.com"), ("institution", "outlook.com")]:
+            rejected = client.post(
+                "/api/v1/auth/signup",
+                json={
+                    "full_name": "Personal Email Attempt",
+                    "email": f"{role_type}-{os.getpid()}@{domain}",
+                    "password": "StrongPassword!1",
+                    "account_type": role_type,
+                    "accepted_terms": True,
+                    "organization_name": "Test Org",
+                },
+            )
+            assert rejected.status_code == 422
+
+        # 3. Dedicated college domain for institution succeeds
+        inst = client.post(
+            "/api/v1/auth/signup",
+            json={
+                "full_name": "Campus TPO",
+                "email": f"tpo-{os.getpid()}@paruluniversity.ac.in",
+                "password": "StrongPassword!1",
+                "account_type": "institution",
+                "accepted_terms": True,
+                "organization_name": "Parul University",
+            },
+        )
+        assert inst.status_code == 201
+
+        # 4. OAuth exchange connects Supabase Auth user into DB while enforcing domain rules
+        oauth_stu_id = str(uuid.uuid4())
+        monkeypatch.setattr(
+            auth_router,
+            "verify_supabase_access_token",
+            lambda tok: {
+                "id": oauth_stu_id,
+                "email": f"oauth-stu-{os.getpid()}@gmail.com",
+                "full_name": "OAuth Gmail Student",
+                "email_confirmed": True,
+            }
+            if tok == "valid-stu-token"
+            else {
+                "id": str(uuid.uuid4()),
+                "email": f"oauth-hr-{os.getpid()}@gmail.com",
+                "full_name": "OAuth Gmail Recruiter",
+                "email_confirmed": True,
+            }
+            if tok == "bad-rec-token"
+            else None,
+        )
+
+        ok_oauth = client.post(
+            "/api/v1/auth/oauth/exchange",
+            json={"access_token": "valid-stu-token", "account_type": "student", "accepted_terms": True},
+        )
+        assert ok_oauth.status_code == 200
+        assert ok_oauth.json()["is_new_user"] is True
+        assert ok_oauth.json()["user"]["account_type"] == "student"
+
+        # Returning OAuth user gets existing profile cleanly
+        repeat_oauth = client.post(
+            "/api/v1/auth/oauth/exchange",
+            json={"access_token": "valid-stu-token", "account_type": "student", "accepted_terms": True},
+        )
+        assert repeat_oauth.status_code == 200
+        assert repeat_oauth.json()["is_new_user"] is False
+
+        # Recruiter OAuth with personal @gmail.com is rejected cleanly
+        bad_oauth = client.post(
+            "/api/v1/auth/oauth/exchange",
+            json={
+                "access_token": "bad-rec-token",
+                "account_type": "recruiter",
+                "accepted_terms": True,
+                "organization_name": "Acme",
+            },
+        )
+        assert bad_oauth.status_code == 422
