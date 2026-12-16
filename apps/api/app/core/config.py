@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
 
     database_url: str = "sqlite:///./data/mastry.db"
+    direct_url: str = ""
 
     jwt_secret: str = "mastry-local-development-secret-change-in-production-32chars"
     jwt_issuer: str = "mastry-platform"
@@ -25,6 +26,7 @@ class Settings(BaseSettings):
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
     supabase_jwt_secret: str = ""
+    supabase_jwks_url: str = ""
     supabase_storage_bucket: str = "resumes"
 
     web_origin: str = "http://localhost:3000"

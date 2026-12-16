@@ -434,6 +434,7 @@ CREATE TABLE IF NOT EXISTS applications (
     idempotency_key TEXT UNIQUE NOT NULL,
     status TEXT NOT NULL DEFAULT 'submitted',
     submitted_at TIMESTAMPTZ,
+    reminder_sent BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (user_id, job_id)

@@ -5,8 +5,14 @@ import hashlib
 import hmac
 import os
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import jwt
 from app.core.config import settings
+
+
+@lru_cache(maxsize=4)
+def _jwks_client(url: str) -> jwt.PyJWKClient:
+    return jwt.PyJWKClient(url)
 
 
 def hash_password(password: str) -> str:
@@ -48,6 +54,17 @@ def decode_access_token(token: str) -> dict:
             if issuer:
                 kwargs["issuer"] = issuer
             return jwt.decode(token, secret, **kwargs)
+        except jwt.PyJWTError as exc:
+            last_err = exc
+    if settings.supabase_jwks_url:
+        try:
+            signing_key = _jwks_client(settings.supabase_jwks_url).get_signing_key_from_jwt(token)
+            return jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=["ES256", "RS256"],
+                options={"verify_aud": False},
+            )
         except jwt.PyJWTError as exc:
             last_err = exc
     raise last_err or jwt.InvalidTokenError("Invalid token")

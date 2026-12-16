@@ -13,7 +13,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
 )
+
+UUIDStr = Uuid(as_uuid=False)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
@@ -29,7 +32,7 @@ def utcnow() -> datetime:
 # ----------------------------- IDENTITY -----------------------------
 class Profile(Base):
     __tablename__ = "profiles"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(300), nullable=False)
     full_name: Mapped[str] = mapped_column(String(180), nullable=False)
@@ -46,7 +49,7 @@ class Profile(Base):
 
 class Role(Base):
     __tablename__ = "roles"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
 
@@ -54,7 +57,7 @@ class Role(Base):
 class UserRole(Base):
     __tablename__ = "user_roles"
     __table_args__ = (UniqueConstraint("user_id", "role_id", name="uq_user_role"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     role_id: Mapped[str] = mapped_column(ForeignKey("roles.id", ondelete="CASCADE"), nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
@@ -64,7 +67,7 @@ class UserRole(Base):
 
 class UserConsent(Base):
     __tablename__ = "user_consents"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     consent_type: Mapped[str] = mapped_column(String(60), nullable=False)
     version: Mapped[str] = mapped_column(String(30), default="2026-01")
@@ -75,7 +78,7 @@ class UserConsent(Base):
 
 class EmailVerification(Base):
     __tablename__ = "email_verifications"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     code_hash: Mapped[str] = mapped_column(String(300), nullable=False)
     purpose: Mapped[str] = mapped_column(String(30), default="verify_email")
@@ -87,7 +90,7 @@ class EmailVerification(Base):
 # ----------------------------- STUDENT -----------------------------
 class Institution(Base):
     __tablename__ = "institutions"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(220), nullable=False)
     slug: Mapped[str] = mapped_column(String(220), unique=True, nullable=False)
     city: Mapped[str | None] = mapped_column(String(120))
@@ -123,7 +126,7 @@ class StudentProfile(Base):
 
 class Education(Base):
     __tablename__ = "educations"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     institution_name: Mapped[str] = mapped_column(String(220), nullable=False)
     degree: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -135,7 +138,7 @@ class Education(Base):
 
 class Experience(Base):
     __tablename__ = "experiences"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     company_name: Mapped[str] = mapped_column(String(220), nullable=False)
     title: Mapped[str] = mapped_column(String(180), nullable=False)
@@ -148,7 +151,7 @@ class Experience(Base):
 
 class Skill(Base):
     __tablename__ = "skills"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
     category: Mapped[str] = mapped_column(String(80), default="General")
 
@@ -156,7 +159,7 @@ class Skill(Base):
 class UserSkill(Base):
     __tablename__ = "user_skills"
     __table_args__ = (UniqueConstraint("user_id", "skill_id", name="uq_user_skill"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     skill_id: Mapped[str] = mapped_column(ForeignKey("skills.id", ondelete="CASCADE"), nullable=False)
     proficiency: Mapped[str] = mapped_column(String(24), default="intermediate")
@@ -165,7 +168,7 @@ class UserSkill(Base):
 
 class Project(Base):
     __tablename__ = "projects"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
@@ -176,7 +179,7 @@ class Project(Base):
 
 class Certification(Base):
     __tablename__ = "certifications"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     issuer: Mapped[str] = mapped_column(String(180), nullable=False)
@@ -187,7 +190,7 @@ class Certification(Base):
 # ----------------------------- ORGANIZATIONS -----------------------------
 class Organization(Base):
     __tablename__ = "organizations"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     kind: Mapped[str] = mapped_column(String(24), nullable=False)  # employer | institution
     name: Mapped[str] = mapped_column(String(220), nullable=False)
     legal_name: Mapped[str] = mapped_column(String(220), nullable=False)
@@ -208,7 +211,7 @@ class Organization(Base):
 class OrganizationMember(Base):
     __tablename__ = "organization_members"
     __table_args__ = (UniqueConstraint("organization_id", "user_id", name="uq_org_member"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     role: Mapped[str] = mapped_column(String(32), default="recruiter", nullable=False)
@@ -219,7 +222,7 @@ class OrganizationMember(Base):
 
 class OrganizationVerification(Base):
     __tablename__ = "organization_verifications"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
     submitted_by: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
     registration_ref: Mapped[str | None] = mapped_column(String(120))
@@ -234,7 +237,7 @@ class OrganizationVerification(Base):
 # ----------------------------- MARKETPLACE -----------------------------
 class JobSource(Base):
     __tablename__ = "job_sources"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
     source_type: Mapped[str] = mapped_column(String(32), default="native", nullable=False)
     sync_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -243,7 +246,7 @@ class JobSource(Base):
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (Index("ix_jobs_active", "status", "verification_status", "work_mode", "employment_type"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
     source_id: Mapped[str | None] = mapped_column(ForeignKey("job_sources.id"))
     created_by: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
@@ -280,7 +283,7 @@ class Job(Base):
 class JobSkill(Base):
     __tablename__ = "job_skills"
     __table_args__ = (UniqueConstraint("job_id", "skill_name", name="uq_job_skill"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     skill_name: Mapped[str] = mapped_column(String(100), nullable=False)
     is_required: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -288,7 +291,7 @@ class JobSkill(Base):
 
 class JobStatusHistory(Base):
     __tablename__ = "job_status_history"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     previous_status: Mapped[str | None] = mapped_column(String(30))
     new_status: Mapped[str] = mapped_column(String(30), nullable=False)
@@ -300,7 +303,7 @@ class JobStatusHistory(Base):
 class SavedJob(Base):
     __tablename__ = "saved_jobs"
     __table_args__ = (UniqueConstraint("user_id", "job_id", name="uq_saved_job"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -308,7 +311,7 @@ class SavedJob(Base):
 
 class Opportunity(Base):
     __tablename__ = "opportunities"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     title: Mapped[str] = mapped_column(String(220), nullable=False)
     slug: Mapped[str] = mapped_column(String(240), unique=True, nullable=False)
     category: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -325,7 +328,7 @@ class Opportunity(Base):
 # ----------------------------- RESUME CENTER -----------------------------
 class Resume(Base):
     __tablename__ = "resumes"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(220), nullable=False)
     file_name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -341,7 +344,7 @@ class Resume(Base):
 
 class ResumeFact(Base):
     __tablename__ = "resume_facts"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     resume_id: Mapped[str] = mapped_column(ForeignKey("resumes.id", ondelete="CASCADE"), nullable=False)
     fact_type: Mapped[str] = mapped_column(String(40), nullable=False)
     fact_text: Mapped[str] = mapped_column(Text, nullable=False)
@@ -350,7 +353,7 @@ class ResumeFact(Base):
 
 class ResumeVersion(Base):
     __tablename__ = "resume_versions"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     resume_id: Mapped[str] = mapped_column(ForeignKey("resumes.id", ondelete="CASCADE"), nullable=False)
     job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
@@ -368,7 +371,7 @@ class ResumeVersion(Base):
 
 class ResumeAnalysis(Base):
     __tablename__ = "resume_analysis"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     resume_id: Mapped[str] = mapped_column(ForeignKey("resumes.id", ondelete="CASCADE"), nullable=False)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     ats_score: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -382,7 +385,7 @@ class ResumeAnalysis(Base):
 class JobMatch(Base):
     __tablename__ = "job_matches"
     __table_args__ = (UniqueConstraint("user_id", "job_id", name="uq_job_match"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     match_score: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -395,7 +398,7 @@ class JobMatch(Base):
 
 class AgentRun(Base):
     __tablename__ = "agent_runs"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="running")
@@ -409,7 +412,7 @@ class AgentRun(Base):
 
 class AgentStep(Base):
     __tablename__ = "agent_steps"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False)
     step_order: Mapped[int] = mapped_column(Integer, nullable=False)
     step_name: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -421,7 +424,7 @@ class AgentStep(Base):
 
 class AgentApproval(Base):
     __tablename__ = "agent_approvals"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
@@ -434,7 +437,7 @@ class AgentApproval(Base):
 
 class AgentToolExecution(Base):
     __tablename__ = "agent_tool_executions"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False)
     tool_name: Mapped[str] = mapped_column(String(100), nullable=False)
     input_json: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -448,7 +451,7 @@ class AgentToolExecution(Base):
 class Application(Base):
     __tablename__ = "applications"
     __table_args__ = (UniqueConstraint("user_id", "job_id", name="uq_application"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
@@ -465,7 +468,7 @@ class Application(Base):
 
 class ApplicationAnswer(Base):
     __tablename__ = "application_answers"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     application_id: Mapped[str] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
     answer_text: Mapped[str] = mapped_column(Text, nullable=False)
@@ -474,7 +477,7 @@ class ApplicationAnswer(Base):
 
 class ApplicationEvent(Base):
     __tablename__ = "application_events"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     application_id: Mapped[str] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     event_type: Mapped[str] = mapped_column(String(50), nullable=False)
     previous_status: Mapped[str | None] = mapped_column(String(32))
@@ -487,7 +490,7 @@ class ApplicationEvent(Base):
 
 class ApplicationConsent(Base):
     __tablename__ = "application_consents"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     application_id: Mapped[str] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     consented: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -498,7 +501,7 @@ class ApplicationConsent(Base):
 # ----------------------------- COMMUNITY & MESSAGING -----------------------------
 class Community(Base):
     __tablename__ = "communities"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     slug: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
@@ -512,7 +515,7 @@ class Community(Base):
 class CommunityMember(Base):
     __tablename__ = "community_members"
     __table_args__ = (UniqueConstraint("community_id", "user_id", name="uq_community_member"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     community_id: Mapped[str] = mapped_column(ForeignKey("communities.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     role_name: Mapped[str] = mapped_column(String(24), default="member")
@@ -522,7 +525,7 @@ class CommunityMember(Base):
 class CommunityChannel(Base):
     __tablename__ = "community_channels"
     __table_args__ = (UniqueConstraint("community_id", "slug", name="uq_community_channel"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     community_id: Mapped[str] = mapped_column(ForeignKey("communities.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -532,11 +535,11 @@ class CommunityChannel(Base):
 
 class Message(Base):
     __tablename__ = "messages"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     channel_id: Mapped[str | None] = mapped_column(ForeignKey("community_channels.id", ondelete="CASCADE"))
-    conversation_id: Mapped[str | None] = mapped_column(String(36))
+    conversation_id: Mapped[str | None] = mapped_column(UUIDStr)
     sender_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
-    parent_message_id: Mapped[str | None] = mapped_column(String(36))
+    parent_message_id: Mapped[str | None] = mapped_column(UUIDStr)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     poll_json: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -545,7 +548,7 @@ class Message(Base):
 class MessageReaction(Base):
     __tablename__ = "message_reactions"
     __table_args__ = (UniqueConstraint("message_id", "user_id", "emoji", name="uq_msg_reaction"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     emoji: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -553,21 +556,21 @@ class MessageReaction(Base):
 
 class DirectConversation(Base):
     __tablename__ = "direct_conversations"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class DirectConversationMember(Base):
     __tablename__ = "direct_conversation_members"
     __table_args__ = (UniqueConstraint("conversation_id", "user_id", name="uq_dm_member"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     conversation_id: Mapped[str] = mapped_column(ForeignKey("direct_conversations.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
 
 
 class CommunityEvent(Base):
     __tablename__ = "community_events"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     community_id: Mapped[str] = mapped_column(ForeignKey("communities.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
@@ -578,10 +581,10 @@ class CommunityEvent(Base):
 
 class ModerationReport(Base):
     __tablename__ = "moderation_reports"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     reporter_id: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
     target_type: Mapped[str] = mapped_column(String(40), nullable=False)
-    target_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    target_id: Mapped[str] = mapped_column(UUIDStr, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="open")
     resolved_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
@@ -591,7 +594,7 @@ class ModerationReport(Base):
 # ----------------------------- RECRUITMENT & INSTITUTION -----------------------------
 class RecruiterInterview(Base):
     __tablename__ = "recruiter_interviews"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     application_id: Mapped[str] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     scheduled_by: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
     title: Mapped[str] = mapped_column(String(180), nullable=False)
@@ -602,7 +605,7 @@ class RecruiterInterview(Base):
 
 class CandidateNote(Base):
     __tablename__ = "candidate_notes"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     application_id: Mapped[str] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     author_id: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
     note: Mapped[str] = mapped_column(Text, nullable=False)
@@ -612,7 +615,7 @@ class CandidateNote(Base):
 class InstitutionMember(Base):
     __tablename__ = "institution_members"
     __table_args__ = (UniqueConstraint("organization_id", "user_id", name="uq_inst_member"),)
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     student_roll: Mapped[str | None] = mapped_column(String(60))
@@ -623,7 +626,7 @@ class InstitutionMember(Base):
 
 class CampusAnnouncement(Base):
     __tablename__ = "campus_announcements"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
     author_id: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
     title: Mapped[str] = mapped_column(String(220), nullable=False)
@@ -633,7 +636,7 @@ class CampusAnnouncement(Base):
 
 class PlacementCampaign(Base):
     __tablename__ = "placement_campaigns"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(220), nullable=False)
     role_title: Mapped[str | None] = mapped_column(String(180))
@@ -648,7 +651,7 @@ class PlacementCampaign(Base):
 # ----------------------------- PLATFORM, BILLING & SUPPORT -----------------------------
 class Notification(Base):
     __tablename__ = "notifications"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(220), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
@@ -668,7 +671,7 @@ class NotificationPreference(Base):
 
 class Plan(Base):
     __tablename__ = "plans"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     audience: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -680,7 +683,7 @@ class Plan(Base):
 
 class Subscription(Base):
     __tablename__ = "subscriptions"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     organization_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"))
     plan_id: Mapped[str] = mapped_column(ForeignKey("plans.id"), nullable=False)
@@ -692,7 +695,7 @@ class Subscription(Base):
 
 class Payment(Base):
     __tablename__ = "payments"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     subscription_id: Mapped[str | None] = mapped_column(ForeignKey("subscriptions.id", ondelete="SET NULL"))
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     provider: Mapped[str] = mapped_column(String(30), default="razorpay")
@@ -705,7 +708,7 @@ class Payment(Base):
 
 class Invoice(Base):
     __tablename__ = "invoices"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     payment_id: Mapped[str] = mapped_column(ForeignKey("payments.id", ondelete="CASCADE"), nullable=False)
     invoice_number: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
     amount_inr: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -714,7 +717,7 @@ class Invoice(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     actor_user_id: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
     action: Mapped[str] = mapped_column(String(100), nullable=False)
     resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -725,7 +728,7 @@ class AuditLog(Base):
 
 class SupportTicket(Base):
     __tablename__ = "support_tickets"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="SET NULL"))
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     subject: Mapped[str] = mapped_column(String(220), nullable=False)
@@ -736,7 +739,7 @@ class SupportTicket(Base):
 
 class MockInterviewSession(Base):
     __tablename__ = "mock_interview_sessions"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     target_role: Mapped[str] = mapped_column(String(160), nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)

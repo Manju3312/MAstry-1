@@ -203,7 +203,7 @@ def test_recruiter_campus_consent_and_admin_governance():
         assert revoked["consent_granted"] is False
 
         # Moderation report + admin resolution + governance endpoints
-        rep = client.post("/api/v1/communities/report?target_type=job&target_id=demo&reason=test_flag", headers=stu_headers)
+        rep = client.post(f"/api/v1/communities/report?target_type=job&target_id={job_id}&reason=test_flag", headers=stu_headers)
         assert rep.status_code == 201
         admin_headers = _auth(client.post("/api/v1/auth/login", json={"email": "admin@mastry.in", "password": "Demo@12345"}).json()["access_token"])
         assert client.post(f"/api/v1/admin/reports/{rep.json()['id']}/resolve", headers=admin_headers, json={"status": "resolved", "note": "Verified"}).status_code == 200

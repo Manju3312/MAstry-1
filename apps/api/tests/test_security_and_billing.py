@@ -107,12 +107,20 @@ def test_dpdp_minor_guardian_requirement_deletion_and_support():
 def test_real_mode_bootstrap_and_integration_guards():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from app.core.database import Base
+    from app.core.config import settings
+    from app.core.database import Base, normalize_db_url
     from app.integrations.email import email_configured, send_transactional_email
     from app.integrations.razorpay_client import create_razorpay_order, razorpay_configured
     from app.integrations.supabase_client import storage_configured, upload_resume_object
     from app.models.entities import Community, Job, Plan, Profile, Role
     from app.services.seed import bootstrap_system_catalog
+
+    pg_url, pg_args, is_sq = normalize_db_url("postgresql://postgres.ref:pw@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?pgbouncer=true")
+    assert pg_url.startswith("postgresql+psycopg://")
+    assert "pgbouncer" not in pg_url
+    assert "sslmode=require" in pg_url
+    assert pg_args == {"prepare_threshold": None}
+    assert is_sq is False
 
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
@@ -133,5 +141,12 @@ def test_real_mode_bootstrap_and_integration_guards():
         assert False, "Expected RuntimeError when Razorpay keys are unconfigured"
     except RuntimeError:
         pass
-    assert storage_configured() is False
-    assert upload_resume_object("u/test.txt", b"hi", "text/plain")["uploaded"] is False
+
+    prev_sec, prev_srv = settings.supabase_secret_key, settings.supabase_service_role_key
+    try:
+        settings.supabase_secret_key = ""
+        settings.supabase_service_role_key = ""
+        assert storage_configured() is False
+        assert upload_resume_object("u/test.txt", b"hi", "text/plain")["uploaded"] is False
+    finally:
+        settings.supabase_secret_key, settings.supabase_service_role_key = prev_sec, prev_srv

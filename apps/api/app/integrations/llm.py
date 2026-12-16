@@ -63,17 +63,16 @@ def chat_json(system_prompt: str, user_prompt: str, timeout: float = 12.0) -> di
         model = settings.llm_model or "gemini-3.5-flash"
         for candidate in (model, "gemini-3.5-flash-lite"):
             try:
+                gen_cfg: dict[str, Any] = {"responseMimeType": "application/json", "temperature": 0.2}
+                if "lite" not in candidate:
+                    gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
                 resp = httpx.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{candidate}:generateContent",
                     headers={"x-goog-api-key": settings.gemini_api_key, "Content-Type": "application/json"},
                     json={
                         "systemInstruction": {"parts": [{"text": system_prompt}]},
                         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                        "generationConfig": {
-                            "responseMimeType": "application/json",
-                            "temperature": 0.2,
-                            "thinkingConfig": {"thinkingBudget": 0},
-                        },
+                        "generationConfig": gen_cfg,
                     },
                     timeout=timeout,
                 )

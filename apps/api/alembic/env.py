@@ -6,14 +6,15 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.core.config import settings
-from app.core.database import Base
+from app.core.database import Base, normalize_db_url
 import app.models.entities  # noqa: F401  # Register all ORM models with Base.metadata
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-db_url = os.getenv("DATABASE_URL") or settings.database_url
+raw_db_url = os.getenv("DIRECT_URL") or os.getenv("DATABASE_URL") or settings.direct_url or settings.database_url
+db_url, _, _ = normalize_db_url(raw_db_url)
 config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
