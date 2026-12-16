@@ -1,8 +1,10 @@
-"""Supabase Storage REST adapter supporting modern sb_secret_ and service_role keys."""
+"""Official Supabase Python SDK adapter for Auth Admin sync and Storage."""
 from __future__ import annotations
 
 import logging
-import httpx
+from functools import lru_cache
+from typing import Any
+from supabase import Client, create_client
 from app.core.config import settings
 
 logger = logging.getLogger("mastry.supabase")
@@ -16,27 +18,81 @@ def storage_configured() -> bool:
     return bool(settings.supabase_url.strip() and _server_secret())
 
 
-def upload_resume_object(object_path: str, content: bytes, content_type: str) -> dict:
-    secret = _server_secret()
-    base = settings.supabase_url.strip().rstrip("/")
-    bucket = (settings.supabase_storage_bucket or "resumes").strip()
-    if not (base and secret):
-        return {"uploaded": False, "provider": "local"}
+def supabase_admin_configured() -> bool:
+    return storage_configured()
 
-    url = f"{base}/storage/v1/object/{bucket}/{object_path}"
+
+@lru_cache(maxsize=4)
+def _cached_admin_client(url: str, secret: str) -> Client:
+    return create_client(url, secret)
+
+
+def get_supabase_admin() -> Client | None:
+    url = settings.supabase_url.strip()
+    secret = _server_secret()
+    if not (url and secret):
+        return None
+    return _cached_admin_client(url, secret)
+
+
+def create_supabase_auth_user(
+    email: str,
+    password: str,
+    full_name: str,
+    account_type: str,
+    email_confirm: bool = False,
+    user_id: str | None = None,
+) -> str | None:
+    client = get_supabase_admin()
+    if not client:
+        return None
+    payload: dict[str, Any] = {
+        "email": email,
+        "password": password,
+        "email_confirm": email_confirm,
+        "user_metadata": {"full_name": full_name, "account_type": account_type},
+    }
+    if user_id:
+        payload["id"] = user_id
     try:
-        resp = httpx.post(
-            url,
-            headers={
-                "apikey": secret,
-                "Authorization": f"Bearer {secret}",
-                "Content-Type": content_type or "application/octet-stream",
-                "x-upsert": "true",
-            },
-            content=content,
-            timeout=15.0,
+        res = client.auth.admin.create_user(payload)
+        return str(res.user.id) if res and res.user else None
+    except Exception as exc:
+        logger.warning("Supabase Auth admin create_user note (%s): %s", email, exc)
+        return None
+
+
+def confirm_supabase_auth_email(user_id: str) -> None:
+    client = get_supabase_admin()
+    if not client:
+        return
+    try:
+        client.auth.admin.update_user_by_id(user_id, {"email_confirm": True})
+    except Exception as exc:
+        logger.warning("Supabase Auth email_confirm update skipped: %s", exc)
+
+
+def update_supabase_auth_password(user_id: str, new_password: str) -> None:
+    client = get_supabase_admin()
+    if not client:
+        return
+    try:
+        client.auth.admin.update_user_by_id(user_id, {"password": new_password})
+    except Exception as exc:
+        logger.warning("Supabase Auth password update skipped: %s", exc)
+
+
+def upload_resume_object(object_path: str, content: bytes, content_type: str) -> dict:
+    client = get_supabase_admin()
+    bucket = (settings.supabase_storage_bucket or "resumes").strip()
+    if not client:
+        return {"uploaded": False, "provider": "local"}
+    try:
+        client.storage.from_(bucket).upload(
+            path=object_path,
+            file=content,
+            file_options={"content-type": content_type or "application/octet-stream", "upsert": "true"},
         )
-        resp.raise_for_status()
         return {"uploaded": True, "provider": "supabase", "bucket": bucket, "path": object_path}
     except Exception as exc:
         logger.warning("Supabase Storage upload failed (falling back to local copy): %s", exc)
@@ -44,22 +100,14 @@ def upload_resume_object(object_path: str, content: bytes, content_type: str) ->
 
 
 def create_signed_resume_url(object_path: str, expires_in: int = 3600) -> str | None:
-    secret = _server_secret()
-    base = settings.supabase_url.strip().rstrip("/")
+    client = get_supabase_admin()
     bucket = (settings.supabase_storage_bucket or "resumes").strip()
-    if not (base and secret):
+    if not client:
         return None
     try:
-        resp = httpx.post(
-            f"{base}/storage/v1/object/sign/{bucket}/{object_path}",
-            headers={"apikey": secret, "Authorization": f"Bearer {secret}", "Content-Type": "application/json"},
-            json={"expiresIn": expires_in},
-            timeout=10.0,
-        )
-        resp.raise_for_status()
-        signed = resp.json().get("signedURL")
-        if signed:
-            return signed if signed.startswith("http") else f"{base}/storage/v1{signed}"
+        res = client.storage.from_(bucket).create_signed_url(object_path, expires_in)
+        if isinstance(res, dict):
+            return res.get("signedURL") or res.get("signedUrl")
         return None
     except Exception as exc:
         logger.warning("Failed to sign Supabase Storage URL: %s", exc)

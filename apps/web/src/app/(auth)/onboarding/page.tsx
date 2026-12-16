@@ -26,6 +26,9 @@ export default function OnboardingPage() {
         if (p.branch) setBranch(p.branch);
         if (p.graduation_year) setGradYear(String(p.graduation_year));
         if (p.skills?.length) setSkills(p.skills.join(", "));
+        if (p.preferred_roles?.length) setRoles(p.preferred_roles.join(", "));
+        if (p.preferred_locations?.length) setLocations(p.preferred_locations.join(", "));
+        if (p.work_arrangement) setWorkArr(p.work_arrangement);
       })
       .catch(() => undefined);
   }, []);

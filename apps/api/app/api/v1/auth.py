@@ -10,6 +10,11 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password, verify_password
 from app.integrations.email import email_configured, send_transactional_email
+from app.integrations.supabase_client import (
+    confirm_supabase_auth_email,
+    create_supabase_auth_user,
+    update_supabase_auth_password,
+)
 from app.models.entities import (
     AuditLog,
     EmailVerification,
@@ -88,17 +93,37 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
     if payload.is_minor and not payload.guardian_email:
         raise HTTPException(422, "Guardian email is required for parental consent under DPDP rules.")
 
-    user = Profile(
+    supa_uid = create_supabase_auth_user(
         email=email,
-        password_hash=hash_password(payload.password),
+        password=payload.password,
         full_name=payload.full_name.strip(),
-        phone=payload.phone,
         account_type=payload.account_type,
-        email_verified=False,
-        is_minor=payload.is_minor,
-        guardian_email=payload.guardian_email,
+        email_confirm=False,
     )
-    db.add(user)
+    user = db.get(Profile, supa_uid) if supa_uid else None
+    if user:
+        user.password_hash = hash_password(payload.password)
+        user.full_name = payload.full_name.strip()
+        user.phone = payload.phone
+        user.account_type = payload.account_type
+        user.email_verified = False
+        user.is_minor = payload.is_minor
+        user.guardian_email = payload.guardian_email
+    else:
+        user_kwargs = dict(
+            email=email,
+            password_hash=hash_password(payload.password),
+            full_name=payload.full_name.strip(),
+            phone=payload.phone,
+            account_type=payload.account_type,
+            email_verified=False,
+            is_minor=payload.is_minor,
+            guardian_email=payload.guardian_email,
+        )
+        if supa_uid:
+            user_kwargs["id"] = supa_uid
+        user = Profile(**user_kwargs)
+        db.add(user)
     db.flush()
 
     role_name = {
@@ -108,7 +133,7 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
         "institution": "institution_admin",
     }.get(payload.account_type, "student")
     role = db.query(Role).filter_by(name=role_name).first()
-    if role:
+    if role and not db.query(UserRole).filter_by(user_id=user.id, role_id=role.id).first():
         db.add(UserRole(
             user_id=user.id,
             role_id=role.id,
@@ -169,6 +194,16 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     if user.status != "active":
         raise HTTPException(403, "Account is suspended or deleted.")
 
+    # Ensure existing profiles also exist in Supabase Auth (auth.users)
+    create_supabase_auth_user(
+        email=user.email,
+        password=payload.password,
+        full_name=user.full_name,
+        account_type=user.account_type,
+        email_confirm=user.email_verified,
+        user_id=user.id,
+    )
+
     token = create_access_token(user.id, user.account_type)
     _set_auth_cookie(response, token)
     return {"access_token": token, "user": _serialize_user(db, user)}
@@ -215,6 +250,7 @@ def verify_email(payload: VerifyEmailRequest, user: Profile = Depends(get_curren
     rec.consumed_at = now
     user.email_verified = True
     db.commit()
+    confirm_supabase_auth_email(user.id)
     return {"email_verified": True, "user": _serialize_user(db, user)}
 
 
@@ -248,4 +284,5 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     rec.consumed_at = datetime.now(timezone.utc)
     user.password_hash = hash_password(payload.new_password)
     db.commit()
+    update_supabase_auth_password(user.id, payload.new_password)
     return {"message": "Password reset successfully."}
