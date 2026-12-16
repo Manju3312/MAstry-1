@@ -13,6 +13,7 @@ from app.integrations.email import email_configured, send_transactional_email
 from app.integrations.supabase_client import (
     confirm_supabase_auth_email,
     create_supabase_auth_user,
+    supabase_admin_configured,
     update_supabase_auth_password,
 )
 from app.models.entities import (
@@ -100,6 +101,15 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
         account_type=payload.account_type,
         email_confirm=False,
     )
+    # When Supabase Auth is configured, do not silently create a MAstry-only
+    # profile if Auth user creation or its database trigger failed. That would
+    # leave a profile that cannot be linked to auth.users.
+    if supabase_admin_configured() and not supa_uid:
+        raise HTTPException(
+            status_code=502,
+            detail="Supabase could not create this account. No standalone profile was saved. Check the Auth/database trigger error and retry.",
+        )
+
     user = db.get(Profile, supa_uid) if supa_uid else None
     if user:
         user.password_hash = hash_password(payload.password)
