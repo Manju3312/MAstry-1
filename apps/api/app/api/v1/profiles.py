@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from app.auth.dependencies import get_current_user, require_roles
+from app.core.database import get_db
+from app.models.entities import (
+    Application,
+    Certification,
+    Education,
+    Experience,
+    Profile,
+    Project,
+    Resume,
+    Skill,
+    StudentProfile,
+    UserSkill,
+)
+from app.schemas.payloads import StudentProfileUpdate
+
+router = APIRouter(prefix="/profiles", tags=["profiles"])
+
+
+def _serialize_student_profile(user: Profile, db: Session) -> dict:
+    sp = db.get(StudentProfile, user.id)
+    skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=user.id).all() if us.skill]
+    edus = db.query(Education).filter_by(user_id=user.id).all()
+    exps = db.query(Experience).filter_by(user_id=user.id).all()
+    projs = db.query(Project).filter_by(user_id=user.id).all()
+    certs = db.query(Certification).filter_by(user_id=user.id).all()
+    resumes = db.query(Resume).filter_by(user_id=user.id).order_by(Resume.is_default.desc()).all()
+
+    completed = 0
+    total = 5
+    if user.email_verified:
+        completed += 1
+    if sp and sp.degree:
+        completed += 1
+    if skills:
+        completed += 1
+    if sp and sp.preferred_roles:
+        completed += 1
+    if resumes:
+        completed += 1
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "phone": user.phone,
+        "email_verified": user.email_verified,
+        "college_name": sp.college_name if sp else None,
+        "headline": sp.headline if sp else None,
+        "bio": sp.bio if sp else None,
+        "degree": sp.degree if sp else None,
+        "branch": sp.branch if sp else None,
+        "current_year": sp.current_year if sp else None,
+        "graduation_year": sp.graduation_year if sp else None,
+        "cgpa": float(sp.cgpa) if sp and sp.cgpa is not None else None,
+        "preferred_roles": sp.preferred_roles if sp else [],
+        "preferred_locations": sp.preferred_locations if sp else [],
+        "work_arrangement": sp.work_arrangement if sp else "any",
+        "experience_months": sp.experience_months if sp else 0,
+        "visibility": sp.visibility if sp else "public",
+        "onboarding_completed": sp.onboarding_completed if sp else False,
+        "onboarding_step": sp.onboarding_step if sp else 1,
+        "social_links": sp.social_links if sp else {},
+        "skills": skills,
+        "educations": [{"id": e.id, "institution_name": e.institution_name, "degree": e.degree, "branch": e.branch, "end_year": e.end_year, "grade": e.grade} for e in edus],
+        "experiences": [{"id": x.id, "company_name": x.company_name, "title": x.title, "start_date": x.start_date, "end_date": x.end_date, "description": x.description} for x in exps],
+        "projects": [{"id": p.id, "title": p.title, "description": p.description, "tech_stack": p.tech_stack, "repo_url": p.repo_url} for p in projs],
+        "certifications": [{"id": c.id, "name": c.name, "issuer": c.issuer, "issued_at": c.issued_at} for c in certs],
+        "default_resume": {"id": resumes[0].id, "file_name": resumes[0].file_name} if resumes else None,
+        "completion_percent": int((completed / total) * 100),
+    }
+
+
+@router.get("/me")
+def get_my_profile(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _serialize_student_profile(user, db)
+
+
+@router.put("/me")
+def update_my_profile(payload: StudentProfileUpdate, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    sp = db.get(StudentProfile, user.id)
+    if not sp:
+        sp = StudentProfile(user_id=user.id)
+        db.add(sp)
+
+    if payload.full_name is not None:
+        user.full_name = payload.full_name.strip()
+    if payload.phone is not None:
+        user.phone = payload.phone
+    for field in (
+        "college_name", "headline", "bio", "degree", "branch", "current_year",
+        "graduation_year", "cgpa", "preferred_roles", "preferred_locations",
+        "work_arrangement", "experience_months", "visibility",
+        "onboarding_completed", "onboarding_step", "social_links",
+    ):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(sp, field, val)
+
+    if payload.skills is not None:
+        db.query(UserSkill).filter_by(user_id=user.id).delete()
+        for raw_name in payload.skills:
+            name = raw_name.strip()
+            if not name:
+                continue
+            sk = db.query(Skill).filter_by(name=name).first()
+            if not sk:
+                sk = Skill(name=name)
+                db.add(sk)
+                db.flush()
+            db.add(UserSkill(user_id=user.id, skill_id=sk.id))
+
+    db.commit()
+    return _serialize_student_profile(user, db)
+
+
+@router.get("/me/growth")
+def get_growth_roadmap(user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    sp = db.get(StudentProfile, user.id)
+    skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=user.id).all() if us.skill]
+    apps_count = db.query(Application).filter_by(user_id=user.id).count()
+    resumes_count = db.query(Resume).filter_by(user_id=user.id).count()
+    return {
+        "skills": skills,
+        "recommended_skills": [s for s in ["Python", "FastAPI", "PostgreSQL", "React", "TypeScript", "LangGraph", "System Design"] if s not in skills],
+        "roadmap": [
+            {"stage": "1. Foundation & Profile", "completed": bool(sp and sp.degree and skills), "detail": "Complete education, skills, and preferred roles."},
+            {"stage": "2. Master Default Resume", "completed": resumes_count > 0, "detail": "Upload your default resume so AI Career Agent can tailor per JD."},
+            {"stage": "3. AI Career Agent Applications", "completed": apps_count > 0, "detail": "Review AI-tailored resumes and submit approved applications."},
+            {"stage": "4. Mock Interviews & Offers", "completed": False, "detail": "Practice role-specific questions and track employer pipeline updates."},
+        ],
+    }
+
+
+@router.delete("/me")
+def delete_my_account(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    user.status = "deleted"
+    db.commit()
+    return {"message": "Account marked for deletion in accordance with DPDP data-principal rules."}

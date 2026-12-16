@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  --mastry-navy: #071B4B;
+  --mastry-blue: #075BCC;
+  --mastry-cyan: #079BEA;
+  --mastry-light-blue: #EFF8FF;
+  --mastry-pale-blue: #DFF2FF;
+  --mastry-bg: #F7F9FC;
+  --mastry-card: #FFFFFF;
+  --mastry-text: #17233E;
+  --mastry-muted: #66748C;
+  --mastry-border: #E5EAF2;
+  --mastry-success: #138A62;
+  --mastry-warning: #C47A13;
+  --mastry-danger: #D34E5B;
+}
+
+.dark {
+  --mastry-bg: #081229;
+  --mastry-card: #0F1D3D;
+  --mastry-text: #F1F5FB;
+  --mastry-muted: #9FB0CC;
+  --mastry-border: #1E325C;
+  --mastry-light-blue: #132852;
+  --mastry-pale-blue: #17346B;
+}
+
+body {
+  background: var(--mastry-bg);
+  color: var(--mastry-text);
+  font-family: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
+}

@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+from typing import Any
+from pydantic import BaseModel, EmailStr, Field
+
+
+class SignupRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=180)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    phone: str | None = None
+    account_type: str = Field(default="student")
+    accepted_terms: bool = True
+    is_minor: bool = False
+    guardian_email: EmailStr | None = None
+    organization_name: str | None = None
+    organization_website: str | None = None
+    registration_ref: str | None = None
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class VerifyEmailRequest(BaseModel):
+    code: str = Field(min_length=4, max_length=12)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    code: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class StudentProfileUpdate(BaseModel):
+    full_name: str | None = None
+    phone: str | None = None
+    college_name: str | None = None
+    headline: str | None = None
+    bio: str | None = None
+    degree: str | None = None
+    branch: str | None = None
+    current_year: str | None = None
+    graduation_year: int | None = None
+    cgpa: float | None = None
+    preferred_roles: list[str] | None = None
+    preferred_locations: list[str] | None = None
+    work_arrangement: str | None = None
+    experience_months: int | None = None
+    visibility: str | None = None
+    onboarding_completed: bool | None = None
+    onboarding_step: int | None = None
+    social_links: dict[str, Any] | None = None
+    skills: list[str] | None = None
+
+
+class JobCreateRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=220)
+    description: str = Field(min_length=20)
+    responsibilities: str | None = None
+    education_criteria: str | None = None
+    required_skills: list[str] = Field(default_factory=list)
+    preferred_skills: list[str] = Field(default_factory=list)
+    employment_type: str = "full_time"
+    work_mode: str = "hybrid"
+    city: str | None = None
+    state: str | None = None
+    country: str = "India"
+    experience_min_months: int = 0
+    experience_max_months: int | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    graduation_years: list[int] = Field(default_factory=list)
+    eligibility_rules: dict[str, Any] = Field(default_factory=dict)
+    application_channel: str = "native"
+    external_url: str | None = None
+    submit_for_review: bool = True
+
+
+class TailorResumeRequest(BaseModel):
+    job_id: str
+    resume_id: str | None = None
+    template_name: str = "mastry-clean"
+
+
+class AgentRunRequest(BaseModel):
+    prompt: str = Field(min_length=3, max_length=4000)
+    resume_id: str | None = None
+    target_job_id: str | None = None
+
+
+class ApplyRequest(BaseModel):
+    resume_version_id: str | None = None
+    answers: dict[str, str] = Field(default_factory=dict)
+    consented: bool = True
+
+
+class StatusDecisionRequest(BaseModel):
+    decision: str
+    note: str = ""
+
+
+class StageUpdateRequest(BaseModel):
+    status: str
+    note: str | None = None
+
+
+class CommunityCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    description: str | None = None
+    category: str = "Technology"
+    visibility: str = "public"
+
+
+class MessageCreateRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+    parent_message_id: str | None = None
+
+
+class SupportTicketRequest(BaseModel):
+    email: EmailStr
+    subject: str = Field(min_length=3, max_length=220)
+    message: str = Field(min_length=5, max_length=5000)
+
+
+class MockInterviewRequest(BaseModel):
+    target_role: str
+    question: str
+    answer: str = Field(min_length=10)
+
+
+class CompanyUpdateRequest(BaseModel):
+    name: str | None = None
+    legal_name: str | None = None
+    website: str | None = None
+    official_email: EmailStr | None = None
+    industry: str | None = None
+    company_size: str | None = None
+    city: str | None = None
+    state: str | None = None
+    description: str | None = None
+
+
+class OrgVerificationRequest(BaseModel):
+    registration_ref: str = Field(min_length=3, max_length=120)
+    document_notes: str = Field(min_length=5, max_length=2000)
+
+
+class UserStatusRequest(BaseModel):
+    status: str
+
+
+class ReportResolveRequest(BaseModel):
+    status: str  # resolved | dismissed
+    note: str = ""
+
+
+class CommunityEventCreateRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=200)
+    description: str | None = None
+    starts_at: str
+    location: str | None = None
+
+
+class ChannelCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    channel_type: str = "text"
+    description: str | None = None

@@ -1,0 +1,15 @@
+export const BRAND_TOKENS = {
+  navy: "#071B4B",
+  royalBlue: "#075BCC",
+  cyan: "#079BEA",
+  lightBlue: "#EFF8FF",
+  paleBlue: "#DFF2FF",
+  background: "#F7F9FC",
+  white: "#FFFFFF",
+  textMain: "#17233E",
+  textSecondary: "#66748C",
+  border: "#E5EAF2",
+  success: "#138A62",
+  warning: "#C47A13",
+  danger: "#D34E5B",
+} as const;

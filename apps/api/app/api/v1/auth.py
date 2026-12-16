@@ -1,0 +1,239 @@
+from __future__ import annotations
+
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy.orm import Session
+from app.auth.dependencies import get_current_user, serialize_user_roles
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.security import create_access_token, hash_password, verify_password
+from app.models.entities import (
+    AuditLog,
+    EmailVerification,
+    Organization,
+    OrganizationMember,
+    OrganizationVerification,
+    Profile,
+    Role,
+    StudentProfile,
+    UserConsent,
+    UserRole,
+)
+from app.schemas.payloads import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    ResetPasswordRequest,
+    SignupRequest,
+    VerifyEmailRequest,
+)
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _set_auth_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key="sb-access-token",
+        value=token,
+        max_age=settings.jwt_expire_minutes * 60,
+        httponly=False,
+        samesite="lax",
+        path="/",
+    )
+
+
+def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> str:
+    code = "123456" if settings.app_env == "development" else f"{secrets.randbelow(900000) + 100000}"
+    code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    db.add(EmailVerification(
+        user_id=user.id,
+        code_hash=code_hash,
+        purpose=purpose,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=20),
+    ))
+    db.flush()
+    return code
+
+
+def _serialize_user(db: Session, user: Profile) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "account_type": user.account_type,
+        "email_verified": user.email_verified,
+        "roles": serialize_user_roles(db, user.id),
+    }
+
+
+@router.post("/signup", status_code=201)
+def signup(payload: SignupRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    email = payload.email.lower().strip()
+    if db.query(Profile).filter_by(email=email).first():
+        raise HTTPException(409, "An account with this email already exists.")
+    if payload.account_type == "admin":
+        raise HTTPException(403, "Admin accounts cannot be self-registered.")
+    if not payload.accepted_terms:
+        raise HTTPException(422, "You must accept the Privacy Policy and Terms of Service.")
+    if payload.is_minor and not payload.guardian_email:
+        raise HTTPException(422, "Guardian email is required for parental consent under DPDP rules.")
+
+    user = Profile(
+        email=email,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        phone=payload.phone,
+        account_type=payload.account_type,
+        email_verified=False,
+        is_minor=payload.is_minor,
+        guardian_email=payload.guardian_email,
+    )
+    db.add(user)
+    db.flush()
+
+    role_name = {
+        "student": "student",
+        "recruiter": "recruiter",
+        "employer": "employer_admin",
+        "institution": "institution_admin",
+    }.get(payload.account_type, "student")
+    role = db.query(Role).filter_by(name=role_name).first()
+    if role:
+        db.add(UserRole(
+            user_id=user.id,
+            role_id=role.id,
+            status="active" if role_name == "student" else "pending",
+        ))
+
+    ip = request.client.host if request.client else None
+    db.add(UserConsent(user_id=user.id, consent_type="privacy_policy", granted=True, ip_address=ip))
+    db.add(UserConsent(user_id=user.id, consent_type="terms_of_service", granted=True, ip_address=ip))
+    if payload.is_minor:
+        db.add(UserConsent(user_id=user.id, consent_type="parental_consent", granted=True, ip_address=ip))
+
+    if role_name == "student":
+        db.add(StudentProfile(user_id=user.id, onboarding_completed=False, onboarding_step=1))
+    else:
+        org_name = (payload.organization_name or f"{payload.full_name}'s Organization").strip()
+        slug = f"{org_name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(3)}"
+        org = Organization(
+            kind="institution" if role_name == "institution_admin" else "employer",
+            name=org_name,
+            legal_name=org_name,
+            slug=slug,
+            website=payload.organization_website,
+            official_email=email,
+            verification_status="pending",
+            created_by=user.id,
+        )
+        db.add(org)
+        db.flush()
+        db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role=role_name, status="pending"))
+        db.add(OrganizationVerification(
+            organization_id=org.id,
+            submitted_by=user.id,
+            registration_ref=payload.registration_ref,
+            status="pending",
+        ))
+
+    dev_code = _issue_otp(db, user, "verify_email")
+    db.add(AuditLog(actor_user_id=user.id, action="user_signup", resource_type="profile", resource_id=user.id, detail={"account_type": payload.account_type}))
+    db.commit()
+
+    token = create_access_token(user.id, user.account_type)
+    _set_auth_cookie(response, token)
+    return {
+        "access_token": token,
+        "user": _serialize_user(db, user),
+        "development_code": dev_code if settings.app_env == "development" else None,
+        "message": "Account created. Please verify your email address.",
+    }
+
+
+@router.post("/login")
+def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+    user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(401, "Invalid email or password.")
+    if user.status != "active":
+        raise HTTPException(403, "Account is suspended or deleted.")
+
+    token = create_access_token(user.id, user.account_type)
+    _set_auth_cookie(response, token)
+    return {"access_token": token, "user": _serialize_user(db, user)}
+
+
+@router.post("/logout")
+def logout(response: Response):
+    response.delete_cookie("sb-access-token", path="/")
+    response.delete_cookie("mastry_token", path="/")
+    return {"message": "Signed out."}
+
+
+@router.get("/me")
+def me(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _serialize_user(db, user)
+
+
+@router.post("/otp/send")
+def send_otp(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    code = _issue_otp(db, user, "verify_email")
+    db.commit()
+    return {
+        "message": "Verification code sent.",
+        "development_code": code if settings.app_env == "development" else None,
+    }
+
+
+@router.post("/otp/verify")
+def verify_email(payload: VerifyEmailRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    code_hash = hashlib.sha256(payload.code.strip().encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    rec = (
+        db.query(EmailVerification)
+        .filter_by(user_id=user.id, purpose="verify_email", consumed_at=None)
+        .order_by(EmailVerification.created_at.desc())
+        .first()
+    )
+    if not rec:
+        raise HTTPException(400, "Request a verification code first.")
+    exp = rec.expires_at if rec.expires_at.tzinfo else rec.expires_at.replace(tzinfo=timezone.utc)
+    if exp < now or rec.code_hash != code_hash:
+        raise HTTPException(400, "Invalid or expired verification code.")
+    rec.consumed_at = now
+    user.email_verified = True
+    db.commit()
+    return {"email_verified": True, "user": _serialize_user(db, user)}
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
+    code = _issue_otp(db, user, "reset_password") if user else None
+    if user:
+        db.commit()
+    return {
+        "message": "If an account exists, a reset code was issued.",
+        "development_code": code if (code and settings.app_env == "development") else None,
+    }
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
+    if not user:
+        raise HTTPException(404, "Account not found.")
+    code_hash = hashlib.sha256(payload.code.strip().encode("utf-8")).hexdigest()
+    rec = (
+        db.query(EmailVerification)
+        .filter_by(user_id=user.id, purpose="reset_password", consumed_at=None)
+        .order_by(EmailVerification.created_at.desc())
+        .first()
+    )
+    if not rec or rec.code_hash != code_hash:
+        raise HTTPException(400, "Invalid or expired reset code.")
+    rec.consumed_at = datetime.now(timezone.utc)
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"message": "Password reset successfully."}

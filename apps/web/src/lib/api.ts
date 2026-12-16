@@ -1,0 +1,51 @@
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("mastry_token");
+}
+
+export function setSessionToken(token: string) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem("mastry_token", token);
+  document.cookie = `sb-access-token=${encodeURIComponent(token)}; path=/; max-age=43200; SameSite=Lax`;
+}
+
+export function clearSessionToken() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem("mastry_token");
+  document.cookie = "sb-access-token=; path=/; max-age=0; SameSite=Lax";
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  const token = getToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+    credentials: "include",
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new ApiError(res.status, err?.detail || err?.message || `Request failed (${res.status})`);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}

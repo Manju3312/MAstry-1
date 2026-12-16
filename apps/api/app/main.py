@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+from sqlalchemy import text
+from app.api.v1 import admin, agent, applications, auth, billing, campus, community, jobs, profiles, recruiter, resumes
+from app.core.config import settings
+from app.core.database import Base, SessionLocal, engine
+from app.services.seed import seed_platform_data
+from app.services.tasks import queue_pending_application_reminders
+
+logger = logging.getLogger("mastry.api")
+limiter = Limiter(key_func=get_remote_address)
+
+
+async def _reminder_loop(interval: int):
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            await asyncio.to_thread(queue_pending_application_reminders)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Reminder loop error.")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    if settings.demo_seed:
+        with SessionLocal() as db:
+            seed_platform_data(db)
+    task: asyncio.Task | None = None
+    if settings.enable_background_reminders and settings.reminder_interval_seconds > 0:
+        task = asyncio.create_task(_reminder_loop(settings.reminder_interval_seconds))
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(
+    title="MAstry™ API",
+    version="1.0.0",
+    description="LEARN • SKILL • APPLY • GET HIRED — Backend API",
+    lifespan=lifespan,
+)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+origins = [settings.web_origin]
+if "localhost" in settings.web_origin:
+    origins.append(settings.web_origin.replace("localhost", "127.0.0.1"))
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+for router in (
+    auth.router,
+    jobs.router,
+    profiles.router,
+    resumes.router,
+    agent.router,
+    applications.router,
+    community.router,
+    recruiter.router,
+    campus.router,
+    admin.router,
+    billing.router,
+):
+    app.include_router(router, prefix=settings.api_prefix)
+
+
+@app.get("/health")
+def health():
+    with SessionLocal() as db:
+        db.execute(text("SELECT 1"))
+    return {"status": "healthy", "service": "MAstry API", "database": "connected"}
+
+
+@app.get("/")
+def root():
+    return {"brand": "MAstry™", "tagline": "LEARN • SKILL • APPLY • GET HIRED", "docs": "/docs", "api_prefix": settings.api_prefix}

@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import PlainTextResponse
+from sqlalchemy.orm import Session
+from app.auth.dependencies import require_roles
+from app.core.config import settings
+from app.core.database import get_db
+from app.models.entities import Job, Organization, Profile, Resume, ResumeFact, ResumeVersion
+from app.schemas.payloads import TailorResumeRequest
+from app.services.ats import (
+    build_tailored_resume_version,
+    calculate_job_match_score,
+    extract_document_text,
+    extract_resume_facts,
+    resolve_default_resume,
+)
+
+router = APIRouter(prefix="/resumes", tags=["resumes"])
+
+
+def _serialize_resume(r: Resume) -> dict:
+    return {
+        "id": r.id,
+        "title": r.title,
+        "file_name": r.file_name,
+        "file_type": r.file_type,
+        "file_size_bytes": r.file_size_bytes,
+        "raw_text": r.raw_text,
+        "is_default": r.is_default,
+        "parsed_status": r.parsed_status,
+        "created_at": r.created_at.isoformat(),
+    }
+
+
+def _serialize_version(v: ResumeVersion, db: Session) -> dict:
+    job = db.get(Job, v.job_id) if v.job_id else None
+    org = db.get(Organization, job.organization_id) if job else None
+    return {
+        "id": v.id,
+        "resume_id": v.resume_id,
+        "job_id": v.job_id,
+        "job_title": job.title if job else None,
+        "company_name": org.name if org else None,
+        "title": v.title,
+        "template_name": v.template_name,
+        "content_markdown": v.content_markdown,
+        "tailored_summary": v.tailored_summary,
+        "ats_score": v.ats_score,
+        "diff_notes": v.diff_notes,
+        "status": v.status,
+        "approved_by_student": v.approved_by_student,
+        "created_at": v.created_at.isoformat(),
+    }
+
+
+@router.get("")
+def list_resumes(user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    rows = db.query(Resume).filter_by(user_id=user.id).order_by(Resume.is_default.desc(), Resume.created_at.desc()).all()
+    return [_serialize_resume(r) for r in rows]
+
+
+@router.post("/upload", status_code=201)
+async def upload_resume(file: UploadFile = File(...), user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in {".pdf", ".docx", ".txt"}:
+        raise HTTPException(415, "Upload a PDF, DOCX, or TXT resume.")
+    content = await file.read()
+    if not content:
+        raise HTTPException(400, "Uploaded file is empty.")
+    if len(content) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"Maximum resume size is {settings.max_upload_mb} MB.")
+
+    safe_name = Path(file.filename or "resume.txt").name
+    dest_dir = Path(settings.upload_dir).resolve()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{user.id}_{uuid.uuid4().hex}{ext}"
+    dest.write_bytes(content)
+
+    raw_text = extract_document_text(dest, ext)
+    has_default = db.query(Resume).filter_by(user_id=user.id, is_default=True).first() is not None
+    resume = Resume(
+        user_id=user.id,
+        title=Path(safe_name).stem,
+        file_name=safe_name,
+        file_type=file.content_type or ext,
+        file_size_bytes=len(content),
+        storage_path=str(dest),
+        raw_text=raw_text,
+        is_default=not has_default,
+        parsed_status="parsed" if raw_text.strip() else "failed",
+    )
+    db.add(resume)
+    db.flush()
+
+    for f in extract_resume_facts(raw_text):
+        db.add(ResumeFact(resume_id=resume.id, **f))
+    db.commit()
+    db.refresh(resume)
+    return _serialize_resume(resume)
+
+
+@router.post("/{resume_id}/set-default")
+def set_default_resume(resume_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    r = db.get(Resume, resume_id)
+    if not r or r.user_id != user.id:
+        raise HTTPException(404, "Resume not found.")
+    db.query(Resume).filter_by(user_id=user.id).update({"is_default": False})
+    r.is_default = True
+    db.commit()
+    return _serialize_resume(r)
+
+
+@router.post("/{resume_id}/analyze/{job_id}")
+def analyze_resume(resume_id: str, job_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    r = resolve_default_resume(user.id, db, resume_id=resume_id)
+    job = db.get(Job, job_id)
+    if not r:
+        raise HTTPException(404, "Resume not found.")
+    if not job:
+        raise HTTPException(404, "Job not found.")
+    return calculate_job_match_score(r.raw_text, job)
+
+
+@router.post("/tailor", status_code=201)
+def tailor_resume(payload: TailorResumeRequest, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    job = db.get(Job, payload.job_id)
+    if not job:
+        raise HTTPException(404, "Target job not found.")
+    version = build_tailored_resume_version(user, job, db, resume_id=payload.resume_id, template_name=payload.template_name)
+    return _serialize_version(version, db)
+
+
+@router.get("/versions")
+def list_resume_versions(user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    rows = db.query(ResumeVersion).filter_by(user_id=user.id).order_by(ResumeVersion.created_at.desc()).all()
+    return [_serialize_version(v, db) for v in rows]
+
+
+@router.post("/versions/{version_id}/approve")
+def approve_version(version_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    v = db.get(ResumeVersion, version_id)
+    if not v or v.user_id != user.id:
+        raise HTTPException(404, "Resume version not found.")
+    from datetime import datetime, timezone
+    v.approved_by_student = True
+    v.status = "approved"
+    v.approved_at = datetime.now(timezone.utc)
+    db.commit()
+    return _serialize_version(v, db)
+
+
+@router.get("/versions/{version_id}/download")
+def download_version(version_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    v = db.get(ResumeVersion, version_id)
+    if not v or v.user_id != user.id:
+        raise HTTPException(404, "Resume version not found.")
+    return PlainTextResponse(
+        content=v.content_markdown,
+        headers={"Content-Disposition": f'attachment; filename="{v.title.replace(" ", "_")}.md"'},
+    )

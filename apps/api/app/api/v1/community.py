@@ -1,0 +1,247 @@
+from __future__ import annotations
+
+import secrets
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from app.auth.dependencies import get_current_user, get_optional_user
+from app.core.database import get_db
+from app.models.entities import (
+    Community,
+    CommunityChannel,
+    CommunityEvent,
+    CommunityMember,
+    DirectConversation,
+    DirectConversationMember,
+    Message,
+    MessageReaction,
+    ModerationReport,
+    Profile,
+)
+from app.schemas.payloads import ChannelCreateRequest, CommunityCreateRequest, CommunityEventCreateRequest, MessageCreateRequest
+
+router = APIRouter(tags=["community"])
+
+
+@router.get("/communities")
+def list_communities(viewer: Profile | None = Depends(get_optional_user), db: Session = Depends(get_db)):
+    rows = db.query(Community).order_by(Community.created_at.desc()).all()
+    out = []
+    for c in rows:
+        is_member = bool(viewer and db.query(CommunityMember).filter_by(community_id=c.id, user_id=viewer.id).first())
+        if c.visibility != "public" and not is_member:
+            continue
+        channels = db.query(CommunityChannel).filter_by(community_id=c.id).all()
+        members_count = db.query(CommunityMember).filter_by(community_id=c.id).count()
+        out.append({
+            "id": c.id,
+            "name": c.name,
+            "slug": c.slug,
+            "description": c.description,
+            "category": c.category,
+            "visibility": c.visibility,
+            "members_count": members_count,
+            "is_member": is_member,
+            "channels": [{"id": ch.id, "name": ch.name, "slug": ch.slug, "channel_type": ch.channel_type} for ch in channels],
+        })
+    return out
+
+
+@router.post("/communities", status_code=201)
+def create_community(payload: CommunityCreateRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    slug = f"{payload.name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(2)}"
+    c = Community(
+        name=payload.name.strip(),
+        slug=slug,
+        description=payload.description,
+        category=payload.category,
+        visibility=payload.visibility if payload.visibility in {"public", "private", "college"} else "public",
+        created_by=user.id,
+    )
+    db.add(c)
+    db.flush()
+    db.add(CommunityMember(community_id=c.id, user_id=user.id, role_name="owner"))
+    ch = CommunityChannel(community_id=c.id, name="general", slug="general", channel_type="text", description="General discussion")
+    db.add(ch)
+    db.commit()
+    return {"id": c.id, "name": c.name, "slug": c.slug, "default_channel": ch.slug}
+
+
+@router.post("/communities/{community_id}/join")
+def join_community(community_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = db.get(Community, community_id)
+    if not c:
+        raise HTTPException(404, "Community not found.")
+    if c.visibility == "private":
+        raise HTTPException(403, "Private communities require an invitation.")
+    existing = db.query(CommunityMember).filter_by(community_id=c.id, user_id=user.id).first()
+    if not existing:
+        db.add(CommunityMember(community_id=c.id, user_id=user.id, role_name="member"))
+        db.commit()
+    return {"joined": True, "community_id": c.id}
+
+
+@router.post("/communities/{community_id}/leave")
+def leave_community(community_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    m = db.query(CommunityMember).filter_by(community_id=community_id, user_id=user.id).first()
+    if m:
+        db.delete(m)
+        db.commit()
+    return {"left": True}
+
+
+@router.get("/communities/{community_id}")
+def get_community(community_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = db.query(Community).filter((Community.id == community_id) | (Community.slug == community_id)).first()
+    if not c:
+        raise HTTPException(404, "Community not found.")
+    member = db.query(CommunityMember).filter_by(community_id=c.id, user_id=user.id).first()
+    if c.visibility != "public" and not member:
+        raise HTTPException(403, "Join or obtain access to this private community first.")
+    channels = db.query(CommunityChannel).filter_by(community_id=c.id).all()
+    members = db.query(CommunityMember).filter_by(community_id=c.id).all()
+    events = db.query(CommunityEvent).filter_by(community_id=c.id).all()
+    return {
+        "id": c.id,
+        "name": c.name,
+        "slug": c.slug,
+        "description": c.description,
+        "category": c.category,
+        "visibility": c.visibility,
+        "is_member": member is not None,
+        "channels": [{"id": ch.id, "name": ch.name, "slug": ch.slug, "channel_type": ch.channel_type, "description": ch.description} for ch in channels],
+        "members": [{"user_id": m.user_id, "role_name": m.role_name, "full_name": (db.get(Profile, m.user_id).full_name if db.get(Profile, m.user_id) else "Member")} for m in members],
+        "events": [{"id": e.id, "title": e.title, "description": e.description, "starts_at": e.starts_at.isoformat(), "location": e.location} for e in events],
+    }
+
+
+@router.get("/channels/{channel_id}/messages")
+def list_channel_messages(channel_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    ch = db.get(CommunityChannel, channel_id)
+    if not ch:
+        raise HTTPException(404, "Channel not found.")
+    comm = db.get(Community, ch.community_id)
+    member = db.query(CommunityMember).filter_by(community_id=ch.community_id, user_id=user.id).first()
+    if comm and comm.visibility != "public" and not member:
+        raise HTTPException(403, "Private channel access denied.")
+
+    msgs = db.query(Message).filter_by(channel_id=channel_id).order_by(Message.created_at.asc()).limit(100).all()
+    out = []
+    for m in msgs:
+        sender = db.get(Profile, m.sender_id)
+        reactions = db.query(MessageReaction).filter_by(message_id=m.id).all()
+        out.append({
+            "id": m.id,
+            "sender_id": m.sender_id,
+            "sender_name": sender.full_name if sender else "Member",
+            "body": m.body,
+            "parent_message_id": m.parent_message_id,
+            "reactions": len(reactions),
+            "created_at": m.created_at.isoformat(),
+        })
+    return out
+
+
+@router.post("/channels/{channel_id}/messages", status_code=201)
+def post_channel_message(channel_id: str, payload: MessageCreateRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    ch = db.get(CommunityChannel, channel_id)
+    if not ch:
+        raise HTTPException(404, "Channel not found.")
+    if not db.query(CommunityMember).filter_by(community_id=ch.community_id, user_id=user.id).first():
+        db.add(CommunityMember(community_id=ch.community_id, user_id=user.id, role_name="member"))
+    msg = Message(channel_id=channel_id, sender_id=user.id, body=payload.body.strip(), parent_message_id=payload.parent_message_id)
+    db.add(msg)
+    db.commit()
+    return {"id": msg.id, "sender_name": user.full_name, "body": msg.body, "created_at": msg.created_at.isoformat()}
+
+
+@router.post("/messages/{message_id}/react")
+def react_message(message_id: str, emoji: str = "👍", user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    existing = db.query(MessageReaction).filter_by(message_id=message_id, user_id=user.id, emoji=emoji).first()
+    if existing:
+        db.delete(existing)
+    else:
+        db.add(MessageReaction(message_id=message_id, user_id=user.id, emoji=emoji))
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/messages/conversations")
+def list_conversations(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    memberships = db.query(DirectConversationMember).filter_by(user_id=user.id).all()
+    out = []
+    for m in memberships:
+        others = db.query(DirectConversationMember).filter(DirectConversationMember.conversation_id == m.conversation_id, DirectConversationMember.user_id != user.id).all()
+        names = [db.get(Profile, o.user_id).full_name for o in others if db.get(Profile, o.user_id)]
+        out.append({"id": m.conversation_id, "participants": names or ["Direct Chat"]})
+    return out
+
+
+@router.post("/messages/conversations", status_code=201)
+def start_conversation(recipient_email: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    other = db.query(Profile).filter_by(email=recipient_email.lower().strip()).first()
+    if not other:
+        raise HTTPException(404, "Recipient user not found.")
+    conv = DirectConversation()
+    db.add(conv)
+    db.flush()
+    db.add(DirectConversationMember(conversation_id=conv.id, user_id=user.id))
+    db.add(DirectConversationMember(conversation_id=conv.id, user_id=other.id))
+    db.commit()
+    return {"id": conv.id, "recipient": other.full_name}
+
+
+@router.get("/messages/conversations/{conversation_id}")
+def get_conversation_messages(conversation_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not db.query(DirectConversationMember).filter_by(conversation_id=conversation_id, user_id=user.id).first():
+        raise HTTPException(403, "Conversation access denied.")
+    msgs = db.query(Message).filter_by(conversation_id=conversation_id).order_by(Message.created_at.asc()).all()
+    return [{"id": m.id, "sender_id": m.sender_id, "sender_name": (db.get(Profile, m.sender_id).full_name if db.get(Profile, m.sender_id) else "User"), "body": m.body, "created_at": m.created_at.isoformat()} for m in msgs]
+
+
+@router.post("/messages/conversations/{conversation_id}", status_code=201)
+def send_conversation_message(conversation_id: str, payload: MessageCreateRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not db.query(DirectConversationMember).filter_by(conversation_id=conversation_id, user_id=user.id).first():
+        raise HTTPException(403, "Conversation access denied.")
+    msg = Message(conversation_id=conversation_id, sender_id=user.id, body=payload.body.strip())
+    db.add(msg)
+    db.commit()
+    return {"id": msg.id, "body": msg.body, "created_at": msg.created_at.isoformat()}
+
+
+@router.post("/communities/report", status_code=201)
+def report_content(target_type: str, target_id: str, reason: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    r = ModerationReport(reporter_id=user.id, target_type=target_type, target_id=target_id, reason=reason)
+    db.add(r)
+    db.commit()
+    return {"id": r.id, "status": r.status}
+
+
+@router.post("/communities/{community_id}/channels", status_code=201)
+def create_community_channel(community_id: str, payload: ChannelCreateRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = db.query(Community).filter((Community.id == community_id) | (Community.slug == community_id)).first()
+    if not c:
+        raise HTTPException(404, "Community not found.")
+    m = db.query(CommunityMember).filter_by(community_id=c.id, user_id=user.id).first()
+    if not m or m.role_name not in {"owner", "admin", "moderator"}:
+        raise HTTPException(403, "Only community owners or moderators can create channels.")
+    slug = payload.name.lower().strip().replace(" ", "-")[:40]
+    ch = CommunityChannel(community_id=c.id, name=payload.name.strip(), slug=slug, channel_type=payload.channel_type, description=payload.description)
+    db.add(ch)
+    db.commit()
+    return {"id": ch.id, "name": ch.name, "slug": ch.slug}
+
+
+@router.post("/communities/{community_id}/events", status_code=201)
+def create_community_event(community_id: str, payload: CommunityEventCreateRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = db.query(Community).filter((Community.id == community_id) | (Community.slug == community_id)).first()
+    if not c:
+        raise HTTPException(404, "Community not found.")
+    m = db.query(CommunityMember).filter_by(community_id=c.id, user_id=user.id).first()
+    if not m:
+        raise HTTPException(403, "Join the community to host an event.")
+    dt = datetime.fromisoformat(payload.starts_at.replace("Z", "+00:00"))
+    ev = CommunityEvent(community_id=c.id, title=payload.title.strip(), description=payload.description, starts_at=dt, location=payload.location, created_by=user.id)
+    db.add(ev)
+    db.commit()
+    return {"id": ev.id, "title": ev.title, "starts_at": ev.starts_at.isoformat()}

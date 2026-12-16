@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from sqlalchemy.orm import Session
+from app.models.entities import (
+    Job,
+    JobSkill,
+    Profile,
+    Resume,
+    ResumeAnalysis,
+    ResumeFact,
+    ResumeVersion,
+    StudentProfile,
+    UserSkill,
+)
+
+
+def extract_document_text(path: Path, extension: str) -> str:
+    if extension == ".txt":
+        return path.read_text(encoding="utf-8", errors="ignore")
+    if extension == ".pdf":
+        try:
+            import fitz
+            doc = fitz.open(path)
+            return "\n".join(page.get_text() for page in doc)
+        except Exception:
+            return ""
+    if extension == ".docx":
+        try:
+            from docx import Document
+            return "\n".join(p.text for p in Document(path).paragraphs)
+        except Exception:
+            return ""
+    return ""
+
+
+def extract_resume_facts(raw_text: str) -> list[dict[str, Any]]:
+    facts: list[dict[str, Any]] = []
+    known_skills = [
+        "Python", "FastAPI", "React", "Next.js", "TypeScript", "JavaScript", "SQL", "PostgreSQL",
+        "Supabase", "Tailwind", "Machine Learning", "LangGraph", "AI", "Docker", "Git", "Java",
+        "Node.js", "C++", "Pandas", "TensorFlow", "PyTorch", "Excel", "Power BI", "Figma",
+    ]
+    lower = raw_text.lower()
+    for sk in known_skills:
+        if sk.lower() in lower:
+            facts.append({"fact_type": "skill", "fact_text": sk, "structured_json": {"skill": sk}})
+    for line in raw_text.splitlines():
+        clean = line.strip()
+        if not clean:
+            continue
+        if any(k in clean.lower() for k in ("b.tech", "b.e", "mca", "b.sc", "cgpa", "university", "college")):
+            facts.append({"fact_type": "education", "fact_text": clean[:240], "structured_json": {}})
+        elif clean.startswith("-") or clean.startswith("•"):
+            facts.append({"fact_type": "project", "fact_text": clean.lstrip("-• ").strip()[:280], "structured_json": {}})
+    return facts
+
+
+def calculate_job_match_score(
+    resume_text: str,
+    job: Job,
+    student: StudentProfile | None = None,
+    user_skills: list[str] | None = None,
+) -> dict[str, Any]:
+    text_lower = (resume_text or "").lower()
+    combined_lower = text_lower + " " + " ".join(s.lower() for s in (user_skills or []))
+    required = [s.skill_name for s in job.skills if s.is_required] or [s.skill_name for s in job.skills]
+    if not required:
+        required = list({
+            w for w in re.findall(r"[A-Za-z][A-Za-z0-9+#.]{2,20}", job.title + " " + job.description)
+            if w.lower() not in {"the", "and", "for", "with", "will", "this", "that", "from", "your", "build", "work"}
+        })[:8]
+
+    matched = sorted([s for s in required if s.lower() in combined_lower])
+    missing = sorted([s for s in required if s.lower() not in combined_lower])
+    skill_pct = round(100 * len(matched) / max(len(required), 1))
+
+    desc_tokens = {
+        t for t in re.findall(r"[a-z0-9+#.]{3,}", job.description.lower())
+        if t not in {"the", "and", "for", "with", "you", "our", "will", "this", "that", "are", "from", "have"}
+    }
+    kw_pct = round(100 * len([t for t in desc_tokens if t in combined_lower]) / max(len(desc_tokens), 1))
+    sections = sum(1 for s in ("summary", "education", "skills", "project", "experience") if s in text_lower)
+    structure_pct = min(100, sections * 20)
+    completeness_pct = min(100, round(len(resume_text) / 8)) if resume_text else 40
+
+    score = round(skill_pct * 0.5 + kw_pct * 0.25 + structure_pct * 0.15 + completeness_pct * 0.10)
+    if student and job.city and student.preferred_locations:
+        if any(job.city.lower() in loc.lower() for loc in student.preferred_locations):
+            score = min(100, score + 5)
+
+    eligibility_passed = True
+    eligibility_reasons: list[str] = []
+    if student and job.graduation_years and student.graduation_year:
+        if student.graduation_year not in job.graduation_years:
+            eligibility_passed = False
+            eligibility_reasons.append(f"Graduation year {student.graduation_year} not in {job.graduation_years}")
+    if student and job.eligibility_rules:
+        min_cgpa = job.eligibility_rules.get("min_cgpa")
+        if min_cgpa and student.cgpa and float(student.cgpa) < float(min_cgpa):
+            eligibility_passed = False
+            eligibility_reasons.append(f"CGPA {student.cgpa} below minimum {min_cgpa}")
+    if not eligibility_reasons:
+        eligibility_reasons.append("Meets baseline role eligibility rules.")
+
+    label = "Strong match" if score >= 75 else "Moderate match" if score >= 55 else "Needs tailoring"
+    return {
+        "score": max(0, min(100, score)),
+        "label": label,
+        "matched_keywords": matched,
+        "missing_keywords": missing,
+        "eligibility_passed": eligibility_passed,
+        "eligibility_reasons": eligibility_reasons,
+        "breakdown": {
+            "required_skill_match": skill_pct,
+            "job_keyword_coverage": kw_pct,
+            "resume_structure": structure_pct,
+            "content_completeness": completeness_pct,
+        },
+    }
+
+
+def resolve_default_resume(user_id: str, db: Session, resume_id: str | None = None) -> Resume | None:
+    if resume_id:
+        r = db.get(Resume, resume_id)
+        if r and r.user_id == user_id:
+            return r
+    r = db.query(Resume).filter_by(user_id=user_id, is_default=True).first()
+    if r:
+        return r
+    return db.query(Resume).filter_by(user_id=user_id).order_by(Resume.created_at.desc()).first()
+
+
+def build_tailored_resume_version(
+    user: Profile,
+    job: Job,
+    db: Session,
+    resume_id: str | None = None,
+    template_name: str = "mastry-clean",
+) -> ResumeVersion:
+    student = db.get(StudentProfile, user.id)
+    user_skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=user.id).all() if us.skill]
+    resume = resolve_default_resume(user.id, db, resume_id=resume_id)
+
+    if resume and resume.raw_text.strip():
+        base_text = resume.raw_text.strip()
+        source_label = resume.file_name
+    else:
+        base_text = (
+            f"{user.full_name}\n"
+            f"{student.headline if student and student.headline else 'Student & Job Seeker'}\n"
+            f"Education: {student.degree if student else ''} {student.branch if student else ''} "
+            f"(Class of {student.graduation_year if student else 'N/A'}, CGPA {student.cgpa if student else 'N/A'})\n"
+            f"Skills: {', '.join(user_skills)}"
+        ).strip()
+        source_label = "Default Profile Baseline"
+        if not resume:
+            resume = Resume(
+                user_id=user.id,
+                title="Default Resume (Profile Baseline)",
+                file_name="default-profile-resume.txt",
+                file_type="text/plain",
+                file_size_bytes=len(base_text.encode("utf-8")),
+                storage_path="profile-baseline",
+                raw_text=base_text,
+                is_default=True,
+                parsed_status="parsed",
+            )
+            db.add(resume)
+            db.flush()
+
+    match = calculate_job_match_score(base_text, job, student, user_skills)
+    company_name = job.organization.name if job.organization else "Company"
+    matched_str = ", ".join(match["matched_keywords"]) or "Foundational software & problem-solving"
+    missing_str = ", ".join(match["missing_keywords"]) or "None"
+    summary = (
+        f"Targeting {job.title} at {company_name} ({job.work_mode}, {job.city or job.country}). "
+        f"Built from default resume '{source_label}' emphasizing verified skills: {matched_str}."
+    )
+
+    content_md = f"""# {user.full_name}
+{user.email}{f' | {user.phone}' if user.phone else ''} | {job.city or (student.preferred_locations[0] if student and student.preferred_locations else 'India')}
+
+## Target Summary ({job.title} — {company_name})
+{summary}
+
+## Core Skills Matched to Job Description
+{matched_str}
+
+## Verified Candidate Record (Preserved from Default Resume: {source_label})
+{base_text}
+
+---
+### MAstry Fact-Preservation & Gap Review
+- **ATS Compatibility Estimate:** {match['score']}/100 ({match['label']})
+- **Matched JD Keywords:** {matched_str}
+- **Optional Keywords to Add Only If Verified:** {missing_str}
+"""
+    diff_notes = [
+        {"section": "Target Summary", "change": f"Added tailored summary aligned to {job.title} at {company_name}."},
+        {"section": "Core Skills", "change": f"Prioritized matched JD skills: {matched_str}."},
+        {"section": "Source Preservation", "change": f"All facts preserved from '{source_label}' without fabrication."},
+    ]
+
+    version = ResumeVersion(
+        user_id=user.id,
+        resume_id=resume.id,
+        job_id=job.id,
+        title=f"{job.title} @ {company_name} — Tailored Resume",
+        template_name=template_name,
+        content_markdown=content_md,
+        tailored_summary=summary,
+        ats_score=match["score"],
+        diff_notes=diff_notes,
+        status="draft",
+        approved_by_student=False,
+    )
+    db.add(version)
+    db.add(ResumeAnalysis(
+        resume_id=resume.id,
+        job_id=job.id,
+        ats_score=match["score"],
+        matched_keywords=match["matched_keywords"],
+        missing_keywords=match["missing_keywords"],
+        recommendations=[f"Highlight {k} in project bullets if experienced." for k in match["missing_keywords"][:4]],
+    ))
+    db.commit()
+    db.refresh(version)
+    return version

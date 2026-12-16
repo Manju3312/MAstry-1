@@ -1,0 +1,413 @@
+from __future__ import annotations
+
+import secrets
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from app.auth.dependencies import require_roles, require_verified_org
+from app.core.database import get_db
+from app.models.entities import (
+    Application,
+    ApplicationAnswer,
+    ApplicationEvent,
+    AuditLog,
+    CandidateNote,
+    Education,
+    Experience,
+    Job,
+    JobSkill,
+    JobStatusHistory,
+    Notification,
+    Organization,
+    OrganizationMember,
+    OrganizationVerification,
+    Profile,
+    Project,
+    RecruiterInterview,
+    ResumeVersion,
+    StudentProfile,
+    UserSkill,
+)
+from app.schemas.payloads import CompanyUpdateRequest, JobCreateRequest, OrgVerificationRequest, StageUpdateRequest
+
+router = APIRouter(prefix="/recruiter", tags=["recruiter"])
+
+ALLOWED_STAGES = {"submitted", "under_review", "shortlisted", "assessment", "interview", "selected", "rejected"}
+
+
+@router.get("/dashboard")
+def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    jobs = db.query(Job).filter_by(organization_id=org.id).order_by(Job.created_at.desc()).all()
+    apps = db.query(Application).filter_by(organization_id=org.id).all()
+    return {
+        "organization": {"id": org.id, "name": org.name, "verification_status": org.verification_status},
+        "active_jobs": sum(1 for j in jobs if j.status == "published"),
+        "total_jobs": len(jobs),
+        "total_applications": len(apps),
+        "shortlisted": sum(1 for a in apps if a.status == "shortlisted"),
+        "interviews": sum(1 for a in apps if a.status == "interview"),
+        "selected": sum(1 for a in apps if a.status == "selected"),
+        "jobs": [{"id": j.id, "title": j.title, "status": j.status, "verification_status": j.verification_status, "city": j.city, "work_mode": j.work_mode} for j in jobs],
+    }
+
+
+@router.get("/company")
+def get_company(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
+    if not om:
+        raise HTTPException(404, "No employer organization linked.")
+    org = db.get(Organization, om.organization_id)
+    members = db.query(OrganizationMember).filter_by(organization_id=org.id).all()
+    return {
+        "id": org.id,
+        "name": org.name,
+        "legal_name": org.legal_name,
+        "slug": org.slug,
+        "website": org.website,
+        "official_email": org.official_email,
+        "industry": org.industry,
+        "city": org.city,
+        "state": org.state,
+        "description": org.description,
+        "verification_status": org.verification_status,
+        "team": [{"id": m.id, "user_id": m.user_id, "role": m.role, "status": m.status, "email": (db.get(Profile, m.user_id).email if db.get(Profile, m.user_id) else "")} for m in members],
+    }
+
+
+@router.get("/jobs")
+def list_recruiter_jobs(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    jobs = db.query(Job).filter_by(organization_id=org.id).order_by(Job.created_at.desc()).all()
+    return [
+        {
+            "id": j.id,
+            "title": j.title,
+            "slug": j.slug,
+            "employment_type": j.employment_type,
+            "work_mode": j.work_mode,
+            "city": j.city,
+            "status": j.status,
+            "verification_status": j.verification_status,
+            "applicants_count": db.query(Application).filter_by(job_id=j.id).count(),
+            "created_at": j.created_at.isoformat(),
+        }
+        for j in jobs
+    ]
+
+
+@router.post("/jobs", status_code=201)
+def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    slug = f"{payload.title.lower().replace(' ', '-')[:50]}-{secrets.token_hex(3)}"
+    initial_status = "pending_review" if payload.submit_for_review else "draft"
+    job = Job(
+        organization_id=org.id,
+        created_by=user.id,
+        title=payload.title.strip(),
+        slug=slug,
+        description=payload.description.strip(),
+        responsibilities=payload.responsibilities,
+        education_criteria=payload.education_criteria,
+        employment_type=payload.employment_type,
+        work_mode=payload.work_mode,
+        city=payload.city,
+        state=payload.state,
+        country=payload.country,
+        experience_min_months=payload.experience_min_months,
+        experience_max_months=payload.experience_max_months,
+        salary_min=payload.salary_min,
+        salary_max=payload.salary_max,
+        graduation_years=payload.graduation_years,
+        eligibility_rules=payload.eligibility_rules,
+        application_channel=payload.application_channel,
+        external_url=payload.external_url,
+        status=initial_status,
+        verification_status="pending",
+    )
+    db.add(job)
+    db.flush()
+    for s in payload.required_skills:
+        if s.strip():
+            db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=True))
+    for s in payload.preferred_skills:
+        if s.strip():
+            db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=False))
+    db.add(JobStatusHistory(job_id=job.id, previous_status=None, new_status=initial_status, changed_by=user.id, note="Created by recruiter"))
+    db.add(AuditLog(actor_user_id=user.id, action="recruiter_job_created", resource_type="job", resource_id=job.id))
+    db.commit()
+    return {"id": job.id, "title": job.title, "status": job.status, "verification_status": job.verification_status}
+
+
+@router.get("/applicants")
+def list_applicants(job_id: str | None = None, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    q = db.query(Application).filter_by(organization_id=org.id)
+    if job_id:
+        q = q.filter_by(job_id=job_id)
+    rows = q.order_by(Application.created_at.desc()).all()
+    out = []
+    for a in rows:
+        cand = db.get(Profile, a.user_id)
+        sp = db.get(StudentProfile, a.user_id)
+        job = db.get(Job, a.job_id)
+        out.append({
+            "id": a.id,
+            "job_id": a.job_id,
+            "job_title": job.title if job else "Role",
+            "candidate_id": a.user_id,
+            "candidate_name": cand.full_name if cand else "Candidate",
+            "candidate_email": cand.email if cand else "",
+            "headline": sp.headline if sp else None,
+            "status": a.status,
+            "submitted_at": a.submitted_at.isoformat() if a.submitted_at else a.created_at.isoformat(),
+        })
+    return out
+
+
+@router.patch("/applications/{application_id}/stage")
+def update_application_stage(application_id: str, payload: StageUpdateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    app_row = db.get(Application, application_id)
+    if not app_row or app_row.organization_id != org.id:
+        raise HTTPException(404, "Application not found in your organization.")
+    if payload.status not in ALLOWED_STAGES:
+        raise HTTPException(422, f"Invalid stage '{payload.status}'.")
+    prev = app_row.status
+    app_row.status = payload.status
+    db.add(ApplicationEvent(application_id=app_row.id, event_type="stage_updated", previous_status=prev, new_status=payload.status, actor_user_id=user.id, source="recruiter", note=payload.note or f"Moved to {payload.status}"))
+    db.add(Notification(user_id=app_row.user_id, title="Application stage updated", body=f"Your application status is now '{payload.status.replace('_', ' ')}'.", kind="application", action_url=f"/dashboard/applications/{app_row.id}"))
+    db.commit()
+    return {"id": app_row.id, "status": app_row.status}
+
+
+@router.post("/applications/{application_id}/notes", status_code=201)
+def add_candidate_note(application_id: str, note: str, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    app_row = db.get(Application, application_id)
+    if not app_row or app_row.organization_id != org.id:
+        raise HTTPException(404, "Application not found.")
+    row = CandidateNote(application_id=app_row.id, author_id=user.id, note=note)
+    db.add(row)
+    db.commit()
+    return {"id": row.id, "note": row.note}
+
+
+@router.post("/applications/{application_id}/interviews", status_code=201)
+def schedule_interview(application_id: str, title: str, scheduled_at: str, meeting_link: str = "", user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    app_row = db.get(Application, application_id)
+    if not app_row or app_row.organization_id != org.id:
+        raise HTTPException(404, "Application not found.")
+    dt = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+    iv = RecruiterInterview(application_id=app_row.id, scheduled_by=user.id, title=title, scheduled_at=dt, meeting_link=meeting_link)
+    db.add(iv)
+    app_row.status = "interview"
+    db.add(Notification(user_id=app_row.user_id, title="Interview scheduled", body=f"{title} scheduled for {dt.strftime('%d %b %Y')}.", kind="interview", action_url=f"/dashboard/applications/{app_row.id}"))
+    db.commit()
+    return {"id": iv.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat()}
+
+
+@router.put("/company")
+def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
+    if not om:
+        raise HTTPException(404, "No employer organization linked.")
+    org = db.get(Organization, om.organization_id)
+    for field in ("name", "legal_name", "website", "official_email", "industry", "company_size", "city", "state", "description"):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(org, field, val.strip() if isinstance(val, str) else val)
+    db.add(AuditLog(actor_user_id=user.id, action="company_updated", resource_type="organization", resource_id=org.id))
+    db.commit()
+    return {"id": org.id, "name": org.name, "verification_status": org.verification_status}
+
+
+@router.post("/company/verification", status_code=201)
+def submit_company_verification(payload: OrgVerificationRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
+    if not om:
+        raise HTTPException(404, "No employer organization linked.")
+    org = db.get(Organization, om.organization_id)
+    ov = OrganizationVerification(
+        organization_id=org.id,
+        submitted_by=user.id,
+        registration_ref=payload.registration_ref.strip(),
+        document_notes=payload.document_notes.strip(),
+        status="pending",
+    )
+    db.add(ov)
+    db.add(AuditLog(actor_user_id=user.id, action="verification_submitted", resource_type="organization", resource_id=org.id))
+    db.commit()
+    return {"id": ov.id, "status": ov.status, "organization_status": org.verification_status}
+
+
+@router.get("/jobs/{job_id}")
+def get_recruiter_job(job_id: str, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+    skills = db.query(JobSkill).filter_by(job_id=job.id).all()
+    return {
+        "id": job.id,
+        "title": job.title,
+        "slug": job.slug,
+        "description": job.description,
+        "responsibilities": job.responsibilities,
+        "education_criteria": job.education_criteria,
+        "employment_type": job.employment_type,
+        "work_mode": job.work_mode,
+        "city": job.city,
+        "state": job.state,
+        "country": job.country,
+        "experience_min_months": job.experience_min_months,
+        "experience_max_months": job.experience_max_months,
+        "salary_min": float(job.salary_min) if job.salary_min is not None else None,
+        "salary_max": float(job.salary_max) if job.salary_max is not None else None,
+        "graduation_years": job.graduation_years or [],
+        "eligibility_rules": job.eligibility_rules or {},
+        "application_channel": job.application_channel,
+        "external_url": job.external_url,
+        "status": job.status,
+        "verification_status": job.verification_status,
+        "required_skills": [s.skill_name for s in skills if s.is_required],
+        "preferred_skills": [s.skill_name for s in skills if not s.is_required],
+        "applicants_count": db.query(Application).filter_by(job_id=job.id).count(),
+        "created_at": job.created_at.isoformat(),
+    }
+
+
+@router.put("/jobs/{job_id}")
+def update_recruiter_job(job_id: str, payload: JobCreateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+    prev = job.status
+    job.title = payload.title.strip()
+    job.description = payload.description.strip()
+    job.responsibilities = payload.responsibilities
+    job.education_criteria = payload.education_criteria
+    job.employment_type = payload.employment_type
+    job.work_mode = payload.work_mode
+    job.city = payload.city
+    job.state = payload.state
+    job.country = payload.country
+    job.experience_min_months = payload.experience_min_months
+    job.experience_max_months = payload.experience_max_months
+    job.salary_min = payload.salary_min
+    job.salary_max = payload.salary_max
+    job.graduation_years = payload.graduation_years
+    job.eligibility_rules = payload.eligibility_rules
+    job.application_channel = payload.application_channel
+    job.external_url = payload.external_url
+    if payload.submit_for_review and job.status == "draft":
+        job.status = "pending_review"
+    db.query(JobSkill).filter_by(job_id=job.id).delete()
+    for s in payload.required_skills:
+        if s.strip():
+            db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=True))
+    for s in payload.preferred_skills:
+        if s.strip():
+            db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=False))
+    db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status=job.status, changed_by=user.id, note="Updated by recruiter"))
+    db.add(AuditLog(actor_user_id=user.id, action="recruiter_job_updated", resource_type="job", resource_id=job.id))
+    db.commit()
+    return {"id": job.id, "title": job.title, "status": job.status}
+
+
+@router.get("/applicants/{application_id}")
+def get_applicant_detail(application_id: str, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    app_row = db.get(Application, application_id)
+    if not app_row or app_row.organization_id != org.id:
+        raise HTTPException(404, "Application not found in your organization.")
+    cand = db.get(Profile, app_row.user_id)
+    sp = db.get(StudentProfile, app_row.user_id)
+    job = db.get(Job, app_row.job_id)
+    rv = db.get(ResumeVersion, app_row.resume_version_id) if app_row.resume_version_id else None
+    answers = db.query(ApplicationAnswer).filter_by(application_id=app_row.id).all()
+    notes = db.query(CandidateNote).filter_by(application_id=app_row.id).order_by(CandidateNote.created_at.desc()).all()
+    interviews = db.query(RecruiterInterview).filter_by(application_id=app_row.id).order_by(RecruiterInterview.scheduled_at.asc()).all()
+    skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=app_row.user_id).all() if us.skill]
+    edus = db.query(Education).filter_by(user_id=app_row.user_id).all()
+    exps = db.query(Experience).filter_by(user_id=app_row.user_id).all()
+    projs = db.query(Project).filter_by(user_id=app_row.user_id).all()
+    return {
+        "id": app_row.id,
+        "status": app_row.status,
+        "job": {"id": job.id, "title": job.title} if job else None,
+        "candidate": {
+            "id": cand.id if cand else "",
+            "full_name": cand.full_name if cand else "Candidate",
+            "email": cand.email if cand else "",
+            "headline": sp.headline if sp else None,
+            "college_name": sp.college_name if sp else None,
+            "degree": sp.degree if sp else None,
+            "branch": sp.branch if sp else None,
+            "graduation_year": sp.graduation_year if sp else None,
+            "cgpa": float(sp.cgpa) if sp and sp.cgpa is not None else None,
+            "skills": skills,
+            "educations": [{"institution_name": e.institution_name, "degree": e.degree, "branch": e.branch, "end_year": e.end_year} for e in edus],
+            "experiences": [{"company_name": x.company_name, "title": x.title, "description": x.description} for x in exps],
+            "projects": [{"title": p.title, "description": p.description, "tech_stack": p.tech_stack} for p in projs],
+        },
+        "resume_version": {"id": rv.id, "title": rv.title, "ats_score": rv.ats_score, "content_markdown": rv.content_markdown} if rv else None,
+        "answers": [{"question": a.question_text, "answer": a.answer_text} for a in answers],
+        "notes": [{"id": n.id, "note": n.note, "created_at": n.created_at.isoformat()} for n in notes],
+        "interviews": [{"id": iv.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat(), "meeting_link": iv.meeting_link, "status": iv.status} for iv in interviews],
+    }
+
+
+@router.get("/interviews")
+def list_recruiter_interviews(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    apps = {a.id: a for a in db.query(Application).filter_by(organization_id=org.id).all()}
+    if not apps:
+        return []
+    rows = db.query(RecruiterInterview).filter(RecruiterInterview.application_id.in_(list(apps.keys()))).order_by(RecruiterInterview.scheduled_at.asc()).all()
+    out = []
+    for iv in rows:
+        app_row = apps.get(iv.application_id)
+        cand = db.get(Profile, app_row.user_id) if app_row else None
+        job = db.get(Job, app_row.job_id) if app_row else None
+        out.append({
+            "id": iv.id,
+            "application_id": iv.application_id,
+            "candidate_name": cand.full_name if cand else "Candidate",
+            "job_title": job.title if job else "Role",
+            "title": iv.title,
+            "scheduled_at": iv.scheduled_at.isoformat(),
+            "meeting_link": iv.meeting_link,
+            "status": iv.status,
+        })
+    return out
+
+
+@router.post("/team/invite", status_code=201)
+def invite_team_member(email: str, role: str = "recruiter", user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    member_user = db.query(Profile).filter_by(email=email.lower().strip()).first()
+    if not member_user:
+        raise HTTPException(404, "No existing user found with that email. Have them sign up as a recruiter first.")
+    existing = db.query(OrganizationMember).filter_by(organization_id=org.id, user_id=member_user.id).first()
+    if existing:
+        return {"id": existing.id, "status": existing.status, "email": member_user.email}
+    om = OrganizationMember(organization_id=org.id, user_id=member_user.id, role=role if role in {"recruiter", "employer_admin"} else "recruiter", status="active")
+    db.add(om)
+    db.commit()
+    return {"id": om.id, "status": om.status, "email": member_user.email}
+
+
+@router.get("/analytics")
+def recruiter_analytics(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    org = require_verified_org(user, db, "employer")
+    jobs = db.query(Job).filter_by(organization_id=org.id).all()
+    apps = db.query(Application).filter_by(organization_id=org.id).all()
+    stages = {s: sum(1 for a in apps if a.status == s) for s in ["submitted", "under_review", "shortlisted", "assessment", "interview", "selected", "rejected"]}
+    per_job = [
+        {"job_id": j.id, "title": j.title, "status": j.status, "applications": sum(1 for a in apps if a.job_id == j.id), "shortlisted": sum(1 for a in apps if a.job_id == j.id and a.status in {"shortlisted", "interview", "selected"})}
+        for j in jobs
+    ]
+    return {"total_jobs": len(jobs), "total_applications": len(apps), "stages": stages, "per_job": per_job}
