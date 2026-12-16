@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+import logging
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.core.config import settings
+
+
+logger = logging.getLogger("mastry.database")
 
 
 class Base(DeclarativeBase):
@@ -39,6 +43,16 @@ def normalize_db_url(raw_url: str) -> tuple[str, dict, bool]:
 Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
 sqlalchemy_url, connect_args, is_sqlite = normalize_db_url(settings.database_url)
 engine = create_engine(sqlalchemy_url, pool_pre_ping=True, connect_args=connect_args)
+
+if is_sqlite and settings.supabase_url.strip():
+    logger.warning(
+        "Supabase is configured, but DATABASE_URL points to SQLite. "
+        "Profile, job, application and other SQLAlchemy records will stay in the local data/mastry.db file, not Supabase PostgreSQL. "
+        "Set DATABASE_URL to the Supabase PostgreSQL Session Pooler connection string to persist them in Supabase."
+    )
+
+if is_sqlite and settings.app_env.lower() == "production":
+    raise RuntimeError("Production requires a PostgreSQL DATABASE_URL. SQLite is supported only for local development.")
 
 if is_sqlite:
     @event.listens_for(engine, "connect")
