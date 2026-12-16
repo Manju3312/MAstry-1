@@ -165,7 +165,10 @@ export function WorkspaceShell({
           <Link href="/"><BrandLogo /></Link>
           <button type="button" onClick={() => setOpen(false)} className="lg:hidden"><X size={18} /></button>
         </div>
-        <nav className="space-y-1 p-3 overflow-y-auto max-h-[calc(100vh-140px)]">
+        <div className="mx-3 mt-3 rounded-xl bg-[var(--mastry-light-blue)] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#075BCC] dark:text-[#7CC4FF]">
+          {effectiveArea} Workspace
+        </div>
+        <nav className="max-h-[calc(100vh-195px)] space-y-1 overflow-y-auto p-3">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href || (item.href !== "/dashboard" && item.href !== "/admin" && pathname.startsWith(item.href + "/"));
@@ -191,13 +194,21 @@ export function WorkspaceShell({
             <div className="truncate text-xs font-bold">{user.full_name}</div>
             <div className="truncate text-[11px] text-[var(--mastry-muted)]">{user.email}</div>
           </div>
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#D34E5B] hover:bg-[#D34E5B]/10"
-          >
-            <LogOut size={14} /> Sign out
-          </button>
+          <div className="flex gap-2">
+            <Link
+              href="/"
+              className="flex-1 rounded-xl border border-[var(--mastry-border)] px-2.5 py-2 text-center text-xs font-semibold text-[var(--mastry-muted)] hover:border-[#075BCC] hover:text-[#075BCC]"
+            >
+              Website
+            </Link>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#D34E5B] hover:bg-[#D34E5B]/10"
+            >
+              <LogOut size={14} /> Sign out
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -228,7 +239,7 @@ export function WorkspaceShell({
             >
               <Bell size={16} />
               {unread > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#D34E5B] text-[10px] font-bold text-white">
+                <span className="tabular-nums absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#D34E5B] text-[10px] font-bold text-white">
                   {unread}
                 </span>
               )}
