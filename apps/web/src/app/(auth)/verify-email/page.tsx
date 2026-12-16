@@ -10,36 +10,50 @@ export default function VerifyEmailPage() {
   const [devCode, setDevCode] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const c = new URLSearchParams(window.location.search).get("code");
-    if (c) setDevCode(c);
+    if (c) {
+      setDevCode(c);
+      setCode(c);
+    }
   }, []);
 
   async function resend() {
+    if (busy) return;
     setErr("");
+    setBusy(true);
     try {
       const r = await apiFetch<{ message: string; development_code?: string }>("/api/v1/auth/otp/send", { method: "POST" });
       setMsg(r.message);
-      if (r.development_code) setDevCode(r.development_code);
+      if (r.development_code) {
+        setDevCode(r.development_code);
+        setCode(r.development_code);
+      }
     } catch (e: any) {
       setErr(e.message);
+    } finally {
+      setBusy(false);
     }
   }
 
   async function verify(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setErr("");
+    setBusy(true);
     try {
       const r = await apiFetch<{ user: { account_type: string } }>("/api/v1/auth/otp/verify", {
         method: "POST",
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code: code.trim() }),
       });
       if (r.user.account_type === "student") router.replace("/onboarding");
       else if (r.user.account_type === "institution") router.replace("/campus/dashboard");
       else router.replace("/recruiter/onboarding");
     } catch (e: any) {
       setErr(e.message);
+      setBusy(false);
     }
   }
 
@@ -52,9 +66,11 @@ export default function VerifyEmailPage() {
       <form onSubmit={verify} className="mt-4 space-y-3">
         <input required maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} placeholder="6-digit OTP" className="w-full rounded-xl border border-[var(--mastry-border)] px-3 py-2.5 text-sm" />
         {err && <p className="text-xs text-[#D34E5B]">{err}</p>}
-        <button type="submit" className="w-full rounded-xl bg-[#075BCC] py-2.5 text-sm font-bold text-white">Verify &amp; Continue</button>
+        <button type="submit" disabled={busy} className="w-full rounded-xl bg-[#075BCC] py-2.5 text-sm font-bold text-white disabled:opacity-50">
+          {busy ? "Verifying..." : "Verify & Continue"}
+        </button>
       </form>
-      <button type="button" onClick={() => void resend()} className="mt-3 w-full text-xs font-semibold text-[#075BCC]">Resend code</button>
+      <button type="button" disabled={busy} onClick={() => void resend()} className="mt-3 w-full text-xs font-semibold text-[#075BCC] disabled:opacity-50">Resend code</button>
     </div>
   );
 }

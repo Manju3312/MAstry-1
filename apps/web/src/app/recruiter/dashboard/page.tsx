@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 
 interface RecruiterDashboardData {
   organization: { id: string; name: string; verification_status: string };
+  pending_verification?: boolean;
   active_jobs: number;
   total_jobs: number;
   total_applications: number;
@@ -60,6 +61,26 @@ export default function RecruiterDashboardPage() {
         <LoadingBlock label="Loading employer metrics..." />
       ) : !data ? null : (
         <div className="space-y-6">
+          {(data.pending_verification || data.organization.verification_status !== "verified") && (
+            <Card className="border-[#C47A13]/40 bg-[#C47A13]/10">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-[#C47A13]">Organization verification status: {data.organization.verification_status}</p>
+                  <p className="mt-1 text-xs text-[var(--mastry-muted)]">
+                    Submit your CIN / GSTIN / DPIIT reference so a MAstry admin can verify your employer account before posting jobs.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Link href="/recruiter/company/verification" className="rounded-xl bg-[#075BCC] px-4 py-2 text-xs font-semibold text-white">
+                    Submit Company Verification
+                  </Link>
+                  <Link href="/recruiter/company" className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-4 py-2 text-xs font-semibold">
+                    Edit Company Profile
+                  </Link>
+                </div>
+              </div>
+            </Card>
+          )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {[
               { label: "Active Jobs", value: data.active_jobs },

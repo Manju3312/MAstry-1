@@ -18,19 +18,26 @@ interface PlanItem {
 export default function CampusSettingsPage() {
   const [plans, setPlans] = useState<PlanItem[]>([]);
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     apiFetch<PlanItem[]>("/billing/plans")
       .then((all) => setPlans(all.filter((p) => p.audience === "institution")))
-      .catch(() => {});
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Failed to load institutional plans."));
   }, []);
 
   async function orderPlan(code: string) {
-    const order = await apiFetch<{ order_id: string; plan: string; amount_inr: number }>(
-      `/billing/orders?plan_code=${encodeURIComponent(code)}`,
-      { method: "POST" }
-    );
-    setNotice(`Institutional checkout order ${order.order_id} prepared for ${order.plan} (INR ${order.amount_inr}).`);
+    setError("");
+    setNotice("");
+    try {
+      const order = await apiFetch<{ order_id: string; plan: string; amount_inr: number }>(
+        `/billing/orders?plan_code=${encodeURIComponent(code)}`,
+        { method: "POST" }
+      );
+      setNotice(`Institutional checkout order ${order.order_id} prepared for ${order.plan} (INR ${order.amount_inr}).`);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Unable to initiate Razorpay checkout order.");
+    }
   }
 
   return (
@@ -39,6 +46,7 @@ export default function CampusSettingsPage() {
       title="Institution Plan & Governance Settings"
       subtitle="DPDP student-consent guardrails and MAstry Campus institutional subscription."
     >
+      {error && <div className="mb-4 rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-sm text-[#D34E5B]">{error}</div>}
       {notice && <div className="mb-4 rounded-xl bg-[#EFF8FF] p-3 text-sm text-[#071B4B]">{notice}</div>}
       <div className="grid gap-5 md:grid-cols-2">
         <Card>

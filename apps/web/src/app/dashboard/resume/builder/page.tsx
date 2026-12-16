@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Check, Download, Sparkles } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
@@ -13,6 +14,7 @@ export default function ResumeBuilderPage() {
   const [jobId, setJobId] = useState("");
   const [version, setVersion] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     Promise.all([apiFetch<any[]>("/api/v1/resumes"), apiFetch<{ items: any[] }>("/api/v1/jobs?limit=30")])
@@ -22,11 +24,15 @@ export default function ResumeBuilderPage() {
         if (r[0]) setResumeId(r[0].id);
         if (j.items?.[0]) setJobId(j.items[0].id);
       })
-      .catch(() => undefined);
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Failed to load resumes or verified jobs."));
   }, []);
 
   async function generate() {
-    if (!jobId) return;
+    if (!jobId) {
+      setError("No verified company job is published yet. Ask a verified recruiter to post a job first.");
+      return;
+    }
+    setError("");
     setBusy(true);
     try {
       const v = await apiFetch("/api/v1/resumes/tailor", {
@@ -34,8 +40,8 @@ export default function ResumeBuilderPage() {
         body: JSON.stringify({ job_id: jobId, resume_id: resumeId || undefined }),
       });
       setVersion(v);
-    } catch {
-      // ignore or handle cleanly
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to build tailored resume.");
     } finally {
       setBusy(false);
     }
@@ -43,42 +49,55 @@ export default function ResumeBuilderPage() {
 
   async function approve() {
     if (!version) return;
+    setError("");
     try {
       const updated = await apiFetch(`/api/v1/resumes/versions/${version.id}/approve`, { method: "POST" });
       setVersion(updated);
-    } catch {
-      // ignore
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Unable to approve resume version.");
     }
   }
 
   async function download() {
     if (!version) return;
-    const res = await fetch(`${API_BASE}/api/v1/resumes/versions/${version.id}/download`, {
-      headers: { Authorization: `Bearer ${getToken()}` },
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${version.title}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/resumes/versions/${version.id}/download`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (!res.ok) throw new Error("Unable to download tailored resume.");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${version.title}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Download failed.");
+    }
   }
 
   return (
     <WorkspaceShell area="student" title="Job-Specific Resume Builder" subtitle="Tailor your default resume per job description while keeping every fact accurate.">
-      <Card className="mb-5">
+      <Card className="mb-5 space-y-3">
+        {error && <div className="rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-xs text-[#D34E5B]">{error}</div>}
         <div className="grid gap-3 sm:grid-cols-3">
           <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
-            {resumes.map((r) => <option key={r.id} value={r.id}>{r.file_name}{r.is_default ? " (Default)" : ""}</option>)}
+            {resumes.length === 0 ? <option value="">Profile baseline (upload resume for richer facts)</option> : resumes.map((r) => <option key={r.id} value={r.id}>{r.file_name}{r.is_default ? " (Default)" : ""}</option>)}
           </select>
           <select value={jobId} onChange={(e) => setJobId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
-            {jobs.map((j) => <option key={j.id} value={j.id}>{j.title} — {j.company_name}</option>)}
+            {jobs.length === 0 ? <option value="">No verified jobs published yet</option> : jobs.map((j) => <option key={j.id} value={j.id}>{j.title} — {j.company_name}</option>)}
           </select>
-          <button type="button" onClick={() => void generate()} disabled={busy} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#075BCC] px-4 py-2 text-sm font-bold text-white">
+          <button type="button" onClick={() => void generate()} disabled={busy || !jobId} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#075BCC] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
             <Sparkles size={15} /> {busy ? "Building..." : "Build Tailored Resume"}
           </button>
         </div>
+        {resumes.length === 0 && (
+          <p className="text-xs text-[var(--mastry-muted)]">
+            No uploaded master resume found. <Link href="/dashboard/resume/upload" className="font-semibold text-[#075BCC] underline">Upload your default resume →</Link>
+          </p>
+        )}
       </Card>
 
       {version && (

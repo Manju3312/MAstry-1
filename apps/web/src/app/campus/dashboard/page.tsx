@@ -7,7 +7,8 @@ import { Card, LoadingBlock } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 interface CampusDashboardData {
-  institution: { id: string; name: string; city: string | null };
+  institution: { id: string; name: string; city: string | null; verification_status?: string };
+  pending_verification?: boolean;
   total_campaigns: number;
   open_campaigns: number;
   linked_students: number;
@@ -40,12 +41,17 @@ export default function CampusDashboardPage() {
 
   async function postAnnouncement(e: React.FormEvent) {
     e.preventDefault();
-    await apiFetch(`/campus/announcements?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`, {
-      method: "POST",
-    });
-    setTitle("");
-    setBody("");
-    await load();
+    setError("");
+    try {
+      await apiFetch(`/campus/announcements?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`, {
+        method: "POST",
+      });
+      setTitle("");
+      setBody("");
+      await load();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Unable to publish announcement.");
+    }
   }
 
   return (
@@ -63,6 +69,16 @@ export default function CampusDashboardPage() {
         <LoadingBlock label="Loading institution workspace..." />
       ) : !data ? null : (
         <div className="space-y-6">
+          {(data.pending_verification || (data.institution.verification_status && data.institution.verification_status !== "verified")) && (
+            <Card className="border-[#C47A13]/40 bg-[#C47A13]/10">
+              <p className="text-sm font-bold text-[#C47A13]">
+                Institution verification status: {data.institution.verification_status || "pending"}
+              </p>
+              <p className="mt-1 text-xs text-[var(--mastry-muted)]">
+                MAstry administrators review institutional credentials before enabling student invitations, placement drives, and announcements.
+              </p>
+            </Card>
+          )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <p className="text-xs text-[var(--mastry-muted)]">Consented Students</p>

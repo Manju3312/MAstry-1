@@ -88,6 +88,18 @@ def test_employer_verification_admin_moderation_and_campus_privacy():
         rec_headers = _auth(rec.json()["access_token"])
         assert client.post("/api/v1/auth/otp/verify", headers=rec_headers, json={"code": "123456"}).status_code == 200
 
+        # Pending employer can onboard, update company info, submit verification, and open dashboard without 403
+        assert client.get("/api/v1/recruiter/company", headers=rec_headers).status_code == 200
+        assert client.put("/api/v1/recruiter/company", headers=rec_headers, json={"city": "Hyderabad"}).status_code == 200
+        assert client.post(
+            "/api/v1/recruiter/company/verification",
+            headers=rec_headers,
+            json={"registration_ref": "CIN-U72900TG2026PTC0001", "document_notes": "Official corporate proof"},
+        ).status_code == 201
+        dash = client.get("/api/v1/recruiter/dashboard", headers=rec_headers)
+        assert dash.status_code == 200 and dash.json()["pending_verification"] is True
+        assert client.get("/api/v1/recruiter/jobs", headers=rec_headers).status_code == 200
+
         # Pending employer cannot create jobs yet
         blocked = client.post(
             "/api/v1/recruiter/jobs",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from app.auth.dependencies import require_roles, require_verified_org
+from app.auth.dependencies import get_member_org, require_roles, require_verified_org
 from app.core.database import get_db
 from app.models.entities import (
     AuditLog,
@@ -10,23 +10,36 @@ from app.models.entities import (
     InstitutionMember,
     Notification,
     Organization,
+    OrganizationVerification,
     PlacementCampaign,
     Profile,
     StudentProfile,
     UserSkill,
 )
+from app.schemas.payloads import OrgVerificationRequest
 
 router = APIRouter(prefix="/campus", tags=["campus"])
 
 
 @router.get("/dashboard")
-def campus_dashboard(user: Profile = Depends(require_roles("institution_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "institution")
+def campus_dashboard(user: Profile = Depends(require_roles("institution_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "institution")
+    if not is_verified:
+        return {
+            "institution": {"id": org.id, "name": org.name, "city": org.city, "verification_status": org.verification_status},
+            "pending_verification": True,
+            "total_campaigns": 0,
+            "open_campaigns": 0,
+            "linked_students": 0,
+            "pending_invitations": 0,
+            "announcements": [],
+        }
     campaigns = db.query(PlacementCampaign).filter_by(organization_id=org.id).all()
     members = db.query(InstitutionMember).filter_by(organization_id=org.id).all()
     announcements = db.query(CampusAnnouncement).filter_by(organization_id=org.id).order_by(CampusAnnouncement.created_at.desc()).all()
     return {
-        "institution": {"id": org.id, "name": org.name, "city": org.city},
+        "institution": {"id": org.id, "name": org.name, "city": org.city, "verification_status": org.verification_status},
+        "pending_verification": False,
         "total_campaigns": len(campaigns),
         "open_campaigns": sum(1 for c in campaigns if c.status == "open"),
         "linked_students": sum(1 for m in members if m.status == "accepted" and m.consent_granted),
@@ -35,9 +48,27 @@ def campus_dashboard(user: Profile = Depends(require_roles("institution_admin"))
     }
 
 
+@router.post("/institution/verification", status_code=201)
+def submit_institution_verification(payload: OrgVerificationRequest, user: Profile = Depends(require_roles("institution_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, _ = get_member_org(user, db, "institution")
+    ov = OrganizationVerification(
+        organization_id=org.id,
+        submitted_by=user.id,
+        registration_ref=payload.registration_ref.strip(),
+        document_notes=payload.document_notes.strip(),
+        status="pending",
+    )
+    db.add(ov)
+    db.add(AuditLog(actor_user_id=user.id, action="institution_verification_submitted", resource_type="organization", resource_id=org.id))
+    db.commit()
+    return {"id": ov.id, "status": ov.status, "organization_status": org.verification_status}
+
+
 @router.get("/students")
-def campus_students(user: Profile = Depends(require_roles("institution_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "institution")
+def campus_students(user: Profile = Depends(require_roles("institution_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "institution")
+    if not is_verified:
+        return []
     members = db.query(InstitutionMember).filter_by(organization_id=org.id).all()
     out = []
     for m in members:
@@ -74,8 +105,10 @@ def invite_student(email: str, student_roll: str = "", user: Profile = Depends(r
 
 
 @router.get("/campaigns")
-def list_campaigns(user: Profile = Depends(require_roles("institution_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "institution")
+def list_campaigns(user: Profile = Depends(require_roles("institution_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "institution")
+    if not is_verified:
+        return []
     rows = db.query(PlacementCampaign).filter_by(organization_id=org.id).order_by(PlacementCampaign.created_at.desc()).all()
     return [{"id": c.id, "title": c.title, "role_title": c.role_title, "eligible_branches": c.eligible_branches, "min_cgpa": float(c.min_cgpa) if c.min_cgpa else None, "graduation_year": c.graduation_year, "status": c.status} for c in rows]
 
@@ -171,8 +204,10 @@ def campus_student_detail(member_id: str, user: Profile = Depends(require_roles(
 
 
 @router.get("/reports")
-def campus_reports(user: Profile = Depends(require_roles("institution_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "institution")
+def campus_reports(user: Profile = Depends(require_roles("institution_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "institution")
+    if not is_verified:
+        return {"total_invited": 0, "consented_students": 0, "campaigns_count": 0, "branch_distribution": {}}
     members = db.query(InstitutionMember).filter_by(organization_id=org.id).all()
     campaigns = db.query(PlacementCampaign).filter_by(organization_id=org.id).all()
     consented = [m for m in members if m.status == "accepted" and m.consent_granted]

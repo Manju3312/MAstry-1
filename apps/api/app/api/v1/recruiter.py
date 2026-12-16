@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from app.auth.dependencies import require_roles, require_verified_org
+from app.auth.dependencies import get_member_org, require_roles, require_verified_org
 from app.core.database import get_db
 from app.models.entities import (
     Application,
@@ -36,12 +36,25 @@ ALLOWED_STAGES = {"submitted", "under_review", "shortlisted", "assessment", "int
 
 
 @router.get("/dashboard")
-def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "employer")
+def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "employer")
+    if not is_verified:
+        return {
+            "organization": {"id": org.id, "name": org.name, "verification_status": org.verification_status},
+            "pending_verification": True,
+            "active_jobs": 0,
+            "total_jobs": 0,
+            "total_applications": 0,
+            "shortlisted": 0,
+            "interviews": 0,
+            "selected": 0,
+            "jobs": [],
+        }
     jobs = db.query(Job).filter_by(organization_id=org.id).order_by(Job.created_at.desc()).all()
     apps = db.query(Application).filter_by(organization_id=org.id).all()
     return {
         "organization": {"id": org.id, "name": org.name, "verification_status": org.verification_status},
+        "pending_verification": False,
         "active_jobs": sum(1 for j in jobs if j.status == "published"),
         "total_jobs": len(jobs),
         "total_applications": len(apps),
@@ -53,7 +66,7 @@ def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "empl
 
 
 @router.get("/company")
-def get_company(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+def get_company(user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
     om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
     if not om:
         raise HTTPException(404, "No employer organization linked.")
@@ -76,8 +89,10 @@ def get_company(user: Profile = Depends(require_roles("recruiter", "employer_adm
 
 
 @router.get("/jobs")
-def list_recruiter_jobs(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "employer")
+def list_recruiter_jobs(user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "employer")
+    if not is_verified:
+        return []
     jobs = db.query(Job).filter_by(organization_id=org.id).order_by(Job.created_at.desc()).all()
     return [
         {
@@ -140,8 +155,10 @@ def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles(
 
 
 @router.get("/applicants")
-def list_applicants(job_id: str | None = None, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "employer")
+def list_applicants(job_id: str | None = None, user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "employer")
+    if not is_verified:
+        return []
     q = db.query(Application).filter_by(organization_id=org.id)
     if job_id:
         q = q.filter_by(job_id=job_id)
@@ -209,7 +226,7 @@ def schedule_interview(application_id: str, title: str, scheduled_at: str, meeti
 
 
 @router.put("/company")
-def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
     om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
     if not om:
         raise HTTPException(404, "No employer organization linked.")
@@ -224,7 +241,7 @@ def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(requir
 
 
 @router.post("/company/verification", status_code=201)
-def submit_company_verification(payload: OrgVerificationRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+def submit_company_verification(payload: OrgVerificationRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
     om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
     if not om:
         raise HTTPException(404, "No employer organization linked.")
@@ -361,8 +378,10 @@ def get_applicant_detail(application_id: str, user: Profile = Depends(require_ro
 
 
 @router.get("/interviews")
-def list_recruiter_interviews(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "employer")
+def list_recruiter_interviews(user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "employer")
+    if not is_verified:
+        return []
     apps = {a.id: a for a in db.query(Application).filter_by(organization_id=org.id).all()}
     if not apps:
         return []
@@ -401,8 +420,15 @@ def invite_team_member(email: str, role: str = "recruiter", user: Profile = Depe
 
 
 @router.get("/analytics")
-def recruiter_analytics(user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
-    org = require_verified_org(user, db, "employer")
+def recruiter_analytics(user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
+    org, is_verified = get_member_org(user, db, "employer")
+    if not is_verified:
+        return {
+            "total_jobs": 0,
+            "total_applications": 0,
+            "stages": {s: 0 for s in ["submitted", "under_review", "shortlisted", "assessment", "interview", "selected", "rejected"]},
+            "per_job": [],
+        }
     jobs = db.query(Job).filter_by(organization_id=org.id).all()
     apps = db.query(Application).filter_by(organization_id=org.id).all()
     stages = {s: sum(1 for a in apps if a.status == s) for s in ["submitted", "under_review", "shortlisted", "assessment", "interview", "selected", "rejected"]}

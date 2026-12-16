@@ -21,6 +21,7 @@ export default function CampusPlacementsPage() {
   const [gradYear, setGradYear] = useState("2027");
   const [minCgpa, setMinCgpa] = useState("7.0");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   async function load() {
     setLoading(true);
@@ -40,6 +41,7 @@ export default function CampusPlacementsPage() {
 
   async function createCampaign(e: React.FormEvent) {
     e.preventDefault();
+    setError("");
     try {
       await apiFetch(
         `/campus/campaigns?title=${encodeURIComponent(title)}&role_title=${encodeURIComponent(roleTitle)}&graduation_year=${gradYear}&min_cgpa=${minCgpa}`,
@@ -48,8 +50,8 @@ export default function CampusPlacementsPage() {
       setTitle("");
       setRoleTitle("");
       await load();
-    } catch {
-      // handled cleanly
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Unable to create placement campaign.");
     }
   }
 
@@ -59,6 +61,11 @@ export default function CampusPlacementsPage() {
       title="Campus Placement Campaigns"
       subtitle="Organize batch-specific placement drives and eligibility thresholds."
     >
+      {error && (
+        <div className="mb-4 rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-sm text-[#D34E5B]">
+          {error}
+        </div>
+      )}
       <div className="grid gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2 space-y-3">
           <h2 className="text-base font-bold">Active & Past Placement Drives</h2>

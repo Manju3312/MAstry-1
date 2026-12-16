@@ -23,8 +23,11 @@ export default function SecuritySettingsPage() {
     setError("");
     setMessage("");
     try {
-      const res = await apiFetch<{ message: string; dev_otp?: string }>("/auth/otp/send", { method: "POST" });
-      if (res.dev_otp) setDevOtp(res.dev_otp);
+      const res = await apiFetch<{ message: string; development_code?: string }>("/auth/otp/send", { method: "POST" });
+      if (res.development_code) {
+        setDevOtp(res.development_code);
+        setCode(res.development_code);
+      }
       setMessage(res.message);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Could not send verification code.");

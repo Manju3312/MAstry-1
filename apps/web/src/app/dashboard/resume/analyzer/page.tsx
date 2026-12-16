@@ -11,6 +11,7 @@ export default function ResumeAnalyzerPage() {
   const [resumeId, setResumeId] = useState("");
   const [jobId, setJobId] = useState("");
   const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     Promise.all([apiFetch<any[]>("/api/v1/resumes"), apiFetch<{ items: any[] }>("/api/v1/jobs?limit=30")])
@@ -20,30 +21,35 @@ export default function ResumeAnalyzerPage() {
         if (r[0]) setResumeId(r[0].id);
         if (j.items?.[0]) setJobId(j.items[0].id);
       })
-      .catch(() => undefined);
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load resumes or jobs."));
   }, []);
 
   async function analyze() {
-    if (!resumeId || !jobId) return;
+    if (!resumeId || !jobId) {
+      setError("Upload a default resume and ensure a verified job is selected.");
+      return;
+    }
+    setError("");
     try {
       const res = await apiFetch(`/api/v1/resumes/${resumeId}/analyze/${jobId}`, { method: "POST" });
       setResult(res);
-    } catch {
-      // ignore
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Analysis failed.");
     }
   }
 
   return (
     <WorkspaceShell area="student" title="ATS Keyword Analyzer" subtitle="Check your default resume compatibility against any job description.">
-      <Card className="mb-5">
+      <Card className="mb-5 space-y-3">
+        {error && <div className="rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-xs text-[#D34E5B]">{error}</div>}
         <div className="grid gap-3 sm:grid-cols-3">
           <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
-            {resumes.map((r) => <option key={r.id} value={r.id}>{r.file_name}</option>)}
+            {resumes.length === 0 ? <option value="">No uploaded resume</option> : resumes.map((r) => <option key={r.id} value={r.id}>{r.file_name}</option>)}
           </select>
           <select value={jobId} onChange={(e) => setJobId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
-            {jobs.map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}
+            {jobs.length === 0 ? <option value="">No verified jobs published yet</option> : jobs.map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}
           </select>
-          <button type="button" onClick={() => void analyze()} className="rounded-xl bg-[#075BCC] px-4 py-2 text-sm font-bold text-white">Run ATS Analysis</button>
+          <button type="button" onClick={() => void analyze()} disabled={!resumeId || !jobId} className="rounded-xl bg-[#075BCC] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Run ATS Analysis</button>
         </div>
       </Card>
       {result && (

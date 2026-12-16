@@ -13,12 +13,12 @@ export default function PublicJobsPage() {
   const [mode, setMode] = useState("");
   const [loading, setLoading] = useState(true);
 
-  async function load() {
+  async function load(nextQ = q, nextCity = city) {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (q) params.set("q", q);
-      if (city) params.set("city", city);
+      if (nextQ) params.set("q", nextQ);
+      if (nextCity) params.set("city", nextCity);
       if (type) params.set("employment_type", type);
       if (mode) params.set("work_mode", mode);
       const res = await apiFetch<{ items: any[] }>(`/api/v1/jobs?${params.toString()}`);
@@ -32,9 +32,11 @@ export default function PublicJobsPage() {
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
-    setQ(sp.get("q") || "");
-    setCity(sp.get("city") || "");
-    void load();
+    const initialQ = sp.get("q") || "";
+    const initialCity = sp.get("city") || "";
+    setQ(initialQ);
+    setCity(initialCity);
+    void load(initialQ, initialCity);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

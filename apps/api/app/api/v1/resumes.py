@@ -29,6 +29,7 @@ def _serialize_resume(r: Resume) -> dict:
         "file_name": r.file_name,
         "file_type": r.file_type,
         "file_size_bytes": r.file_size_bytes,
+        "storage_provider": "supabase" if (r.storage_path or "").startswith("supabase://") else "local",
         "raw_text": r.raw_text,
         "is_default": r.is_default,
         "parsed_status": r.parsed_status,
@@ -116,6 +117,30 @@ def set_default_resume(resume_id: str, user: Profile = Depends(require_roles("st
     r.is_default = True
     db.commit()
     return _serialize_resume(r)
+
+
+@router.get("/{resume_id}/download")
+def download_resume(resume_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    r = db.get(Resume, resume_id)
+    if not r or r.user_id != user.id:
+        raise HTTPException(404, "Resume not found.")
+    sp = r.storage_path or ""
+    if sp.startswith("supabase://"):
+        parts = sp.removeprefix("supabase://").split("/", 1)
+        if len(parts) == 2:
+            signed = create_signed_resume_url(parts[1])
+            if signed:
+                return {"download_url": signed, "file_name": r.file_name, "provider": "supabase"}
+    local_path = Path(sp)
+    if sp and not sp.startswith("supabase://") and local_path.exists():
+        return PlainTextResponse(
+            content=r.raw_text or local_path.read_text(encoding="utf-8", errors="ignore"),
+            headers={"Content-Disposition": f'attachment; filename="{r.file_name}"'},
+        )
+    return PlainTextResponse(
+        content=r.raw_text or "",
+        headers={"Content-Disposition": f'attachment; filename="{r.file_name}"'},
+    )
 
 
 @router.post("/{resume_id}/analyze/{job_id}")

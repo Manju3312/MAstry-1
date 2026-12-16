@@ -1,13 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 export default function CreateRecruiterJobPage() {
   const router = useRouter();
+  const [verificationStatus, setVerificationStatus] = useState<string>("verified");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [responsibilities, setResponsibilities] = useState("");
@@ -23,6 +25,12 @@ export default function CreateRecruiterJobPage() {
   const [minCgpa, setMinCgpa] = useState("7.0");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    apiFetch<{ verification_status: string }>("/recruiter/company")
+      .then((c) => setVerificationStatus(c.verification_status))
+      .catch(() => undefined);
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,6 +70,16 @@ export default function CreateRecruiterJobPage() {
       subtitle="New jobs enter admin moderation queue before going live in the verified marketplace."
     >
       <Card className="max-w-3xl">
+        {verificationStatus !== "verified" && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C47A13]/40 bg-[#C47A13]/10 p-3 text-xs text-[#C47A13]">
+            <span>
+              Your organization is currently <b>{verificationStatus}</b>. Complete company verification before posting jobs.
+            </span>
+            <Link href="/recruiter/company/verification" className="rounded-lg bg-[#075BCC] px-3 py-1.5 font-semibold text-white">
+              Verify Company →
+            </Link>
+          </div>
+        )}
         {error && (
           <div className="mb-4 rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-sm text-[#D34E5B]">
             {error}

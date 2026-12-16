@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bot, BriefcaseBusiness, CheckCircle2, ClipboardList, FileText, Sparkles } from "lucide-react";
+import { Bot, Sparkles } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card, LoadingBlock, StatusBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";

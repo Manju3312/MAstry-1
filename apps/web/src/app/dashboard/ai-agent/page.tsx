@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { Bot, Check, Send, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Bot, Check, Send, ShieldCheck, X } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card, StatusBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
@@ -119,6 +119,15 @@ export default function AiAgentPage() {
 
           <div className="space-y-4">
             <h2 className="text-lg font-extrabold">Prepared Tailored Resumes &amp; Approvals ({run.approvals?.length || 0})</h2>
+            {(run.approvals || []).length === 0 && (
+              <Card>
+                <p className="text-sm text-[var(--mastry-muted)]">
+                  No verified company jobs matched this run yet. Browse{" "}
+                  <Link href="/dashboard/jobs" className="font-semibold text-[#075BCC] underline">Verified Jobs</Link>{" "}
+                  or adjust your query once employers publish openings.
+                </p>
+              </Card>
+            )}
             {(run.approvals || []).map((ap: any) => (
               <Card key={ap.approval_id} className="space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">

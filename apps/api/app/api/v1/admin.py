@@ -19,6 +19,7 @@ from app.models.entities import (
     Payment,
     Plan,
     Profile,
+    Role,
     Subscription,
     UserRole,
 )
@@ -67,8 +68,15 @@ def decide_organization(org_id: str, payload: StatusDecisionRequest, user: Profi
     approved = payload.decision == "approve"
     org.verification_status = "verified" if approved else "rejected"
     db.query(OrganizationMember).filter_by(organization_id=org.id).update({"status": "active" if approved else "rejected"})
+    org_role_ids = [
+        r.id for r in db.query(Role).filter(Role.name.in_(["recruiter", "employer_admin", "institution_admin"])).all()
+    ]
     for om in db.query(OrganizationMember).filter_by(organization_id=org.id).all():
-        db.query(UserRole).filter_by(user_id=om.user_id).update({"status": "active" if approved else "rejected"})
+        if org_role_ids:
+            db.query(UserRole).filter(
+                UserRole.user_id == om.user_id,
+                UserRole.role_id.in_(org_role_ids),
+            ).update({"status": "active" if approved else "rejected"}, synchronize_session=False)
     ov = db.query(OrganizationVerification).filter_by(organization_id=org.id).first()
     if ov:
         ov.status = "approved" if approved else "rejected"

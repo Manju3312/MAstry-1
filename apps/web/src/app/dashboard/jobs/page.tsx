@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Bookmark, Bot, MapPin, Search } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
-import { Card, LoadingBlock } from "@/components/ui/Primitives";
+import { Card, EmptyState, LoadingBlock } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 export default function DashboardJobsPage() {
@@ -56,7 +56,12 @@ export default function DashboardJobsPage() {
         </form>
       </Card>
       {msg && <p className="mb-4 text-xs font-semibold text-[#138A62]">{msg}</p>}
-      {loading ? <LoadingBlock /> : (
+      {loading ? <LoadingBlock /> : items.length === 0 ? (
+        <EmptyState
+          title="No verified jobs found"
+          description="Try clearing search filters or check back after verified employers publish new openings."
+        />
+      ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {items.map((j) => (
             <Card key={j.id} className="flex flex-col justify-between">

@@ -84,6 +84,20 @@ const NAV_MAP: Record<WorkspaceArea, Array<{ label: string; href: string; icon: 
   ],
 };
 
+function resolveArea(accountType?: string): WorkspaceArea {
+  if (accountType === "admin") return "admin";
+  if (accountType === "institution") return "campus";
+  if (accountType === "recruiter" || accountType === "employer") return "recruiter";
+  return "student";
+}
+
+function areaHomeHref(area: WorkspaceArea): string {
+  if (area === "admin") return "/admin";
+  if (area === "campus") return "/campus/dashboard";
+  if (area === "recruiter") return "/recruiter/dashboard";
+  return "/dashboard";
+}
+
 export function WorkspaceShell({
   area,
   title,
@@ -98,14 +112,14 @@ export function WorkspaceShell({
   const pathname = usePathname();
   const router = useRouter();
   const { dark, toggle } = useTheme();
-  const [user, setUser] = useState<{ full_name: string; email: string } | null>(null);
+  const [user, setUser] = useState<{ full_name: string; email: string; account_type?: string } | null>(null);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     let alive = true;
-    apiFetch<{ full_name: string; email: string }>("/api/v1/auth/me")
+    apiFetch<{ full_name: string; email: string; account_type?: string }>("/api/v1/auth/me")
       .then((u) => {
         if (alive) setUser(u);
       })
@@ -138,7 +152,11 @@ export function WorkspaceShell({
   }
   if (!user) return null;
 
-  const navItems = NAV_MAP[area];
+  const userArea = resolveArea(user.account_type);
+  const isSharedRoute = pathname.startsWith("/community") || pathname.startsWith("/messages");
+  const effectiveArea = isSharedRoute ? userArea : area;
+  const roleMismatch = !isSharedRoute && userArea !== area;
+  const navItems = NAV_MAP[effectiveArea];
 
   return (
     <div className="flex min-h-screen bg-[var(--mastry-bg)]">
@@ -225,7 +243,25 @@ export function WorkspaceShell({
             </button>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">
+          {roleMismatch ? (
+            <div className="mx-auto max-w-lg rounded-2xl border border-[#C47A13]/30 bg-[var(--mastry-card)] p-6 text-center shadow-sm">
+              <h2 className="text-base font-bold">Workspace Access Restricted</h2>
+              <p className="mt-2 text-sm text-[var(--mastry-muted)]">
+                This portal is for <span className="font-semibold">{area}</span> accounts. You are signed in as{" "}
+                <span className="font-semibold">{user.account_type || "student"}</span>.
+              </p>
+              <Link
+                href={areaHomeHref(userArea)}
+                className="mt-4 inline-flex rounded-xl bg-[#075BCC] px-4 py-2 text-xs font-bold text-white hover:bg-[#071B4B]"
+              >
+                Open My {userArea} Workspace
+              </Link>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
       </div>
     </div>
   );

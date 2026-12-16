@@ -19,21 +19,28 @@ interface PlanItem {
 export default function RecruiterSettingsPage() {
   const [plans, setPlans] = useState<PlanItem[]>([]);
   const [orderNotice, setOrderNotice] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     apiFetch<PlanItem[]>("/billing/plans")
       .then((all) => setPlans(all.filter((p) => p.audience === "employer")))
-      .catch(() => {});
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Failed to load billing plans."));
   }, []);
 
   async function upgrade(code: string) {
-    const order = await apiFetch<{ order_id: string; plan: string; amount_inr: number }>(
-      `/billing/orders?plan_code=${encodeURIComponent(code)}`,
-      { method: "POST" }
-    );
-    setOrderNotice(
-      `Order ${order.order_id} created for ${order.plan} (INR ${order.amount_inr}). Webhook verification activates billing.`
-    );
+    setError("");
+    setOrderNotice("");
+    try {
+      const order = await apiFetch<{ order_id: string; plan: string; amount_inr: number }>(
+        `/billing/orders?plan_code=${encodeURIComponent(code)}`,
+        { method: "POST" }
+      );
+      setOrderNotice(
+        `Order ${order.order_id} created for ${order.plan} (INR ${order.amount_inr}). Webhook verification activates billing.`
+      );
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Unable to initiate Razorpay checkout order.");
+    }
   }
 
   return (
@@ -54,6 +61,7 @@ export default function RecruiterSettingsPage() {
         </Link>
       </div>
 
+      {error && <div className="mb-4 rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-sm text-[#D34E5B]">{error}</div>}
       {orderNotice && <div className="mb-4 rounded-xl bg-[#EFF8FF] p-3 text-sm text-[#071B4B]">{orderNotice}</div>}
 
       <div className="grid gap-4 md:grid-cols-2">

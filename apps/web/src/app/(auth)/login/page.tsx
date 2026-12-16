@@ -22,6 +22,11 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       setSessionToken(res.access_token);
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (next && next.startsWith("/") && !next.startsWith("//")) {
+        router.replace(next);
+        return;
+      }
       const acct = res.user.account_type;
       if (acct === "admin") router.replace("/admin");
       else if (acct === "institution") router.replace("/campus/dashboard");

@@ -91,15 +91,29 @@ def serialize_user_roles(db: Session, user_id: str) -> list[dict]:
     return roles_out
 
 
-def require_roles(*allowed: str):
+def require_roles(*allowed: str, allow_pending: bool = False):
+    allowed_statuses = {"active", "pending"} if allow_pending else {"active"}
+
     def dependency(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)) -> Profile:
         user_roles = serialize_user_roles(db, user.id)
-        active = [r for r in user_roles if r["status"] == "active" and r["role"] in allowed]
-        if not active:
+        matching = [r for r in user_roles if r["status"] in allowed_statuses and r["role"] in allowed]
+        if not matching:
             raise HTTPException(403, "You do not have permission to access this workspace.")
         return user
 
     return dependency
+
+
+def get_member_org(user: Profile, db: Session, kind: str) -> tuple[Organization, bool]:
+    memberships = db.query(OrganizationMember).filter_by(user_id=user.id).all()
+    for m in memberships:
+        if m.status == "rejected":
+            continue
+        org = db.get(Organization, m.organization_id)
+        if org and org.kind == kind:
+            is_verified = bool(user.email_verified and m.status == "active" and org.verification_status == "verified")
+            return org, is_verified
+    raise HTTPException(404, f"No {kind} organization linked to your account.")
 
 
 def require_verified_org(user: Profile, db: Session, kind: str) -> Organization:
@@ -110,4 +124,4 @@ def require_verified_org(user: Profile, db: Session, kind: str) -> Organization:
         org = db.get(Organization, m.organization_id)
         if org and org.kind == kind and org.verification_status == "verified":
             return org
-    raise HTTPException(403, f"A verified {kind} organization membership is required.")
+    raise HTTPException(403, f"A verified {kind} organization membership is required. Submit Company Verification and wait for admin approval.")

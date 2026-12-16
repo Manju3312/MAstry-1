@@ -5,7 +5,6 @@ import {
   BriefcaseBusiness,
   Building2,
   CheckCircle2,
-  ClipboardCheck,
   FileText,
   GraduationCap,
   Search,
