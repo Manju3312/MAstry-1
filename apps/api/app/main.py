@@ -17,7 +17,7 @@ from slowapi.util import get_remote_address
 from sqlalchemy import text
 from app.api.v1 import admin, agent, applications, auth, billing, campus, community, jobs, profiles, recruiter, resumes
 from app.core.config import settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, is_sqlite
 from app.services.seed import bootstrap_system_catalog, seed_platform_data
 from app.services.tasks import queue_pending_application_reminders
 
@@ -98,8 +98,24 @@ for router in (
 @app.get("/health")
 def health():
     with SessionLocal() as db:
-        db.execute(text("SELECT 1"))
-    return {"status": "healthy", "service": "MAstry API", "database": "connected"}
+        if is_sqlite:
+            db.execute(text("SELECT 1"))
+            database_info = {"connected": True, "backend": "sqlite", "target": "local-file", "schema": "main"}
+        else:
+            row = db.execute(text("SELECT current_database() AS database_name, current_schema() AS schema_name")).mappings().one()
+            database_info = {
+                "connected": True,
+                "backend": "postgresql",
+                "target": "supabase-postgresql" if settings.supabase_url else "postgresql",
+                "database_name": row["database_name"],
+                "schema": row["schema_name"],
+            }
+    return {
+        "status": "healthy",
+        "service": "MAstry API",
+        "database": database_info,
+        "supabase_project_configured": bool(settings.supabase_url.strip()),
+    }
 
 
 @app.get("/")
