@@ -20,10 +20,12 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 720
 
     supabase_url: str = ""
+    supabase_publishable_key: str = ""
+    supabase_secret_key: str = ""
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
     supabase_jwt_secret: str = ""
-    supabase_storage_bucket: str = "mastry-resumes"
+    supabase_storage_bucket: str = "resumes"
 
     web_origin: str = "http://localhost:3000"
     upload_dir: str = "./data/uploads"
@@ -47,7 +49,7 @@ class Settings(BaseSettings):
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
 
-    demo_seed: bool = True
+    demo_seed: bool = False
     enable_background_reminders: bool = True
     reminder_interval_seconds: int = 900
 

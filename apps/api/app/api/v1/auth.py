@@ -9,6 +9,7 @@ from app.auth.dependencies import get_current_user, serialize_user_roles
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password, verify_password
+from app.integrations.email import email_configured, send_transactional_email
 from app.models.entities import (
     AuditLog,
     EmailVerification,
@@ -43,8 +44,9 @@ def _set_auth_cookie(response: Response, token: str) -> None:
     )
 
 
-def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> str:
-    code = "123456" if settings.app_env == "development" else f"{secrets.randbelow(900000) + 100000}"
+def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> tuple[str, dict]:
+    has_mailer = email_configured()
+    code = f"{secrets.randbelow(900000) + 100000}" if (has_mailer or settings.app_env != "development") else "123456"
     code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
     db.add(EmailVerification(
         user_id=user.id,
@@ -53,7 +55,14 @@ def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> str
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=20),
     ))
     db.flush()
-    return code
+    action_label = "Verify your MAstry™ email address" if purpose == "verify_email" else "Reset your MAstry™ password"
+    delivery = send_transactional_email(
+        to_email=user.email,
+        subject=action_label,
+        html_body=f"<p>Your MAstry™ verification code is <strong>{code}</strong>. It expires in 20 minutes.</p>",
+        text_body=f"Your MAstry™ verification code is {code}. It expires in 20 minutes.",
+    )
+    return code, delivery
 
 
 def _serialize_user(db: Session, user: Profile) -> dict:
@@ -137,7 +146,7 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
             status="pending",
         ))
 
-    dev_code = _issue_otp(db, user, "verify_email")
+    dev_code, delivery = _issue_otp(db, user, "verify_email")
     db.add(AuditLog(actor_user_id=user.id, action="user_signup", resource_type="profile", resource_id=user.id, detail={"account_type": payload.account_type}))
     db.commit()
 
@@ -146,8 +155,9 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
     return {
         "access_token": token,
         "user": _serialize_user(db, user),
-        "development_code": dev_code if settings.app_env == "development" else None,
-        "message": "Account created. Please verify your email address.",
+        "email_sent": bool(delivery.get("sent")),
+        "development_code": dev_code if (settings.app_env == "development" and not delivery.get("sent")) else None,
+        "message": "Account created. Check your inbox to verify your email." if delivery.get("sent") else "Account created. Verify your email address.",
     }
 
 
@@ -178,11 +188,12 @@ def me(user: Profile = Depends(get_current_user), db: Session = Depends(get_db))
 
 @router.post("/otp/send")
 def send_otp(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    code = _issue_otp(db, user, "verify_email")
+    code, delivery = _issue_otp(db, user, "verify_email")
     db.commit()
     return {
-        "message": "Verification code sent.",
-        "development_code": code if settings.app_env == "development" else None,
+        "message": "Verification code sent to your email." if delivery.get("sent") else "Verification code generated (configure RESEND_API_KEY or SMTP for live email).",
+        "email_sent": bool(delivery.get("sent")),
+        "development_code": code if (settings.app_env == "development" and not delivery.get("sent")) else None,
     }
 
 
@@ -210,12 +221,13 @@ def verify_email(payload: VerifyEmailRequest, user: Profile = Depends(get_curren
 @router.post("/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
-    code = _issue_otp(db, user, "reset_password") if user else None
+    code, delivery = _issue_otp(db, user, "reset_password") if user else (None, {"sent": False})
     if user:
         db.commit()
     return {
         "message": "If an account exists, a reset code was issued.",
-        "development_code": code if (code and settings.app_env == "development") else None,
+        "email_sent": bool(delivery.get("sent")),
+        "development_code": code if (code and settings.app_env == "development" and not delivery.get("sent")) else None,
     }
 
 

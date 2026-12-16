@@ -139,9 +139,13 @@ def test_community_billing_and_interviews():
         ch_id = comms[0]["channels"][0]["id"]
         assert client.post(f"/api/v1/channels/{ch_id}/messages", headers=headers, json={"body": "Hello MAstry!"}).status_code == 201
 
-        order = client.post("/api/v1/billing/orders?plan_code=mastry-pro", headers=headers)
-        assert order.status_code == 201
-        assert order.json()["amount_inr"] == 499
+        # Unconfigured paid Razorpay checkout fails closed (503) instead of faking an order
+        unconfigured = client.post("/api/v1/billing/orders?plan_code=mastry-pro", headers=headers)
+        assert unconfigured.status_code == 503
+        # Free plan activates directly without payment gateway
+        free_sub = client.post("/api/v1/billing/orders?plan_code=mastry-free", headers=headers)
+        assert free_sub.status_code == 201
+        assert free_sub.json()["amount_inr"] == 0
 
         iv = client.post(
             "/api/v1/interviews/sessions",

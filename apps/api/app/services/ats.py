@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from sqlalchemy.orm import Session
+from app.integrations.llm import chat_json
 from app.models.entities import (
     Job,
     JobSkill,
@@ -180,6 +181,16 @@ def build_tailored_resume_version(
         f"Targeting {job.title} at {company_name} ({job.work_mode}, {job.city or job.country}). "
         f"Built from default resume '{source_label}' emphasizing verified skills: {matched_str}."
     )
+    llm_tailored = chat_json(
+        (
+            "You are MAstry's truthful ATS resume editor. Tailor ONLY framing and summary using facts strictly present "
+            "in the candidate's default resume. NEVER invent degrees, employers, years of experience, or projects. "
+            "Return JSON with keys: tailored_summary (str), highlighted_notes (list of str)."
+        ),
+        f"Job Title: {job.title}\nCompany: {company_name}\nJD: {job.description}\n\nDefault Resume:\n{base_text[:6000]}",
+    )
+    if llm_tailored and isinstance(llm_tailored.get("tailored_summary"), str) and llm_tailored["tailored_summary"].strip():
+        summary = llm_tailored["tailored_summary"].strip()
 
     content_md = f"""# {user.full_name}
 {user.email}{f' | {user.phone}' if user.phone else ''} | {job.city or (student.preferred_locations[0] if student and student.preferred_locations else 'India')}

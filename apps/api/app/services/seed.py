@@ -32,8 +32,8 @@ from app.models.entities import (
 DEMO_PASSWORD = "Demo@12345"
 
 
-def seed_platform_data(db: Session) -> None:
-    # 1. Roles
+def bootstrap_system_catalog(db: Session) -> dict[str, Role]:
+    """Ensure baseline RBAC roles, subscription plans, and default job source exist (zero fake users/jobs)."""
     role_map: dict[str, Role] = {}
     for rname, desc in [
         ("student", "Student / job seeker"),
@@ -49,7 +49,6 @@ def seed_platform_data(db: Session) -> None:
             db.flush()
         role_map[rname] = row
 
-    # 2. Plans (Free, Pro, Recruit, Campus)
     plans = [
         ("mastry-free", "MAstry Free", "student", 0, "monthly", ["Career profile & verified job discovery", "Default resume upload & basic tracker", "Public community participation"]),
         ("mastry-pro", "MAstry Pro", "student", 499, "monthly", ["Higher AI Career Agent limits", "Unlimited job-tailored resume versions", "AI mock interviews & growth roadmap"]),
@@ -59,6 +58,17 @@ def seed_platform_data(db: Session) -> None:
     for code, name, aud, price, cycle, feats in plans:
         if not db.query(Plan).filter_by(code=code).first():
             db.add(Plan(code=code, name=name, audience=aud, price_inr=price, billing_cycle=cycle, features_json=feats, active=True))
+
+    if not db.query(JobSource).filter_by(name="MAstry Native Employer").first():
+        db.add(JobSource(name="MAstry Native Employer", source_type="native", sync_enabled=True))
+
+    db.commit()
+    return role_map
+
+
+def seed_platform_data(db: Session) -> None:
+    """Populate optional test/demo records ONLY when DEMO_SEED=true."""
+    role_map = bootstrap_system_catalog(db)
 
     # 3. Demo Users
     demo_users: dict[str, Profile] = {}

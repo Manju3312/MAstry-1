@@ -110,10 +110,10 @@ export default async function HomePage() {
         {/* Live Stats from Backend */}
         <div className="mx-auto mt-12 grid max-w-7xl grid-cols-2 gap-4 px-4 sm:grid-cols-4 sm:px-6">
           {[
-            { label: "Verified Published Jobs", value: stats ? stats.verified_jobs : "Seeded on API" },
-            { label: "Verified Employers", value: stats ? stats.verified_employers : "Admin Moderated" },
-            { label: "Active Opportunities", value: stats ? stats.opportunities : "Hackathons & Drives" },
-            { label: "Registered Students", value: stats ? stats.students : "India Ecosystem" },
+            { label: "Verified Published Jobs", value: stats ? stats.verified_jobs : 0 },
+            { label: "Verified Employers", value: stats ? stats.verified_employers : 0 },
+            { label: "Active Opportunities", value: stats ? stats.opportunities : 0 },
+            { label: "Registered Students", value: stats ? stats.students : 0 },
           ].map((s) => (
             <div key={s.label} className="rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-4">
               <div className="text-2xl font-extrabold text-[#075BCC]">{s.value}</div>
@@ -152,7 +152,7 @@ export default async function HomePage() {
             </Link>
           )) : (
             <div className="col-span-2 rounded-2xl border border-dashed border-[var(--mastry-border)] p-8 text-center text-sm text-[var(--mastry-muted)]">
-              Start the FastAPI backend to load live verified job listings.
+              No verified jobs published yet. Employers can create and submit verified roles from the Recruiter Portal.
             </div>
           )}
         </div>

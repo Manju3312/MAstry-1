@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import require_roles
 from app.core.config import settings
 from app.core.database import get_db
+from app.integrations.supabase_client import create_signed_resume_url, upload_resume_object
 from app.models.entities import Job, Organization, Profile, Resume, ResumeFact, ResumeVersion
 from app.schemas.payloads import TailorResumeRequest
 from app.services.ats import (
@@ -74,10 +75,14 @@ async def upload_resume(file: UploadFile = File(...), user: Profile = Depends(re
         raise HTTPException(413, f"Maximum resume size is {settings.max_upload_mb} MB.")
 
     safe_name = Path(file.filename or "resume.txt").name
+    obj_key = f"{user.id}/{uuid.uuid4().hex}{ext}"
     dest_dir = Path(settings.upload_dir).resolve()
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"{user.id}_{uuid.uuid4().hex}{ext}"
     dest.write_bytes(content)
+
+    supa_upload = upload_resume_object(obj_key, content, file.content_type or "application/octet-stream")
+    storage_ref = f"supabase://{supa_upload['bucket']}/{obj_key}" if supa_upload.get("uploaded") else str(dest)
 
     raw_text = extract_document_text(dest, ext)
     has_default = db.query(Resume).filter_by(user_id=user.id, is_default=True).first() is not None
@@ -87,7 +92,7 @@ async def upload_resume(file: UploadFile = File(...), user: Profile = Depends(re
         file_name=safe_name,
         file_type=file.content_type or ext,
         file_size_bytes=len(content),
-        storage_path=str(dest),
+        storage_path=storage_ref,
         raw_text=raw_text,
         is_default=not has_default,
         parsed_status="parsed" if raw_text.strip() else "failed",

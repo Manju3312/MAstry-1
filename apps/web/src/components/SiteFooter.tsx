@@ -43,7 +43,7 @@ export function SiteFooter() {
         </div>
       </div>
       <div className="border-t border-[var(--mastry-border)] px-4 py-5 text-center text-xs text-[var(--mastry-muted)]">
-        © {new Date().getFullYear()} MAstry™. LEARN • SKILL • APPLY • GET HIRED. Demonstration records are clearly labelled.
+        © {new Date().getFullYear()} MAstry™. LEARN • SKILL • APPLY • GET HIRED. Built for India&apos;s career ecosystem.
       </div>
     </footer>
   );

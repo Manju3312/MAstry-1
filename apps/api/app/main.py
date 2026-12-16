@@ -18,7 +18,7 @@ from sqlalchemy import text
 from app.api.v1 import admin, agent, applications, auth, billing, campus, community, jobs, profiles, recruiter, resumes
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
-from app.services.seed import seed_platform_data
+from app.services.seed import bootstrap_system_catalog, seed_platform_data
 from app.services.tasks import queue_pending_application_reminders
 
 logger = logging.getLogger("mastry.api")
@@ -39,9 +39,11 @@ async def _reminder_loop(interval: int):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    if settings.demo_seed:
-        with SessionLocal() as db:
+    with SessionLocal() as db:
+        if settings.demo_seed:
             seed_platform_data(db)
+        else:
+            bootstrap_system_catalog(db)
     task: asyncio.Task | None = None
     if settings.enable_background_reminders and settings.reminder_interval_seconds > 0:
         task = asyncio.create_task(_reminder_loop(settings.reminder_interval_seconds))

@@ -37,7 +37,7 @@ export default function RecruiterCandidateDetailPage() {
   const [noteDraft, setNoteDraft] = useState("");
   const [ivTitle, setIvTitle] = useState("Technical Round 1");
   const [ivTime, setIvTime] = useState("");
-  const [ivLink, setIvLink] = useState("https://meet.mastry.in/interview-room");
+  const [ivLink, setIvLink] = useState("");
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");

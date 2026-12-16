@@ -50,11 +50,6 @@ export default function LoginPage() {
         <Link href="/forgot-password" className="hover:text-[#075BCC]">Forgot password?</Link>
         <Link href="/signup" className="font-semibold text-[#075BCC]">Create account</Link>
       </div>
-      <div className="mt-5 rounded-xl bg-[#EFF8FF] p-3 text-[11px] text-[#071B4B]">
-        <div className="font-bold">Demo Accounts (Password: Demo@12345)</div>
-        <div>Student: student@mastry.in · Recruiter: recruiter@mastry.in</div>
-        <div>Campus TPO: tpo@mastry.in · Admin: admin@mastry.in</div>
-      </div>
     </div>
   );
 }

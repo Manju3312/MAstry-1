@@ -102,3 +102,36 @@ def test_dpdp_minor_guardian_requirement_deletion_and_support():
 
         deleted = client.delete("/api/v1/profiles/me", headers=headers)
         assert deleted.status_code == 200
+
+
+def test_real_mode_bootstrap_and_integration_guards():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.core.database import Base
+    from app.integrations.email import email_configured, send_transactional_email
+    from app.integrations.razorpay_client import create_razorpay_order, razorpay_configured
+    from app.integrations.supabase_client import storage_configured, upload_resume_object
+    from app.models.entities import Community, Job, Plan, Profile, Role
+    from app.services.seed import bootstrap_system_catalog
+
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    with Session() as db:
+        bootstrap_system_catalog(db)
+        assert db.query(Role).count() == 5
+        assert db.query(Plan).count() == 4
+        assert db.query(Profile).count() == 0
+        assert db.query(Job).count() == 0
+        assert db.query(Community).count() == 0
+
+    assert email_configured() is False
+    assert send_transactional_email("a@example.com", "Test", "<p>Hi</p>", "Hi")["sent"] is False
+    assert razorpay_configured() is False
+    try:
+        create_razorpay_order(499, "rcpt_1")
+        assert False, "Expected RuntimeError when Razorpay keys are unconfigured"
+    except RuntimeError:
+        pass
+    assert storage_configured() is False
+    assert upload_resume_object("u/test.txt", b"hi", "text/plain")["uploaded"] is False

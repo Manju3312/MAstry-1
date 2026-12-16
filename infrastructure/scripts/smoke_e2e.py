@@ -1,4 +1,4 @@
-"""End-to-end live HTTP smoke verification for a running local MAstry™ stack (no Docker)."""
+"""End-to-end live HTTP smoke verification for a clean MAstry™ stack (no fake data)."""
 from __future__ import annotations
 
 import os
@@ -11,23 +11,19 @@ def run_smoke(api_url: str, web_url: str) -> int:
         health = client.get(f"{api_url}/health")
         assert health.status_code == 200 and health.json().get("status") == "healthy", health.text
 
+        stats = client.get(f"{api_url}/api/v1/stats/public")
+        assert stats.status_code == 200 and "verified_jobs" in stats.json(), stats.text
+
         jobs = client.get(f"{api_url}/api/v1/jobs")
-        assert jobs.status_code == 200 and len(jobs.json().get("items", [])) >= 1, jobs.text
+        assert jobs.status_code == 200 and "items" in jobs.json(), jobs.text
 
-        login = client.post(
-            f"{api_url}/api/v1/auth/login",
-            json={"email": "student@mastry.in", "password": "Demo@12345"},
-        )
-        assert login.status_code == 200, login.text
-        token = login.json()["access_token"]
-
-        profile = client.get(f"{api_url}/api/v1/profiles/me", headers={"Authorization": f"Bearer {token}"})
-        assert profile.status_code == 200 and profile.json().get("email") == "student@mastry.in"
+        plans = client.get(f"{api_url}/api/v1/billing/plans")
+        assert plans.status_code == 200 and len(plans.json()) == 4, plans.text
 
         home = client.get(web_url)
         assert home.status_code == 200 and "MAstry" in home.text, home.status_code
 
-    print("SMOKE PASS: API health, jobs catalog, auth login, profile API, and Next.js frontend all healthy.")
+    print("SMOKE PASS: API health, public stats, jobs catalog, billing catalog, and Next.js frontend all healthy.")
     return 0
 
 

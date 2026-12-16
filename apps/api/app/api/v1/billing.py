@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import secrets
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 from ai.tools.career_tools import prepare_mock_interview
 from app.auth.dependencies import get_current_user, get_optional_user
 from app.core.config import settings
 from app.core.database import get_db
+from app.integrations.llm import chat_json
+from app.integrations.razorpay_client import create_razorpay_order, razorpay_configured
 from app.models.entities import (
     Invoice,
     MockInterviewSession,
@@ -35,20 +39,62 @@ def create_billing_order(plan_code: str, user: Profile = Depends(get_current_use
     plan = db.query(Plan).filter_by(code=plan_code, active=True).first()
     if not plan:
         raise HTTPException(404, "Plan not found.")
-    order_id = f"order_{secrets.token_hex(8)}"
-    payment = Payment(user_id=user.id, provider="razorpay", provider_order_id=order_id, amount_inr=plan.price_inr, status="created")
+    if plan.price_inr <= 0:
+        sub = Subscription(user_id=user.id, plan_id=plan.id, status="active")
+        db.add(sub)
+        db.commit()
+        return {"subscription_id": sub.id, "order_id": None, "plan": plan.name, "amount_inr": 0, "currency": "INR", "provider": "free"}
+
+    if not razorpay_configured():
+        raise HTTPException(503, "Razorpay payment gateway keys (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured.")
+
+    try:
+        rz_order = create_razorpay_order(plan.price_inr, f"mastry_{user.id[:8]}_{secrets.token_hex(4)}", {"plan_code": plan.code, "user_id": user.id})
+    except Exception as exc:
+        raise HTTPException(502, f"Unable to create Razorpay order: {exc}") from exc
+
+    payment = Payment(user_id=user.id, provider="razorpay", provider_order_id=rz_order["order_id"], amount_inr=plan.price_inr, status="created")
     db.add(payment)
     db.commit()
-    return {"payment_id": payment.id, "order_id": order_id, "plan": plan.name, "amount_inr": plan.price_inr, "currency": "INR", "provider": "razorpay"}
+    return {
+        "payment_id": payment.id,
+        "order_id": rz_order["order_id"],
+        "key_id": rz_order["key_id"],
+        "plan": plan.name,
+        "amount_inr": plan.price_inr,
+        "currency": "INR",
+        "provider": "razorpay",
+    }
 
 
 @router.post("/billing/webhooks/razorpay")
 async def razorpay_webhook(request: Request, x_razorpay_signature: str | None = Header(default=None), db: Session = Depends(get_db)):
     raw = await request.body()
-    if settings.razorpay_webhook_secret:
-        expected = hmac.new(settings.razorpay_webhook_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
-        if not x_razorpay_signature or not hmac.compare_digest(expected, x_razorpay_signature):
-            raise HTTPException(400, "Invalid Razorpay webhook signature.")
+    if not settings.razorpay_webhook_secret:
+        raise HTTPException(503, "Razorpay webhook secret is not configured.")
+    expected = hmac.new(settings.razorpay_webhook_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+    if not x_razorpay_signature or not hmac.compare_digest(expected, x_razorpay_signature):
+        raise HTTPException(400, "Invalid Razorpay webhook signature.")
+
+    event = json.loads(raw.decode("utf-8") or "{}")
+    payload_entity = ((event.get("payload") or {}).get("payment") or {}).get("entity") or (event.get("payload") or {})
+    order_id = payload_entity.get("order_id")
+    payment_id = payload_entity.get("id")
+    if order_id:
+        pay_row = db.query(Payment).filter_by(provider_order_id=order_id).first()
+        if pay_row and pay_row.status != "captured":
+            pay_row.status = "captured"
+            if payment_id:
+                pay_row.provider_payment_id = payment_id
+            plan_code = (payload_entity.get("notes") or {}).get("plan_code")
+            plan = db.query(Plan).filter_by(code=plan_code).first() if plan_code else db.query(Plan).filter_by(price_inr=pay_row.amount_inr).first()
+            if plan:
+                sub = Subscription(user_id=pay_row.user_id, plan_id=plan.id, status="active", current_period_end=datetime.now(timezone.utc) + timedelta(days=30))
+                db.add(sub)
+                db.flush()
+                pay_row.subscription_id = sub.id
+            db.add(Invoice(payment_id=pay_row.id, invoice_number=f"INV-{secrets.token_hex(4).upper()}", amount_inr=pay_row.amount_inr))
+            db.commit()
     return {"verified": True}
 
 
@@ -82,13 +128,27 @@ def list_mock_sessions(user: Profile = Depends(get_current_user), db: Session = 
 @router.post("/interviews/sessions", status_code=201)
 def submit_mock_session(payload: MockInterviewRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     words = len(payload.answer.split())
-    has_example = any(w in payload.answer.lower() for w in ("built", "implemented", "deployed", "metric", "improved", "reduced", "tested"))
-    score = min(100, 45 + min(30, words // 3) + (20 if has_example else 0))
-    feedback = {
-        "clarity": "Clear structure" if words >= 35 else "Add concrete context and outcomes",
-        "evidence": "Includes technical action/outcome" if has_example else "Add measurable project results",
-        "word_count": words,
-    }
+    llm_eval = chat_json(
+        "You are an expert technical interviewer. Grade the candidate answer strictly and return JSON with keys: score (int 0-100), clarity (str), evidence (str).",
+        f"Role: {payload.target_role}\nQuestion: {payload.question}\nCandidate Answer: {payload.answer}",
+    )
+    if llm_eval and isinstance(llm_eval.get("score"), (int, float)):
+        score = max(0, min(100, int(llm_eval["score"])))
+        feedback = {
+            "clarity": str(llm_eval.get("clarity") or "Evaluated by AI interviewer"),
+            "evidence": str(llm_eval.get("evidence") or "Feedback provided"),
+            "word_count": words,
+            "evaluator": "llm",
+        }
+    else:
+        has_example = any(w in payload.answer.lower() for w in ("built", "implemented", "deployed", "metric", "improved", "reduced", "tested"))
+        score = min(100, 45 + min(30, words // 3) + (20 if has_example else 0))
+        feedback = {
+            "clarity": "Clear structure" if words >= 35 else "Add concrete context and outcomes",
+            "evidence": "Includes technical action/outcome" if has_example else "Add measurable project results",
+            "word_count": words,
+            "evaluator": "rubric",
+        }
     row = MockInterviewSession(user_id=user.id, target_role=payload.target_role, question=payload.question, answer=payload.answer, score=score, feedback_json=feedback)
     db.add(row)
     db.commit()
