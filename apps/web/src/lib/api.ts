@@ -53,6 +53,19 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 
   if (!res.ok) {
     const err = await res.json().catch(() => null);
+    if (
+      res.status === 401 &&
+      typeof window !== "undefined" &&
+      !target.includes("/auth/login") &&
+      !target.includes("/auth/signup") &&
+      !target.includes("/auth/forgot-password") &&
+      !target.includes("/auth/reset-password")
+    ) {
+      clearSessionToken();
+      if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/signup")) {
+        window.location.replace("/login");
+      }
+    }
     throw new ApiError(res.status, err?.detail || err?.message || `Request failed (${res.status})`);
   }
   if (res.status === 204) return undefined as T;

@@ -30,6 +30,10 @@ export default function AdminSubscriptionsPage() {
         setPlans(p);
         setBilling(b);
       })
+      .catch(() => {
+        setPlans([]);
+        setBilling(null);
+      })
       .finally(() => setLoading(false));
   }, []);
 

@@ -9,7 +9,7 @@ export default function DashboardOpportunitiesPage() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    apiFetch<any[]>("/api/v1/opportunities").then(setItems).finally(() => setLoading(false));
+    apiFetch<any[]>("/api/v1/opportunities").then(setItems).catch(() => setItems([])).finally(() => setLoading(false));
   }, []);
 
   return (

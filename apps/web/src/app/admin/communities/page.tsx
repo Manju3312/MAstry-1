@@ -22,6 +22,7 @@ export default function AdminCommunitiesPage() {
   useEffect(() => {
     apiFetch<AdminCommunity[]>("/admin/communities")
       .then(setCommunities)
+      .catch(() => setCommunities([]))
       .finally(() => setLoading(false));
   }, []);
 

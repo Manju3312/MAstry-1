@@ -15,12 +15,14 @@ export default function ResumeBuilderPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    Promise.all([apiFetch<any[]>("/api/v1/resumes"), apiFetch<{ items: any[] }>("/api/v1/jobs?limit=30")]).then(([r, j]) => {
-      setResumes(r);
-      setJobs(j.items || []);
-      if (r[0]) setResumeId(r[0].id);
-      if (j.items?.[0]) setJobId(j.items[0].id);
-    });
+    Promise.all([apiFetch<any[]>("/api/v1/resumes"), apiFetch<{ items: any[] }>("/api/v1/jobs?limit=30")])
+      .then(([r, j]) => {
+        setResumes(r);
+        setJobs(j.items || []);
+        if (r[0]) setResumeId(r[0].id);
+        if (j.items?.[0]) setJobId(j.items[0].id);
+      })
+      .catch(() => undefined);
   }, []);
 
   async function generate() {
@@ -32,6 +34,8 @@ export default function ResumeBuilderPage() {
         body: JSON.stringify({ job_id: jobId, resume_id: resumeId || undefined }),
       });
       setVersion(v);
+    } catch {
+      // ignore or handle cleanly
     } finally {
       setBusy(false);
     }
@@ -39,8 +43,12 @@ export default function ResumeBuilderPage() {
 
   async function approve() {
     if (!version) return;
-    const updated = await apiFetch(`/api/v1/resumes/versions/${version.id}/approve`, { method: "POST" });
-    setVersion(updated);
+    try {
+      const updated = await apiFetch(`/api/v1/resumes/versions/${version.id}/approve`, { method: "POST" });
+      setVersion(updated);
+    } catch {
+      // ignore
+    }
   }
 
   async function download() {

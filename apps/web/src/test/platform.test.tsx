@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Card, EmptyState, LoadingBlock, StatusBadge } from "@/components/ui/Primitives";
-import { normalizeApiPath, clearSessionToken, getToken, setSessionToken } from "@/lib/api";
+import { ApiError, apiFetch, normalizeApiPath, clearSessionToken, getToken, setSessionToken } from "@/lib/api";
 
 describe("MAstry Design System & UI Primitives", () => {
   it("renders the official MAstry brand logo and tagline", () => {
@@ -53,6 +53,20 @@ describe("API Client & Session Utilities", () => {
     setSessionToken("demo-jwt-token");
     expect(getToken()).toBe("demo-jwt-token");
     clearSessionToken();
+    expect(getToken()).toBeNull();
+  });
+
+  it("clears expired token and throws ApiError(401) cleanly on unauthorized response", async () => {
+    setSessionToken("stale-token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: "Authentication required. Please sign in." }),
+      })
+    );
+    await expect(apiFetch("/api/v1/resumes")).rejects.toBeInstanceOf(ApiError);
     expect(getToken()).toBeNull();
   });
 });

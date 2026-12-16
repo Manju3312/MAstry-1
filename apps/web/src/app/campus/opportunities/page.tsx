@@ -21,6 +21,7 @@ export default function CampusOpportunitiesPage() {
   useEffect(() => {
     apiFetch<{ items: VerifiedJob[] }>("/jobs")
       .then((res) => setJobs(res.items || []))
+      .catch(() => setJobs([]))
       .finally(() => setLoading(false));
   }, []);
 

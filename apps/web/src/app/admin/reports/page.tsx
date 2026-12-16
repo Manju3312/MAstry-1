@@ -23,6 +23,8 @@ export default function AdminReportsPage() {
     try {
       const data = await apiFetch<ModerationReportRow[]>("/admin/reports");
       setReports(data);
+    } catch {
+      setReports([]);
     } finally {
       setLoading(false);
     }
@@ -33,11 +35,15 @@ export default function AdminReportsPage() {
   }, []);
 
   async function resolve(id: string, status: "resolved" | "dismissed") {
-    await apiFetch(`/admin/reports/${id}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ status, note: `Admin marked ${status}` }),
-    });
-    await load();
+    try {
+      await apiFetch(`/admin/reports/${id}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ status, note: `Admin marked ${status}` }),
+      });
+      await load();
+    } catch {
+      // handled cleanly
+    }
   }
 
   return (

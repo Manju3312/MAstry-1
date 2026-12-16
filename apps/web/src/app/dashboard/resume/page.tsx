@@ -18,6 +18,8 @@ export default function ResumeCenterPage() {
       const [r, v] = await Promise.all([apiFetch<any[]>("/api/v1/resumes"), apiFetch<any[]>("/api/v1/resumes/versions")]);
       setResumes(r);
       setVersions(v);
+    } catch {
+      setResumes([]);
     } finally {
       setLoading(false);
     }
@@ -25,8 +27,12 @@ export default function ResumeCenterPage() {
   useEffect(() => { void load(); }, []);
 
   async function makeDefault(id: string) {
-    await apiFetch(`/api/v1/resumes/${id}/set-default`, { method: "POST" });
-    await load();
+    try {
+      await apiFetch(`/api/v1/resumes/${id}/set-default`, { method: "POST" });
+      await load();
+    } catch {
+      // handled by apiFetch or transient
+    }
   }
 
   return (

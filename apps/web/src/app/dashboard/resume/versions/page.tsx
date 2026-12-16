@@ -7,7 +7,9 @@ import { apiFetch } from "@/lib/api";
 
 export default function ResumeVersionsPage() {
   const [versions, setVersions] = useState<any[]>([]);
-  useEffect(() => { apiFetch<any[]>("/api/v1/resumes/versions").then(setVersions); }, []);
+  useEffect(() => {
+    apiFetch<any[]>("/api/v1/resumes/versions").then(setVersions).catch(() => setVersions([]));
+  }, []);
 
   return (
     <WorkspaceShell area="student" title="Resume Versions & Comparison" subtitle="Compare tailored versions generated from your default resume.">

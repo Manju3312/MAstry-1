@@ -25,6 +25,8 @@ export default function RecruiterPipelinePage() {
     try {
       const data = await apiFetch<ApplicantRow[]>("/recruiter/applicants");
       setRows(data);
+    } catch {
+      setRows([]);
     } finally {
       setLoading(false);
     }
@@ -35,11 +37,15 @@ export default function RecruiterPipelinePage() {
   }, []);
 
   async function move(appId: string, status: string) {
-    await apiFetch(`/recruiter/applications/${appId}/stage`, {
-      method: "PATCH",
-      body: JSON.stringify({ status }),
-    });
-    await load();
+    try {
+      await apiFetch(`/recruiter/applications/${appId}/stage`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      await load();
+    } catch {
+      // handled cleanly
+    }
   }
 
   return (

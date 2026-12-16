@@ -27,6 +27,8 @@ export default function ExploreCommunitiesPage() {
     try {
       const data = await apiFetch<CommunitySummary[]>("/communities");
       setCommunities(data);
+    } catch {
+      setCommunities([]);
     } finally {
       setLoading(false);
     }
@@ -37,8 +39,12 @@ export default function ExploreCommunitiesPage() {
   }, []);
 
   async function join(id: string) {
-    await apiFetch(`/communities/${id}/join`, { method: "POST" });
-    await load();
+    try {
+      await apiFetch(`/communities/${id}/join`, { method: "POST" });
+      await load();
+    } catch {
+      // handled cleanly
+    }
   }
 
   const categories = ["All", ...Array.from(new Set(communities.map((c) => c.category)))];

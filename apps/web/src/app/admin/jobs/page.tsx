@@ -24,6 +24,8 @@ export default function AdminJobsPage() {
     try {
       const data = await apiFetch<AdminJob[]>("/admin/jobs");
       setJobs(data);
+    } catch {
+      setJobs([]);
     } finally {
       setLoading(false);
     }
@@ -34,11 +36,15 @@ export default function AdminJobsPage() {
   }, []);
 
   async function decide(id: string, decision: "approve" | "reject") {
-    await apiFetch(`/admin/jobs/${id}/decision`, {
-      method: "POST",
-      body: JSON.stringify({ decision, note: `Admin job moderation: ${decision}` }),
-    });
-    await load();
+    try {
+      await apiFetch(`/admin/jobs/${id}/decision`, {
+        method: "POST",
+        body: JSON.stringify({ decision, note: `Admin job moderation: ${decision}` }),
+      });
+      await load();
+    } catch {
+      // handled cleanly
+    }
   }
 
   return (

@@ -23,14 +23,18 @@ export default function AiAgentPage() {
       setTargetJobId(jid);
       setPrompt("Check my eligibility for this company job, tailor my default resume as per the job description, and prepare my application.");
     }
-    apiFetch<any[]>("/api/v1/resumes").then((rows) => {
-      setResumes(rows);
-      const def = rows.find((r) => r.is_default) || rows[0];
-      if (def) setResumeId(def.id);
-    });
-    apiFetch<any[]>("/api/v1/agent/runs").then((runs) => {
-      if (!jid && runs[0]) setRun(runs[0]);
-    });
+    apiFetch<any[]>("/api/v1/resumes")
+      .then((rows) => {
+        setResumes(rows);
+        const def = rows.find((r) => r.is_default) || rows[0];
+        if (def) setResumeId(def.id);
+      })
+      .catch((err: unknown) => setMsg(err instanceof Error ? err.message : "Unable to load resumes."));
+    apiFetch<any[]>("/api/v1/agent/runs")
+      .then((runs) => {
+        if (!jid && runs[0]) setRun(runs[0]);
+      })
+      .catch(() => undefined);
   }, []);
 
   async function executeAgent(e: FormEvent) {

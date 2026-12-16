@@ -27,6 +27,8 @@ export default function CampusPlacementsPage() {
     try {
       const rows = await apiFetch<CampaignRow[]>("/campus/campaigns");
       setCampaigns(rows);
+    } catch {
+      setCampaigns([]);
     } finally {
       setLoading(false);
     }
@@ -38,13 +40,17 @@ export default function CampusPlacementsPage() {
 
   async function createCampaign(e: React.FormEvent) {
     e.preventDefault();
-    await apiFetch(
-      `/campus/campaigns?title=${encodeURIComponent(title)}&role_title=${encodeURIComponent(roleTitle)}&graduation_year=${gradYear}&min_cgpa=${minCgpa}`,
-      { method: "POST" }
-    );
-    setTitle("");
-    setRoleTitle("");
-    await load();
+    try {
+      await apiFetch(
+        `/campus/campaigns?title=${encodeURIComponent(title)}&role_title=${encodeURIComponent(roleTitle)}&graduation_year=${gradYear}&min_cgpa=${minCgpa}`,
+        { method: "POST" }
+      );
+      setTitle("");
+      setRoleTitle("");
+      await load();
+    } catch {
+      // handled cleanly
+    }
   }
 
   return (

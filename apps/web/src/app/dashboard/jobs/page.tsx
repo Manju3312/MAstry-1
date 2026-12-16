@@ -22,6 +22,8 @@ export default function DashboardJobsPage() {
       if (city) sp.set("city", city);
       const res = await apiFetch<{ items: any[] }>(`/api/v1/jobs?${sp.toString()}`);
       setItems(res.items || []);
+    } catch (e: unknown) {
+      setMsg(e instanceof Error ? e.message : "Failed to load jobs.");
     } finally {
       setLoading(false);
     }
@@ -33,8 +35,12 @@ export default function DashboardJobsPage() {
   }, []);
 
   async function saveJob(id: string) {
-    const r = await apiFetch<{ saved: boolean }>(`/api/v1/saved-jobs/${id}`, { method: "POST" });
-    setMsg(r.saved ? "Job saved to bookmarks." : "Removed from saved jobs.");
+    try {
+      const r = await apiFetch<{ saved: boolean }>(`/api/v1/saved-jobs/${id}`, { method: "POST" });
+      setMsg(r.saved ? "Job saved to bookmarks." : "Removed from saved jobs.");
+    } catch (e: unknown) {
+      setMsg(e instanceof Error ? e.message : "Unable to update bookmark.");
+    }
   }
 
   return (

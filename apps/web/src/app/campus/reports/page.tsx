@@ -19,6 +19,7 @@ export default function CampusReportsPage() {
   useEffect(() => {
     apiFetch<CampusReport>("/campus/reports")
       .then(setReport)
+      .catch(() => setReport(null))
       .finally(() => setLoading(false));
   }, []);
 

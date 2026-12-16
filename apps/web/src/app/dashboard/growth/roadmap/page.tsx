@@ -26,6 +26,7 @@ export default function GrowthRoadmapPage() {
   useEffect(() => {
     apiFetch<GrowthData>("/profiles/me/growth")
       .then(setData)
+      .catch(() => setData(null))
       .finally(() => setLoading(false));
   }, []);
 

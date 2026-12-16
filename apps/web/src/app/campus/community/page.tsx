@@ -22,6 +22,7 @@ export default function CampusCommunityPage() {
   useEffect(() => {
     apiFetch<CommunityRow[]>("/communities")
       .then(setCommunities)
+      .catch(() => setCommunities([]))
       .finally(() => setLoading(false));
   }, []);
 

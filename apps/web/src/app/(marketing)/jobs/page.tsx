@@ -23,6 +23,8 @@ export default function PublicJobsPage() {
       if (mode) params.set("work_mode", mode);
       const res = await apiFetch<{ items: any[] }>(`/api/v1/jobs?${params.toString()}`);
       setItems(res.items || []);
+    } catch {
+      setItems([]);
     } finally {
       setLoading(false);
     }

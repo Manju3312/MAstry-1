@@ -13,18 +13,24 @@ export default function ResumeAnalyzerPage() {
   const [result, setResult] = useState<any>(null);
 
   useEffect(() => {
-    Promise.all([apiFetch<any[]>("/api/v1/resumes"), apiFetch<{ items: any[] }>("/api/v1/jobs?limit=30")]).then(([r, j]) => {
-      setResumes(r);
-      setJobs(j.items || []);
-      if (r[0]) setResumeId(r[0].id);
-      if (j.items?.[0]) setJobId(j.items[0].id);
-    });
+    Promise.all([apiFetch<any[]>("/api/v1/resumes"), apiFetch<{ items: any[] }>("/api/v1/jobs?limit=30")])
+      .then(([r, j]) => {
+        setResumes(r);
+        setJobs(j.items || []);
+        if (r[0]) setResumeId(r[0].id);
+        if (j.items?.[0]) setJobId(j.items[0].id);
+      })
+      .catch(() => undefined);
   }, []);
 
   async function analyze() {
     if (!resumeId || !jobId) return;
-    const res = await apiFetch(`/api/v1/resumes/${resumeId}/analyze/${jobId}`, { method: "POST" });
-    setResult(res);
+    try {
+      const res = await apiFetch(`/api/v1/resumes/${resumeId}/analyze/${jobId}`, { method: "POST" });
+      setResult(res);
+    } catch {
+      // ignore
+    }
   }
 
   return (

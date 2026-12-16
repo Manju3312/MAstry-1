@@ -9,7 +9,9 @@ import { apiFetch } from "@/lib/api";
 export default function AgentRunDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [run, setRun] = useState<any>(null);
-  useEffect(() => { apiFetch(`/api/v1/agent/runs/${id}`).then(setRun); }, [id]);
+  useEffect(() => {
+    apiFetch(`/api/v1/agent/runs/${id}`).then(setRun).catch(() => setRun(null));
+  }, [id]);
 
   return (
     <WorkspaceShell area="student" title="Agent Run Details">

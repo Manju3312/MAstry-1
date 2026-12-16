@@ -22,6 +22,7 @@ export default function AdminAuditLogsPage() {
   useEffect(() => {
     apiFetch<AuditEntry[]>("/admin/audit-logs")
       .then(setLogs)
+      .catch(() => setLogs([]))
       .finally(() => setLoading(false));
   }, []);
 

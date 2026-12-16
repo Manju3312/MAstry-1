@@ -12,7 +12,7 @@ export default function SavedJobsPage() {
 
   async function load() {
     setLoading(true);
-    apiFetch<any[]>("/api/v1/saved-jobs").then(setItems).finally(() => setLoading(false));
+    apiFetch<any[]>("/api/v1/saved-jobs").then(setItems).catch(() => setItems([])).finally(() => setLoading(false));
   }
   useEffect(() => { void load(); }, []);
 

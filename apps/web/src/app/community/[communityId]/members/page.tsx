@@ -22,6 +22,7 @@ export default function CommunityMembersPage() {
     if (!communityId) return;
     apiFetch<CommunityDetail>(`/communities/${communityId}`)
       .then(setComm)
+      .catch(() => setComm(null))
       .finally(() => setLoading(false));
   }, [communityId]);
 

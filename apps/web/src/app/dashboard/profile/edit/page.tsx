@@ -12,41 +12,47 @@ export default function EditProfilePage() {
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
-    apiFetch<any>("/api/v1/profiles/me").then((p) => {
-      setForm({
-        full_name: p.full_name || "",
-        headline: p.headline || "",
-        college_name: p.college_name || "",
-        degree: p.degree || "",
-        branch: p.branch || "",
-        graduation_year: String(p.graduation_year || 2027),
-        cgpa: p.cgpa != null ? String(p.cgpa) : "",
-        skills: (p.skills || []).join(", "),
-        preferred_locations: (p.preferred_locations || []).join(", "),
-        visibility: p.visibility || "public",
-      });
-    });
+    apiFetch<any>("/api/v1/profiles/me")
+      .then((p) => {
+        setForm({
+          full_name: p.full_name || "",
+          headline: p.headline || "",
+          college_name: p.college_name || "",
+          degree: p.degree || "",
+          branch: p.branch || "",
+          graduation_year: String(p.graduation_year || 2027),
+          cgpa: p.cgpa != null ? String(p.cgpa) : "",
+          skills: (p.skills || []).join(", "),
+          preferred_locations: (p.preferred_locations || []).join(", "),
+          visibility: p.visibility || "public",
+        });
+      })
+      .catch(() => undefined);
   }, []);
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    await apiFetch("/api/v1/profiles/me", {
-      method: "PUT",
-      body: JSON.stringify({
-        full_name: form.full_name,
-        headline: form.headline,
-        college_name: form.college_name,
-        degree: form.degree,
-        branch: form.branch,
-        graduation_year: Number(form.graduation_year) || null,
-        cgpa: form.cgpa ? Number(form.cgpa) : null,
-        skills: form.skills.split(",").map((s) => s.trim()).filter(Boolean),
-        preferred_locations: form.preferred_locations.split(",").map((s) => s.trim()).filter(Boolean),
-        visibility: form.visibility,
-      }),
-    });
-    setMsg("Profile saved!");
-    router.push("/dashboard/profile");
+    try {
+      await apiFetch("/api/v1/profiles/me", {
+        method: "PUT",
+        body: JSON.stringify({
+          full_name: form.full_name,
+          headline: form.headline,
+          college_name: form.college_name,
+          degree: form.degree,
+          branch: form.branch,
+          graduation_year: Number(form.graduation_year) || null,
+          cgpa: form.cgpa ? Number(form.cgpa) : null,
+          skills: form.skills.split(",").map((s) => s.trim()).filter(Boolean),
+          preferred_locations: form.preferred_locations.split(",").map((s) => s.trim()).filter(Boolean),
+          visibility: form.visibility,
+        }),
+      });
+      setMsg("Profile saved!");
+      router.push("/dashboard/profile");
+    } catch (err: unknown) {
+      setMsg(err instanceof Error ? err.message : "Failed to save profile.");
+    }
   }
 
   return (

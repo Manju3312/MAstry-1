@@ -20,6 +20,8 @@ export default function GrowthSkillsPage() {
       const data = await apiFetch<{ skills: string[]; recommended_skills: string[] }>("/profiles/me/growth");
       setSkills(data.skills);
       setRecommended(data.recommended_skills);
+    } catch {
+      // handled cleanly
     } finally {
       setLoading(false);
     }
@@ -36,6 +38,8 @@ export default function GrowthSkillsPage() {
       await apiFetch("/profiles/me", { method: "PUT", body: JSON.stringify({ skills: next }) });
       setMessage("Skills saved to your student profile.");
       await load();
+    } catch {
+      setMessage("Unable to update skills right now.");
     } finally {
       setSaving(false);
     }

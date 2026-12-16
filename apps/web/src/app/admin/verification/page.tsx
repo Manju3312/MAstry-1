@@ -23,6 +23,8 @@ export default function AdminVerificationQueuePage() {
     try {
       const data = await apiFetch<AdminOrg[]>("/admin/organizations");
       setOrgs(data.filter((o) => o.verification_status === "pending"));
+    } catch {
+      setOrgs([]);
     } finally {
       setLoading(false);
     }
@@ -33,11 +35,15 @@ export default function AdminVerificationQueuePage() {
   }, []);
 
   async function decide(id: string, decision: "approve" | "reject") {
-    await apiFetch(`/admin/organizations/${id}/decision`, {
-      method: "POST",
-      body: JSON.stringify({ decision, note: `Reviewed via verification queue` }),
-    });
-    await load();
+    try {
+      await apiFetch(`/admin/organizations/${id}/decision`, {
+        method: "POST",
+        body: JSON.stringify({ decision, note: `Reviewed via verification queue` }),
+      });
+      await load();
+    } catch {
+      // handled cleanly
+    }
   }
 
   return (

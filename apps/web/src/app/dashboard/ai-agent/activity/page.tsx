@@ -8,7 +8,9 @@ import { apiFetch } from "@/lib/api";
 
 export default function AgentActivityPage() {
   const [runs, setRuns] = useState<any[]>([]);
-  useEffect(() => { apiFetch<any[]>("/api/v1/agent/runs").then(setRuns); }, []);
+  useEffect(() => {
+    apiFetch<any[]>("/api/v1/agent/runs").then(setRuns).catch(() => setRuns([]));
+  }, []);
 
   return (
     <WorkspaceShell area="student" title="AI Career Agent Activity" subtitle="Run history, checkpoints, and tool execution logs.">
