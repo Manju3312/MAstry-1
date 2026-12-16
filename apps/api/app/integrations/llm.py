@@ -60,22 +60,27 @@ def chat_json(system_prompt: str, user_prompt: str, timeout: float = 20.0) -> di
             return None
 
     if settings.gemini_api_key:
-        try:
-            resp = httpx.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={settings.gemini_api_key}",
-                json={
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
-                },
-                timeout=timeout,
-            )
-            resp.raise_for_status()
-            text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return _parse_json_payload(text)
-        except Exception as exc:
-            logger.warning("Gemini LLM request failed: %s", exc)
-            return None
+        model = settings.llm_model or "gemini-3.5-flash"
+        for candidate in (model, "gemini-3.5-flash-lite"):
+            try:
+                resp = httpx.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{candidate}:generateContent",
+                    headers={"x-goog-api-key": settings.gemini_api_key, "Content-Type": "application/json"},
+                    json={
+                        "systemInstruction": {"parts": [{"text": system_prompt}]},
+                        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+                    },
+                    timeout=timeout,
+                )
+                if resp.status_code in {404, 429, 503}:
+                    continue
+                resp.raise_for_status()
+                text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                return _parse_json_payload(text)
+            except Exception as exc:
+                logger.warning("Gemini LLM request failed (%s): %s", candidate, exc)
+                continue
 
     if settings.groq_api_key:
         try:

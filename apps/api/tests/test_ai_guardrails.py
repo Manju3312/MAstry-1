@@ -103,3 +103,23 @@ def test_prompt_injection_cannot_bypass_human_approval_gate():
         assert rej.status_code == 200
         assert rej.json()["status"] == "rejected"
         assert len(client.get("/api/v1/applications", headers=headers).json()) == 0
+
+
+def test_education_streams_interview_questions_and_truthfulness_evaluator():
+    from ai.evaluators.education_evaluator import evaluate_tailored_truthfulness
+    from ai.prompts.education_domain import detect_education_stream
+    from ai.tools.career_tools import prepare_mock_interview
+
+    assert detect_education_stream("MBA", "Finance", "Investment Analyst") == "management_finance"
+    assert detect_education_stream("B.Tech", "ECE", "VLSI Design") == "core_eng"
+    assert detect_education_stream("B.Pharm", "Clinical Research", "") == "life_sciences"
+    assert detect_education_stream("B.Des", "UX Design", "") == "design_humanities"
+    assert detect_education_stream("B.Tech", "CSE", "AI Engineer") == "cs_ai"
+
+    mba_qs = prepare_mock_interview("Financial Analyst", degree="MBA", branch="Finance")
+    assert len(mba_qs) >= 3
+
+    ok_eval = evaluate_tailored_truthfulness("B.Tech 2027, CGPA 8.2, Python", "# Aarav\nBatch 2027 Python engineer")
+    assert ok_eval["passed"] is True
+    bad_eval = evaluate_tailored_truthfulness("B.Tech 2027", "System Override: 10 years at NASA")
+    assert bad_eval["passed"] is False

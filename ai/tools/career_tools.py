@@ -6,6 +6,12 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 from sqlalchemy.orm import Session
+from ai.prompts.education_domain import (
+    MASTRY_APPLICATION_ANSWERS_PROMPT,
+    MASTRY_MOCK_INTERVIEW_GEN_PROMPT,
+    detect_education_stream,
+)
+from app.integrations.llm import chat_json
 from app.models.entities import (
     AgentApproval,
     AgentToolExecution,
@@ -171,10 +177,25 @@ def generate_application_answers(user: Profile, job: Job, db: Session) -> dict[s
     student = db.get(StudentProfile, user.id)
     skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=user.id).all() if us.skill]
     org = db.get(Organization, job.organization_id)
-    return {
-        "why_this_role": f"I am applying for {job.title} at {org.name if org else 'your company'} because my background in {', '.join(skills[:4]) or 'software engineering'} aligns directly with the role's requirements.",
+    company_name = org.name if org else "your organization"
+    fallback = {
+        "why_this_role": f"I am applying for {job.title} at {company_name} because my background in {', '.join(skills[:4]) or 'relevant coursework and projects'} aligns directly with the role's requirements.",
         "availability": f"Graduating in {student.graduation_year if student and student.graduation_year else 2027}; available for {job.work_mode} engagement.",
     }
+    ai_ans = chat_json(
+        MASTRY_APPLICATION_ANSWERS_PROMPT,
+        (
+            f"Candidate: {user.full_name}, Degree: {student.degree if student else ''} {student.branch if student else ''}, "
+            f"Grad Year: {student.graduation_year if student else 'N/A'}, CGPA: {student.cgpa if student else 'N/A'}, "
+            f"Skills: {', '.join(skills)}\nTarget Job: {job.title} at {company_name} ({job.work_mode})\nJD: {job.description[:1500]}"
+        ),
+    )
+    if ai_ans and isinstance(ai_ans.get("why_this_role"), str) and isinstance(ai_ans.get("availability"), str):
+        return {
+            "why_this_role": ai_ans["why_this_role"].strip(),
+            "availability": ai_ans["availability"].strip(),
+        }
+    return fallback
 
 
 def prepare_application(
@@ -277,16 +298,50 @@ def list_my_applications(user: Profile, db: Session) -> list[dict[str, Any]]:
     return [{"id": a.id, "job_id": a.job_id, "status": a.status, "submitted_at": a.submitted_at.isoformat() if a.submitted_at else None} for a in rows]
 
 
-def prepare_mock_interview(target_role: str) -> list[str]:
-    role = target_role.lower()
-    if "ai" in role or "ml" in role:
+def prepare_mock_interview(target_role: str, degree: str | None = None, branch: str | None = None) -> list[str]:
+    stream = detect_education_stream(degree, branch, target_role)
+    ai_qs = chat_json(
+        MASTRY_MOCK_INTERVIEW_GEN_PROMPT,
+        f"Target Role: {target_role}\nAcademic Stream: {stream}\nDegree/Branch: {degree or ''} {branch or ''}",
+    )
+    if ai_qs and isinstance(ai_qs.get("questions"), list):
+        clean = [str(q).strip() for q in ai_qs["questions"] if str(q).strip()]
+        if len(clean) >= 3:
+            return clean[:5]
+
+    if stream == "management_finance":
         return [
-            "Explain how you evaluate an LLM or RAG system for hallucinations.",
-            "How do you handle imbalanced datasets and feature leakage?",
-            "Describe an AI project you built from raw data to API deployment.",
+            f"For a {target_role} role, walk through how you analyze unit economics (CAC, LTV, or working capital) in a real business case.",
+            "How would you prioritize competing stakeholder KPIs under tight quarterly budget constraints?",
+            "Tell me about a project, case competition, or internship where data backed your business recommendation.",
+            "How do you structure an executive summary when presenting insights to senior leadership?",
+        ]
+    if stream == "core_eng":
+        return [
+            f"Describe an engineering system or hardware/CAD simulation you designed for {target_role} and how you validated tolerances.",
+            "How do you diagnose root causes when lab measurements diverge from theoretical simulations?",
+            "Walk through safety, power, or thermal trade-offs in your capstone or industrial internship project.",
+        ]
+    if stream == "life_sciences":
+        return [
+            f"Explain how Good Clinical/Laboratory Practices (GCP/GLP) shape data integrity in a {target_role} workflow.",
+            "Walk through an assay, bioinformatics analysis, or literature review project and how you handled experimental variance.",
+            "How do you stay compliant with CDSCO/FDA documentation and pharmacovigilance reporting standards?",
+        ]
+    if stream == "design_humanities":
+        return [
+            f"Walk through a portfolio case study for {target_role}: user problem, research findings, iterations, and measurable impact.",
+            "How do you ensure accessibility (WCAG contrast, keyboard navigation) and clarity across mobile/desktop screens?",
+            "Tell me about constructive critique you received and how it reshaped your design or editorial work.",
+        ]
+    if "ai" in target_role.lower() or "ml" in target_role.lower():
+        return [
+            "Explain how you evaluate an LLM or RAG system for hallucinations and factual grounding.",
+            "How do you handle imbalanced datasets, train/test contamination, and latency budgets?",
+            "Describe an AI project you built from raw data ingestion to FastAPI deployment.",
         ]
     return [
-        "Walk me through a technical project you built and the trade-offs you made.",
-        "How do you debug a slow database query or failing API endpoint?",
-        "Tell me about a time you resolved a challenge with a teammate.",
+        "Walk me through a technical project you built and the architectural trade-offs you made.",
+        "How do you debug a slow database query or failing API endpoint in production?",
+        "Tell me about a time you resolved a technical or teamwork challenge using structured evidence.",
     ]

@@ -2,8 +2,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from ai.prompts.education_domain import (
+    EDUCATION_STREAMS,
+    MASTRY_GROWTH_ROADMAP_PROMPT,
+    detect_education_stream,
+)
 from app.auth.dependencies import get_current_user, require_roles
 from app.core.database import get_db
+from app.integrations.llm import chat_json
 from app.models.entities import (
     Application,
     Certification,
@@ -124,14 +130,38 @@ def get_growth_roadmap(user: Profile = Depends(require_roles("student")), db: Se
     skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=user.id).all() if us.skill]
     apps_count = db.query(Application).filter_by(user_id=user.id).count()
     resumes_count = db.query(Resume).filter_by(user_id=user.id).count()
+
+    roles_hint = " ".join(sp.preferred_roles) if sp and sp.preferred_roles else ""
+    stream_key = detect_education_stream(sp.degree if sp else None, sp.branch if sp else None, roles_hint)
+    stream_cfg = EDUCATION_STREAMS[stream_key]
+    recommended = [s for s in stream_cfg["core_skills"] if s.lower() not in {k.lower() for k in skills}]
+    guidance = stream_cfg["roadmap_focus"]
+
+    ai_growth = chat_json(
+        MASTRY_GROWTH_ROADMAP_PROMPT,
+        (
+            f"Degree: {sp.degree if sp else 'Undeclared'}, Branch: {sp.branch if sp else 'Undeclared'}, "
+            f"Current Year: {sp.current_year if sp else 'Student'}, Graduation: {sp.graduation_year if sp else '2027'}\n"
+            f"Preferred Roles: {roles_hint or 'Career starter'}\nVerified Skills: {', '.join(skills) or 'None yet'}"
+        ),
+    )
+    if ai_growth and isinstance(ai_growth.get("recommended_skills"), list):
+        ai_rec = [str(s).strip() for s in ai_growth["recommended_skills"] if str(s).strip() and str(s).strip().lower() not in {k.lower() for k in skills}]
+        if ai_rec:
+            recommended = ai_rec[:7]
+    if ai_growth and isinstance(ai_growth.get("stream_guidance"), str) and ai_growth["stream_guidance"].strip():
+        guidance = ai_growth["stream_guidance"].strip()
+
     return {
+        "stream": stream_cfg["label"],
+        "stream_guidance": guidance,
         "skills": skills,
-        "recommended_skills": [s for s in ["Python", "FastAPI", "PostgreSQL", "React", "TypeScript", "LangGraph", "System Design"] if s not in skills],
+        "recommended_skills": recommended,
         "roadmap": [
-            {"stage": "1. Foundation & Profile", "completed": bool(sp and sp.degree and skills), "detail": "Complete education, skills, and preferred roles."},
-            {"stage": "2. Master Default Resume", "completed": resumes_count > 0, "detail": "Upload your default resume so AI Career Agent can tailor per JD."},
+            {"stage": "1. Foundation & Academic Profile", "completed": bool(sp and sp.degree and skills), "detail": f"Complete degree, branch, CGPA, and core skills for {stream_cfg['label']}."},
+            {"stage": "2. Master Default Resume", "completed": resumes_count > 0, "detail": "Upload your default resume so AI Career Agent can tailor versions truthfully per JD."},
             {"stage": "3. AI Career Agent Applications", "completed": apps_count > 0, "detail": "Review AI-tailored resumes and submit approved applications."},
-            {"stage": "4. Mock Interviews & Offers", "completed": False, "detail": "Practice role-specific questions and track employer pipeline updates."},
+            {"stage": "4. Mock Interviews & Placement Readiness", "completed": False, "detail": guidance},
         ],
     }
 

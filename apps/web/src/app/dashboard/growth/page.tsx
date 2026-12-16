@@ -7,6 +7,8 @@ import { Card, LoadingBlock, StatusBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 interface GrowthData {
+  stream?: string;
+  stream_guidance?: string;
   skills: string[];
   recommended_skills: string[];
   roadmap: Array<{ stage: string; completed: boolean; detail: string }>;
@@ -56,7 +58,15 @@ export default function CareerGrowthPage() {
       ) : !data ? null : (
         <div className="grid gap-5 lg:grid-cols-2">
           <Card>
-            <h2 className="text-base font-bold">4-Stage Placement Readiness</h2>
+            <div className="mb-3">
+              {data.stream && (
+                <span className="inline-block rounded-full bg-[#EFF8FF] px-3 py-1 text-xs font-bold text-[#075BCC]">
+                  {data.stream}
+                </span>
+              )}
+              <h2 className="mt-2 text-base font-bold">4-Stage Placement Readiness</h2>
+              {data.stream_guidance && <p className="mt-1 text-xs text-[var(--mastry-muted)]">{data.stream_guidance}</p>}
+            </div>
             <div className="mt-4 space-y-3">
               {data.roadmap.map((step) => (
                 <div

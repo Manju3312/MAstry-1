@@ -7,6 +7,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
+from ai.prompts.education_domain import MASTRY_MOCK_INTERVIEW_GRADE_PROMPT
 from ai.tools.career_tools import prepare_mock_interview
 from app.auth.dependencies import get_current_user, get_optional_user
 from app.core.config import settings
@@ -20,6 +21,7 @@ from app.models.entities import (
     Payment,
     Plan,
     Profile,
+    StudentProfile,
     Subscription,
     SupportTicket,
 )
@@ -115,8 +117,16 @@ def mark_read(notification_id: str, user: Profile = Depends(get_current_user), d
 
 
 @router.get("/interviews/questions")
-def get_mock_questions(role: str = "AI Engineer"):
-    return {"role": role, "questions": prepare_mock_interview(role)}
+def get_mock_questions(
+    role: str = "AI Engineer",
+    viewer: Profile | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    sp = db.get(StudentProfile, viewer.id) if viewer else None
+    return {
+        "role": role,
+        "questions": prepare_mock_interview(role, degree=sp.degree if sp else None, branch=sp.branch if sp else None),
+    }
 
 
 @router.get("/interviews/sessions")
@@ -128,9 +138,13 @@ def list_mock_sessions(user: Profile = Depends(get_current_user), db: Session = 
 @router.post("/interviews/sessions", status_code=201)
 def submit_mock_session(payload: MockInterviewRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     words = len(payload.answer.split())
+    sp = db.get(StudentProfile, user.id)
     llm_eval = chat_json(
-        "You are an expert technical interviewer. Grade the candidate answer strictly and return JSON with keys: score (int 0-100), clarity (str), evidence (str).",
-        f"Role: {payload.target_role}\nQuestion: {payload.question}\nCandidate Answer: {payload.answer}",
+        MASTRY_MOCK_INTERVIEW_GRADE_PROMPT,
+        (
+            f"Candidate Degree/Branch: {sp.degree if sp else ''} {sp.branch if sp else ''}\n"
+            f"Target Role: {payload.target_role}\nQuestion: {payload.question}\nCandidate Answer: {payload.answer}"
+        ),
     )
     if llm_eval and isinstance(llm_eval.get("score"), (int, float)):
         score = max(0, min(100, int(llm_eval["score"])))

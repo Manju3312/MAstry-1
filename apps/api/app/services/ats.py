@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from sqlalchemy.orm import Session
+from ai.evaluators.education_evaluator import evaluate_tailored_truthfulness
+from ai.prompts.education_domain import MASTRY_RESUME_TAILOR_PROMPT
 from app.integrations.llm import chat_json
 from app.models.entities import (
     Job,
@@ -44,6 +46,9 @@ def extract_resume_facts(raw_text: str) -> list[dict[str, Any]]:
         "Python", "FastAPI", "React", "Next.js", "TypeScript", "JavaScript", "SQL", "PostgreSQL",
         "Supabase", "Tailwind", "Machine Learning", "LangGraph", "AI", "Docker", "Git", "Java",
         "Node.js", "C++", "Pandas", "TensorFlow", "PyTorch", "Excel", "Power BI", "Figma",
+        "Embedded C", "Verilog", "MATLAB", "AutoCAD", "SolidWorks", "PCB Design", "PLC/SCADA", "IoT",
+        "Financial Modeling", "Valuation", "Tally", "Product Strategy", "Market Research",
+        "Bioinformatics", "Clinical Trials", "PCR", "Pharmacovigilance", "User Research", "SEO",
     ]
     lower = raw_text.lower()
     for sk in known_skills:
@@ -182,15 +187,23 @@ def build_tailored_resume_version(
         f"Built from default resume '{source_label}' emphasizing verified skills: {matched_str}."
     )
     llm_tailored = chat_json(
+        MASTRY_RESUME_TAILOR_PROMPT,
         (
-            "You are MAstry's truthful ATS resume editor. Tailor ONLY framing and summary using facts strictly present "
-            "in the candidate's default resume. NEVER invent degrees, employers, years of experience, or projects. "
-            "Return JSON with keys: tailored_summary (str), highlighted_notes (list of str)."
+            f"Education: {student.degree if student else 'Degree'} {student.branch if student else ''} "
+            f"(Batch {student.graduation_year if student else 'N/A'}, CGPA {student.cgpa if student else 'N/A'})\n"
+            f"Verified Skills: {', '.join(user_skills)}\n"
+            f"Target Job: {job.title} at {company_name}\n"
+            f"Job Description: {job.description}\n\nDefault Resume:\n{base_text[:6000]}"
         ),
-        f"Job Title: {job.title}\nCompany: {company_name}\nJD: {job.description}\n\nDefault Resume:\n{base_text[:6000]}",
     )
+    llm_notes: list[dict[str, str]] = []
     if llm_tailored and isinstance(llm_tailored.get("tailored_summary"), str) and llm_tailored["tailored_summary"].strip():
-        summary = llm_tailored["tailored_summary"].strip()
+        candidate_summary = llm_tailored["tailored_summary"].strip()
+        if evaluate_tailored_truthfulness(base_text, candidate_summary)["passed"]:
+            summary = candidate_summary
+        for note in (llm_tailored.get("highlighted_notes") or [])[:4]:
+            if isinstance(note, str) and note.strip():
+                llm_notes.append({"section": "AI Education Advisor", "change": note.strip()})
 
     content_md = f"""# {user.full_name}
 {user.email}{f' | {user.phone}' if user.phone else ''} | {job.city or (student.preferred_locations[0] if student and student.preferred_locations else 'India')}
@@ -214,7 +227,7 @@ def build_tailored_resume_version(
         {"section": "Target Summary", "change": f"Added tailored summary aligned to {job.title} at {company_name}."},
         {"section": "Core Skills", "change": f"Prioritized matched JD skills: {matched_str}."},
         {"section": "Source Preservation", "change": f"All facts preserved from '{source_label}' without fabrication."},
-    ]
+    ] + llm_notes
 
     version = ResumeVersion(
         user_id=user.id,
