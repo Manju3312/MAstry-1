@@ -1,0 +1,1036 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model agent_approvals {
+  id                String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  run_id            String           @db.Uuid
+  user_id           String           @db.Uuid
+  job_id            String           @db.Uuid
+  resume_version_id String?          @db.Uuid
+  prepared_answers  Json             @default("{}")
+  status            String           @default("pending")
+  decided_at        DateTime?        @db.Timestamptz(6)
+  created_at        DateTime         @default(now()) @db.Timestamptz(6)
+  jobs              jobs             @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resume_versions   resume_versions? @relation(fields: [resume_version_id], references: [id], onUpdate: NoAction)
+  agent_runs        agent_runs       @relation(fields: [run_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles          profiles         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model agent_runs {
+  id                    String                  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id               String                  @db.Uuid
+  prompt                String
+  status                String                  @default("running")
+  current_step          String?
+  checkpoint_state      Json                    @default("{}")
+  error_message         String?
+  token_usage           Int                     @default(0)
+  started_at            DateTime                @default(now()) @db.Timestamptz(6)
+  completed_at          DateTime?               @db.Timestamptz(6)
+  agent_approvals       agent_approvals[]
+  profiles              profiles                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  agent_steps           agent_steps[]
+  agent_tool_executions agent_tool_executions[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model agent_steps {
+  id          String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  run_id      String     @db.Uuid
+  step_order  Int
+  step_name   String
+  status      String     @default("completed")
+  summary     String?
+  output_json Json       @default("{}")
+  created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  agent_runs  agent_runs @relation(fields: [run_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model agent_tool_executions {
+  id          String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  run_id      String     @db.Uuid
+  tool_name   String
+  input_json  Json       @default("{}")
+  output_json Json       @default("{}")
+  success     Boolean    @default(true)
+  duration_ms Int        @default(0)
+  created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  agent_runs  agent_runs @relation(fields: [run_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model application_answers {
+  id             String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  application_id String       @db.Uuid
+  question_text  String
+  answer_text    String
+  ai_assisted    Boolean      @default(false)
+  applications   applications @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model application_consents {
+  id             String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  application_id String       @db.Uuid
+  user_id        String       @db.Uuid
+  consented      Boolean      @default(true)
+  consent_text   String
+  consented_at   DateTime     @default(now()) @db.Timestamptz(6)
+  applications   applications @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles       profiles     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model application_events {
+  id              String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  application_id  String       @db.Uuid
+  event_type      String
+  previous_status String?
+  new_status      String?
+  actor_user_id   String?      @db.Uuid
+  source          String       @default("system")
+  note            String?
+  created_at      DateTime     @default(now()) @db.Timestamptz(6)
+  profiles        profiles?    @relation(fields: [actor_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  applications    applications @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model applications {
+  id                      String                    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id                 String                    @db.Uuid
+  job_id                  String                    @db.Uuid
+  organization_id         String                    @db.Uuid
+  resume_version_id       String?                   @db.Uuid
+  source                  String                    @default("native")
+  submission_channel      String                    @default("native")
+  idempotency_key         String                    @unique
+  status                  String                    @default("submitted")
+  submitted_at            DateTime?                 @db.Timestamptz(6)
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  reminder_sent           Boolean                   @default(false)
+  application_answers     application_answers[]
+  application_consents    application_consents[]
+  application_events      application_events[]
+  jobs                    jobs                      @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organizations           organizations             @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resume_versions         resume_versions?          @relation(fields: [resume_version_id], references: [id], onUpdate: NoAction)
+  profiles                profiles                  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  candidate_notes         candidate_notes[]
+  hiring_pipeline_events  hiring_pipeline_events[]
+  integration_submissions integration_submissions[]
+  recruiter_interviews    recruiter_interviews[]
+
+  @@unique([user_id, job_id])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model audit_logs {
+  id            String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  actor_user_id String?   @db.Uuid
+  action        String
+  resource_type String
+  resource_id   String?
+  detail        Json      @default("{}")
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  profiles      profiles? @relation(fields: [actor_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model campus_announcements {
+  id              String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  organization_id String        @db.Uuid
+  author_id       String        @db.Uuid
+  title           String
+  body            String
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  profiles        profiles      @relation(fields: [author_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model candidate_notes {
+  id             String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  application_id String       @db.Uuid
+  author_id      String       @db.Uuid
+  note           String
+  created_at     DateTime     @default(now()) @db.Timestamptz(6)
+  applications   applications @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles       profiles     @relation(fields: [author_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model certifications {
+  id             String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id        String   @db.Uuid
+  name           String
+  issuer         String
+  issued_at      String?
+  credential_url String?
+  profiles       profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model channel_permissions {
+  id                 String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  channel_id         String             @db.Uuid
+  role_name          String
+  can_read           Boolean            @default(true)
+  can_post           Boolean            @default(true)
+  community_channels community_channels @relation(fields: [channel_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model communities {
+  id                 String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name               String
+  slug               String               @unique
+  description        String?
+  category           String               @default("Technology")
+  visibility         String               @default("public")
+  organization_id    String?              @db.Uuid
+  created_by         String               @db.Uuid
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  profiles           profiles             @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  organizations      organizations?       @relation(fields: [organization_id], references: [id], onUpdate: NoAction)
+  community_channels community_channels[]
+  community_events   community_events[]
+  community_members  community_members[]
+  community_roles    community_roles[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model community_channels {
+  id                  String                @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  community_id        String                @db.Uuid
+  name                String
+  slug                String
+  channel_type        String                @default("text")
+  description         String?
+  channel_permissions channel_permissions[]
+  communities         communities           @relation(fields: [community_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  messages            messages[]
+
+  @@unique([community_id, slug])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model community_events {
+  id           String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  community_id String      @db.Uuid
+  title        String
+  description  String?
+  starts_at    DateTime    @db.Timestamptz(6)
+  location     String?
+  created_by   String      @db.Uuid
+  communities  communities @relation(fields: [community_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles     profiles    @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model community_members {
+  id           String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  community_id String      @db.Uuid
+  user_id      String      @db.Uuid
+  role_name    String      @default("member")
+  joined_at    DateTime    @default(now()) @db.Timestamptz(6)
+  communities  communities @relation(fields: [community_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles     profiles    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([community_id, user_id])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model community_roles {
+  id               String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  community_id     String      @db.Uuid
+  name             String
+  permissions_json Json        @default("{}")
+  communities      communities @relation(fields: [community_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model direct_conversation_members {
+  id                   String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  conversation_id      String               @db.Uuid
+  user_id              String               @db.Uuid
+  direct_conversations direct_conversations @relation(fields: [conversation_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles             profiles             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([conversation_id, user_id])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model direct_conversations {
+  id                          String                        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  created_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  direct_conversation_members direct_conversation_members[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model educations {
+  id               String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id          String   @db.Uuid
+  institution_name String
+  degree           String
+  branch           String?
+  start_year       Int?
+  end_year         Int?
+  grade            String?
+  profiles         profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model email_verifications {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id     String    @db.Uuid
+  code_hash   String
+  purpose     String    @default("verify_email")
+  expires_at  DateTime  @db.Timestamptz(6)
+  consumed_at DateTime? @db.Timestamptz(6)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  profiles    profiles  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model experiences {
+  id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id         String   @db.Uuid
+  company_name    String
+  title           String
+  employment_type String?
+  start_date      String?
+  end_date        String?
+  is_current      Boolean  @default(false)
+  description     String?
+  profiles        profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model hiring_pipeline_events {
+  id             String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  application_id String       @db.Uuid
+  stage          String
+  actor_id       String?      @db.Uuid
+  created_at     DateTime     @default(now()) @db.Timestamptz(6)
+  profiles       profiles?    @relation(fields: [actor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  applications   applications @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model institution_members {
+  id              String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  organization_id String        @db.Uuid
+  user_id         String        @db.Uuid
+  student_roll    String?
+  status          String        @default("invited")
+  consent_granted Boolean       @default(false)
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles        profiles      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([organization_id, user_id])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model institutions {
+  id               String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name             String
+  slug             String             @unique
+  city             String?
+  state            String?
+  country          String             @default("India")
+  verified         Boolean            @default(false)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  student_profiles student_profiles[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model integration_submissions {
+  id                 String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  application_id     String       @db.Uuid
+  provider           String
+  external_reference String?
+  status             String       @default("pending")
+  response_payload   Json         @default("{}")
+  created_at         DateTime     @default(now()) @db.Timestamptz(6)
+  applications       applications @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model interview_participants {
+  id                   String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  interview_id         String               @db.Uuid
+  user_id              String               @db.Uuid
+  role                 String               @default("interviewer")
+  recruiter_interviews recruiter_interviews @relation(fields: [interview_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles             profiles             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model invoices {
+  id             String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  payment_id     String   @db.Uuid
+  invoice_number String   @unique
+  amount_inr     Int
+  issued_at      DateTime @default(now()) @db.Timestamptz(6)
+  payments       payments @relation(fields: [payment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_locations {
+  id        String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  job_id    String  @db.Uuid
+  city      String?
+  state     String?
+  country   String  @default("India")
+  is_remote Boolean @default(false)
+  jobs      jobs    @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_matches {
+  id                  String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id             String   @db.Uuid
+  job_id              String   @db.Uuid
+  match_score         Int
+  eligibility_passed  Boolean  @default(true)
+  eligibility_reasons Json     @default("[]")
+  matched_skills      Json     @default("[]")
+  missing_skills      Json     @default("[]")
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  jobs                jobs     @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles            profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, job_id])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_skills {
+  id          String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  job_id      String  @db.Uuid
+  skill_name  String
+  is_required Boolean @default(true)
+  jobs        jobs    @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([job_id, skill_name])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_sources {
+  id           String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name         String  @unique
+  source_type  String
+  sync_enabled Boolean @default(true)
+  jobs         jobs[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_status_history {
+  id              String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  job_id          String    @db.Uuid
+  previous_status String?
+  new_status      String
+  changed_by      String?   @db.Uuid
+  note            String?
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  profiles        profiles? @relation(fields: [changed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  jobs            jobs      @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_verifications {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  job_id      String    @db.Uuid
+  reviewed_by String?   @db.Uuid
+  status      String
+  note        String?
+  reviewed_at DateTime  @default(now()) @db.Timestamptz(6)
+  jobs        jobs      @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles    profiles? @relation(fields: [reviewed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model jobs {
+  id                    String                   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  organization_id       String                   @db.Uuid
+  source_id             String?                  @db.Uuid
+  created_by            String                   @db.Uuid
+  title                 String
+  slug                  String                   @unique
+  description           String
+  responsibilities      String?
+  education_criteria    String?
+  experience_min_months Int                      @default(0)
+  experience_max_months Int?
+  salary_min            Decimal?                 @db.Decimal(14, 2)
+  salary_max            Decimal?                 @db.Decimal(14, 2)
+  currency              String                   @default("INR")
+  employment_type       String                   @default("full_time")
+  work_mode             String                   @default("hybrid")
+  city                  String?
+  state                 String?
+  country               String                   @default("India")
+  graduation_years      Json                     @default("[]")
+  eligibility_rules     Json                     @default("{}")
+  application_channel   String                   @default("native")
+  external_url          String?
+  deadline_at           DateTime?                @db.Timestamptz(6)
+  status                String                   @default("draft")
+  verification_status   String                   @default("pending")
+  freshness_checked_at  DateTime                 @default(now()) @db.Timestamptz(6)
+  embedding             Unsupported("vector")?
+  search_tsv            Unsupported("tsvector")? @default(dbgenerated("to_tsvector('english'::regconfig, ((((COALESCE(title, ''::text) || ' '::text) || COALESCE(description, ''::text)) || ' '::text) || COALESCE(city, ''::text)))"))
+  created_at            DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                 @default(now()) @db.Timestamptz(6)
+  agent_approvals       agent_approvals[]
+  applications          applications[]
+  job_locations         job_locations[]
+  job_matches           job_matches[]
+  job_skills            job_skills[]
+  job_status_history    job_status_history[]
+  job_verifications     job_verifications[]
+  profiles              profiles                 @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  organizations         organizations            @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  job_sources           job_sources?             @relation(fields: [source_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  resume_analysis       resume_analysis[]
+  resume_versions       resume_versions[]
+  saved_jobs            saved_jobs[]
+
+  @@index([status, verification_status, work_mode, employment_type], map: "ix_jobs_active")
+  @@index([search_tsv], map: "ix_jobs_fts", type: Gin)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model message_attachments {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  message_id String   @db.Uuid
+  file_name  String
+  file_url   String
+  messages   messages @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model message_reactions {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  message_id String   @db.Uuid
+  user_id    String   @db.Uuid
+  emoji      String
+  messages   messages @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles   profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([message_id, user_id, emoji])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model messages {
+  id                  String                @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  channel_id          String?               @db.Uuid
+  conversation_id     String?               @db.Uuid
+  sender_id           String                @db.Uuid
+  parent_message_id   String?               @db.Uuid
+  body                String
+  poll_json           Json?
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  message_attachments message_attachments[]
+  message_reactions   message_reactions[]
+  community_channels  community_channels?   @relation(fields: [channel_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles            profiles              @relation(fields: [sender_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model mock_interview_sessions {
+  id            String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id       String   @db.Uuid
+  target_role   String
+  question      String
+  answer        String
+  score         Int      @default(0)
+  feedback_json Json     @default("{}")
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  profiles      profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model moderation_reports {
+  id                                                String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  reporter_id                                       String    @db.Uuid
+  target_type                                       String
+  target_id                                         String    @db.Uuid
+  reason                                            String
+  status                                            String    @default("open")
+  resolved_by                                       String?   @db.Uuid
+  created_at                                        DateTime  @default(now()) @db.Timestamptz(6)
+  profiles_moderation_reports_reporter_idToprofiles profiles  @relation("moderation_reports_reporter_idToprofiles", fields: [reporter_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  profiles_moderation_reports_resolved_byToprofiles profiles? @relation("moderation_reports_resolved_byToprofiles", fields: [resolved_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model notification_preferences {
+  user_id            String   @id @db.Uuid
+  email_enabled      Boolean  @default(true)
+  in_app_enabled     Boolean  @default(true)
+  community_mentions Boolean  @default(true)
+  profiles           profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model notifications {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String   @db.Uuid
+  title      String
+  body       String
+  kind       String   @default("info")
+  read       Boolean  @default(false)
+  action_url String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  profiles   profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model opportunities {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  title       String
+  slug        String    @unique
+  category    String
+  organizer   String
+  mode        String    @default("online")
+  location    String?
+  deadline_at DateTime? @db.Timestamptz(6)
+  description String
+  apply_url   String?
+  published   Boolean   @default(true)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model organization_members {
+  id              String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  organization_id String        @db.Uuid
+  user_id         String        @db.Uuid
+  role            String        @default("recruiter")
+  status          String        @default("pending")
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles        profiles      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([organization_id, user_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model organization_verifications {
+  id                                                         String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  organization_id                                            String        @db.Uuid
+  submitted_by                                               String        @db.Uuid
+  registration_ref                                           String?
+  document_notes                                             String?
+  status                                                     String        @default("pending")
+  reviewed_by                                                String?       @db.Uuid
+  review_note                                                String?
+  reviewed_at                                                DateTime?     @db.Timestamptz(6)
+  created_at                                                 DateTime      @default(now()) @db.Timestamptz(6)
+  organizations                                              organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles_organization_verifications_reviewed_byToprofiles  profiles?     @relation("organization_verifications_reviewed_byToprofiles", fields: [reviewed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  profiles_organization_verifications_submitted_byToprofiles profiles      @relation("organization_verifications_submitted_byToprofiles", fields: [submitted_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model organizations {
+  id                         String                       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  kind                       String
+  name                       String
+  legal_name                 String
+  slug                       String                       @unique
+  website                    String?
+  official_email             String
+  industry                   String?
+  company_size               String?
+  city                       String?
+  state                      String?
+  description                String?
+  verification_status        String                       @default("pending")
+  created_by                 String                       @db.Uuid
+  created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime                     @default(now()) @db.Timestamptz(6)
+  applications               applications[]
+  campus_announcements       campus_announcements[]
+  communities                communities[]
+  institution_members        institution_members[]
+  jobs                       jobs[]
+  organization_members       organization_members[]
+  organization_verifications organization_verifications[]
+  profiles                   profiles                     @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  placement_campaigns        placement_campaigns[]
+  subscriptions              subscriptions[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model payments {
+  id                  String         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  subscription_id     String?        @db.Uuid
+  user_id             String         @db.Uuid
+  provider            String         @default("razorpay")
+  provider_order_id   String?
+  provider_payment_id String?
+  amount_inr          Int
+  status              String         @default("created")
+  created_at          DateTime       @default(now()) @db.Timestamptz(6)
+  invoices            invoices[]
+  subscriptions       subscriptions? @relation(fields: [subscription_id], references: [id], onUpdate: NoAction)
+  profiles            profiles       @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model placement_campaigns {
+  id                String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  organization_id   String        @db.Uuid
+  title             String
+  role_title        String?
+  eligible_branches Json          @default("[]")
+  min_cgpa          Decimal?      @db.Decimal(4, 2)
+  graduation_year   Int?
+  drive_date        DateTime?     @db.Timestamptz(6)
+  status            String        @default("open")
+  created_at        DateTime      @default(now()) @db.Timestamptz(6)
+  organizations     organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model plans {
+  id            String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  code          String          @unique
+  name          String
+  audience      String
+  price_inr     Int             @default(0)
+  billing_cycle String          @default("monthly")
+  features_json Json            @default("[]")
+  active        Boolean         @default(true)
+  subscriptions subscriptions[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model profiles {
+  id                                                                           String                        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  email                                                                        String                        @unique
+  password_hash                                                                String
+  full_name                                                                    String
+  phone                                                                        String?
+  avatar_url                                                                   String?
+  account_type                                                                 String                        @default("student")
+  email_verified                                                               Boolean                       @default(false)
+  status                                                                       String                        @default("active")
+  is_minor                                                                     Boolean                       @default(false)
+  guardian_email                                                               String?
+  created_at                                                                   DateTime                      @default(now()) @db.Timestamptz(6)
+  updated_at                                                                   DateTime                      @default(now()) @db.Timestamptz(6)
+  agent_approvals                                                              agent_approvals[]
+  agent_runs                                                                   agent_runs[]
+  application_consents                                                         application_consents[]
+  application_events                                                           application_events[]
+  applications                                                                 applications[]
+  audit_logs                                                                   audit_logs[]
+  campus_announcements                                                         campus_announcements[]
+  candidate_notes                                                              candidate_notes[]
+  certifications                                                               certifications[]
+  communities                                                                  communities[]
+  community_events                                                             community_events[]
+  community_members                                                            community_members[]
+  direct_conversation_members                                                  direct_conversation_members[]
+  educations                                                                   educations[]
+  email_verifications                                                          email_verifications[]
+  experiences                                                                  experiences[]
+  hiring_pipeline_events                                                       hiring_pipeline_events[]
+  institution_members                                                          institution_members[]
+  interview_participants                                                       interview_participants[]
+  job_matches                                                                  job_matches[]
+  job_status_history                                                           job_status_history[]
+  job_verifications                                                            job_verifications[]
+  jobs                                                                         jobs[]
+  message_reactions                                                            message_reactions[]
+  messages                                                                     messages[]
+  mock_interview_sessions                                                      mock_interview_sessions[]
+  moderation_reports_moderation_reports_reporter_idToprofiles                  moderation_reports[]          @relation("moderation_reports_reporter_idToprofiles")
+  moderation_reports_moderation_reports_resolved_byToprofiles                  moderation_reports[]          @relation("moderation_reports_resolved_byToprofiles")
+  notification_preferences                                                     notification_preferences?
+  notifications                                                                notifications[]
+  organization_members                                                         organization_members[]
+  organization_verifications_organization_verifications_reviewed_byToprofiles  organization_verifications[]  @relation("organization_verifications_reviewed_byToprofiles")
+  organization_verifications_organization_verifications_submitted_byToprofiles organization_verifications[]  @relation("organization_verifications_submitted_byToprofiles")
+  organizations                                                                organizations[]
+  payments                                                                     payments[]
+  projects                                                                     projects[]
+  recruiter_interviews                                                         recruiter_interviews[]
+  resume_versions                                                              resume_versions[]
+  resumes                                                                      resumes[]
+  saved_jobs                                                                   saved_jobs[]
+  student_profiles                                                             student_profiles?
+  subscriptions                                                                subscriptions[]
+  support_tickets                                                              support_tickets[]
+  user_consents                                                                user_consents[]
+  user_roles                                                                   user_roles[]
+  user_sessions_metadata                                                       user_sessions_metadata[]
+  user_skills                                                                  user_skills[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model projects {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id     String   @db.Uuid
+  title       String
+  description String?
+  tech_stack  Json     @default("[]")
+  repo_url    String?
+  live_url    String?
+  profiles    profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model recruiter_interviews {
+  id                     String                   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  application_id         String                   @db.Uuid
+  scheduled_by           String                   @db.Uuid
+  title                  String
+  scheduled_at           DateTime                 @db.Timestamptz(6)
+  meeting_link           String?
+  status                 String                   @default("scheduled")
+  interview_participants interview_participants[]
+  applications           applications             @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles               profiles                 @relation(fields: [scheduled_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model resume_analysis {
+  id               String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  resume_id        String   @db.Uuid
+  job_id           String   @db.Uuid
+  ats_score        Int
+  matched_keywords Json     @default("[]")
+  missing_keywords Json     @default("[]")
+  recommendations  Json     @default("[]")
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  jobs             jobs     @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resumes          resumes  @relation(fields: [resume_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model resume_facts {
+  id                   String                 @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  resume_id            String                 @db.Uuid
+  fact_type            String
+  fact_text            String
+  structured_json      Json                   @default("{}")
+  resumes              resumes                @relation(fields: [resume_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resume_version_facts resume_version_facts[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model resume_version_facts {
+  id                String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  resume_version_id String          @db.Uuid
+  source_fact_id    String          @db.Uuid
+  preserved         Boolean         @default(true)
+  resume_versions   resume_versions @relation(fields: [resume_version_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resume_facts      resume_facts    @relation(fields: [source_fact_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model resume_versions {
+  id                   String                 @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id              String                 @db.Uuid
+  resume_id            String                 @db.Uuid
+  job_id               String?                @db.Uuid
+  title                String
+  template_name        String                 @default("mastry-clean")
+  content_markdown     String
+  tailored_summary     String?
+  ats_score            Int                    @default(0)
+  diff_notes           Json                   @default("[]")
+  status               String                 @default("draft")
+  approved_by_student  Boolean                @default(false)
+  approved_at          DateTime?              @db.Timestamptz(6)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  agent_approvals      agent_approvals[]
+  applications         applications[]
+  resume_version_facts resume_version_facts[]
+  jobs                 jobs?                  @relation(fields: [job_id], references: [id], onUpdate: NoAction)
+  resumes              resumes                @relation(fields: [resume_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles             profiles               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model resumes {
+  id              String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id         String            @db.Uuid
+  title           String
+  file_name       String
+  file_type       String
+  file_size_bytes Int               @default(0)
+  storage_path    String
+  raw_text        String            @default("")
+  is_default      Boolean           @default(false)
+  parsed_status   String            @default("parsed")
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime          @default(now()) @db.Timestamptz(6)
+  resume_analysis resume_analysis[]
+  resume_facts    resume_facts[]
+  resume_versions resume_versions[]
+  profiles        profiles          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model roles {
+  id          String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name        String       @unique
+  description String?
+  user_roles  user_roles[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model saved_jobs {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String   @db.Uuid
+  job_id     String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  jobs       jobs     @relation(fields: [job_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles   profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, job_id])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model skills {
+  id          String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name        String        @unique
+  category    String        @default("General")
+  user_skills user_skills[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model student_profiles {
+  user_id              String        @id @db.Uuid
+  institution_id       String?       @db.Uuid
+  college_name         String?
+  headline             String?
+  bio                  String?
+  degree               String?
+  branch               String?
+  current_year         String?
+  graduation_year      Int?
+  cgpa                 Decimal?      @db.Decimal(4, 2)
+  preferred_roles      Json          @default("[]")
+  preferred_locations  Json          @default("[]")
+  work_arrangement     String        @default("any")
+  experience_months    Int           @default(0)
+  visibility           String        @default("public")
+  onboarding_completed Boolean       @default(false)
+  onboarding_step      Int           @default(1)
+  social_links         Json          @default("{}")
+  created_at           DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime      @default(now()) @db.Timestamptz(6)
+  institutions         institutions? @relation(fields: [institution_id], references: [id], onUpdate: NoAction)
+  profiles             profiles      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model subscriptions {
+  id                       String         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id                  String         @db.Uuid
+  organization_id          String?        @db.Uuid
+  plan_id                  String         @db.Uuid
+  status                   String         @default("active")
+  provider_subscription_id String?
+  current_period_start     DateTime       @default(now()) @db.Timestamptz(6)
+  current_period_end       DateTime?      @db.Timestamptz(6)
+  payments                 payments[]
+  organizations            organizations? @relation(fields: [organization_id], references: [id], onUpdate: NoAction)
+  plans                    plans          @relation(fields: [plan_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  profiles                 profiles       @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model support_tickets {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String?   @db.Uuid
+  email      String
+  subject    String
+  message    String
+  status     String    @default("open")
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  profiles   profiles? @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model user_consents {
+  id           String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id      String   @db.Uuid
+  consent_type String
+  version      String   @default("2026-01")
+  granted      Boolean  @default(true)
+  granted_at   DateTime @default(now()) @db.Timestamptz(6)
+  ip_address   String?
+  profiles     profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model user_roles {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String   @db.Uuid
+  role_id    String   @db.Uuid
+  status     String   @default("active")
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  roles      roles    @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles   profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, role_id])
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model user_sessions_metadata {
+  id               String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id          String    @db.Uuid
+  session_token_id String
+  user_agent       String?
+  ip_address       String?
+  last_seen_at     DateTime  @default(now()) @db.Timestamptz(6)
+  revoked_at       DateTime? @db.Timestamptz(6)
+  profiles         profiles  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model user_skills {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id     String   @db.Uuid
+  skill_id    String   @db.Uuid
+  proficiency String   @default("intermediate")
+  skills      skills   @relation(fields: [skill_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  profiles    profiles @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, skill_id])
+}
