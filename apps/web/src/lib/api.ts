@@ -25,6 +25,13 @@ export class ApiError extends Error {
   }
 }
 
+export function normalizeApiPath(path: string): string {
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  if (clean.startsWith("/api/") || clean === "/health" || clean === "/") return clean;
+  return `/api/v1${clean}`;
+}
+
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   const token = getToken();
@@ -35,7 +42,9 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const target = normalizeApiPath(path);
+  const url = target.startsWith("http") ? target : `${API_BASE}${target}`;
+  const res = await fetch(url, {
     ...options,
     headers,
     credentials: "include",
