@@ -29,3 +29,8 @@ dependencies = [
 [tool.pytest.ini_options]
 pythonpath = ["apps/api", "."]
 testpaths = ["apps/api/tests"]
+
+[tool.pyrefly]
+search-path = ["apps/api", "."]
+project-includes = ["apps/api", "apps/worker", "ai"]
+project-excludes = [".venv", "node_modules", "apps/web"]

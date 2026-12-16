@@ -28,13 +28,13 @@ def extract_document_text(path: Path, extension: str) -> str:
         try:
             import fitz
             doc = fitz.open(path)
-            return "\n".join(page.get_text() for page in doc)
+            return "\n".join(str(page.get_text()) for page in doc)
         except Exception:
             return ""
     if extension == ".docx":
         try:
             from docx import Document
-            return "\n".join(p.text for p in Document(path).paragraphs)
+            return "\n".join(p.text for p in Document(str(path)).paragraphs)
         except Exception:
             return ""
     return ""

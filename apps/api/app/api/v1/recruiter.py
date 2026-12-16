@@ -71,7 +71,14 @@ def get_company(user: Profile = Depends(require_roles("recruiter", "employer_adm
     if not om:
         raise HTTPException(404, "No employer organization linked.")
     org = db.get(Organization, om.organization_id)
+    if not org:
+        raise HTTPException(404, "Organization not found.")
     members = db.query(OrganizationMember).filter_by(organization_id=org.id).all()
+
+    def _member_email(user_id: str) -> str:
+        prof = db.get(Profile, user_id)
+        return prof.email if prof else ""
+
     return {
         "id": org.id,
         "name": org.name,
@@ -84,7 +91,7 @@ def get_company(user: Profile = Depends(require_roles("recruiter", "employer_adm
         "state": org.state,
         "description": org.description,
         "verification_status": org.verification_status,
-        "team": [{"id": m.id, "user_id": m.user_id, "role": m.role, "status": m.status, "email": (db.get(Profile, m.user_id).email if db.get(Profile, m.user_id) else "")} for m in members],
+        "team": [{"id": m.id, "user_id": m.user_id, "role": m.role, "status": m.status, "email": _member_email(m.user_id)} for m in members],
     }
 
 
@@ -231,6 +238,8 @@ def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(requir
     if not om:
         raise HTTPException(404, "No employer organization linked.")
     org = db.get(Organization, om.organization_id)
+    if not org:
+        raise HTTPException(404, "Organization not found.")
     for field in ("name", "legal_name", "website", "official_email", "industry", "company_size", "city", "state", "description"):
         val = getattr(payload, field)
         if val is not None:
@@ -246,6 +255,8 @@ def submit_company_verification(payload: OrgVerificationRequest, user: Profile =
     if not om:
         raise HTTPException(404, "No employer organization linked.")
     org = db.get(Organization, om.organization_id)
+    if not org:
+        raise HTTPException(404, "Organization not found.")
     ov = OrganizationVerification(
         organization_id=org.id,
         submitted_by=user.id,

@@ -17,7 +17,7 @@ def create_razorpay_order(amount_inr: int, receipt: str, notes: dict | None = No
         "https://api.razorpay.com/v1/orders",
         auth=(settings.razorpay_key_id, settings.razorpay_key_secret),
         json={
-            "amount": int(amount_inr) * 100,
+            "amount": amount_inr * 100,
             "currency": "INR",
             "receipt": receipt[:40],
             "notes": notes or {},

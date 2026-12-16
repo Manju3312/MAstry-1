@@ -90,6 +90,11 @@ def leave_community(community_id: str, user: Profile = Depends(get_current_user)
     return {"left": True}
 
 
+def _profile_name(db: Session, user_id: str, default: str = "Member") -> str:
+    prof = db.get(Profile, user_id)
+    return prof.full_name if prof else default
+
+
 @router.get("/communities/{community_id}")
 def get_community(community_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     c = db.query(Community).filter((Community.id == community_id) | (Community.slug == community_id)).first()
@@ -110,7 +115,7 @@ def get_community(community_id: str, user: Profile = Depends(get_current_user), 
         "visibility": c.visibility,
         "is_member": member is not None,
         "channels": [{"id": ch.id, "name": ch.name, "slug": ch.slug, "channel_type": ch.channel_type, "description": ch.description} for ch in channels],
-        "members": [{"user_id": m.user_id, "role_name": m.role_name, "full_name": (db.get(Profile, m.user_id).full_name if db.get(Profile, m.user_id) else "Member")} for m in members],
+        "members": [{"user_id": m.user_id, "role_name": m.role_name, "full_name": _profile_name(db, m.user_id)} for m in members],
         "events": [{"id": e.id, "title": e.title, "description": e.description, "starts_at": e.starts_at.isoformat(), "location": e.location} for e in events],
     }
 
@@ -172,7 +177,7 @@ def list_conversations(user: Profile = Depends(get_current_user), db: Session = 
     out = []
     for m in memberships:
         others = db.query(DirectConversationMember).filter(DirectConversationMember.conversation_id == m.conversation_id, DirectConversationMember.user_id != user.id).all()
-        names = [db.get(Profile, o.user_id).full_name for o in others if db.get(Profile, o.user_id)]
+        names = [prof.full_name for o in others if (prof := db.get(Profile, o.user_id))]
         out.append({"id": m.conversation_id, "participants": names or ["Direct Chat"]})
     return out
 
@@ -196,7 +201,7 @@ def get_conversation_messages(conversation_id: str, user: Profile = Depends(get_
     if not db.query(DirectConversationMember).filter_by(conversation_id=conversation_id, user_id=user.id).first():
         raise HTTPException(403, "Conversation access denied.")
     msgs = db.query(Message).filter_by(conversation_id=conversation_id).order_by(Message.created_at.asc()).all()
-    return [{"id": m.id, "sender_id": m.sender_id, "sender_name": (db.get(Profile, m.sender_id).full_name if db.get(Profile, m.sender_id) else "User"), "body": m.body, "created_at": m.created_at.isoformat()} for m in msgs]
+    return [{"id": m.id, "sender_id": m.sender_id, "sender_name": _profile_name(db, m.sender_id, "User"), "body": m.body, "created_at": m.created_at.isoformat()} for m in msgs]
 
 
 @router.post("/messages/conversations/{conversation_id}", status_code=201)

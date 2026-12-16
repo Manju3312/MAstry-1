@@ -197,12 +197,21 @@ def admin_communities(user: Profile = Depends(require_roles("admin")), db: Sessi
 def admin_subscriptions(user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
     subs = db.query(Subscription).order_by(Subscription.current_period_start.desc()).all()
     payments = db.query(Payment).order_by(Payment.created_at.desc()).limit(50).all()
+
+    def _email(user_id: str) -> str:
+        prof = db.get(Profile, user_id)
+        return prof.email if prof else ""
+
+    def _plan_code(plan_id: str) -> str:
+        pl = db.get(Plan, plan_id)
+        return pl.code if pl else ""
+
     return {
         "subscriptions": [
             {
                 "id": s.id,
-                "user_email": (db.get(Profile, s.user_id).email if db.get(Profile, s.user_id) else ""),
-                "plan_code": (db.get(Plan, s.plan_id).code if db.get(Plan, s.plan_id) else ""),
+                "user_email": _email(s.user_id),
+                "plan_code": _plan_code(s.plan_id),
                 "status": s.status,
             }
             for s in subs
@@ -210,7 +219,7 @@ def admin_subscriptions(user: Profile = Depends(require_roles("admin")), db: Ses
         "payments": [
             {
                 "id": p.id,
-                "user_email": (db.get(Profile, p.user_id).email if db.get(Profile, p.user_id) else ""),
+                "user_email": _email(p.user_id),
                 "provider_order_id": p.provider_order_id,
                 "amount_inr": p.amount_inr,
                 "status": p.status,

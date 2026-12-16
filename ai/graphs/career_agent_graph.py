@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, TypedDict
+from typing import Any, cast
+from typing_extensions import TypedDict
 from langgraph.graph import END, StateGraph
 from sqlalchemy.orm import Session
 from ai.tools.career_tools import (
@@ -168,7 +169,7 @@ def run_career_agent_workflow(
         add_step(3, "Tailor Resumes & Prepare Approvals", f"Built {len(approvals_out)} tailored resume versions awaiting your explicit approval.", {"approvals_count": len(approvals_out)})
         return {**state, "approvals": approvals_out, "status": "awaiting_approval" if approvals_out else "completed"}
 
-    graph = StateGraph(AgentGraphState)
+    graph = StateGraph(cast(Any, AgentGraphState))
     graph.add_node("readiness", node_readiness)
     graph.add_node("discover", node_discover)
     graph.add_node("tailor_and_prepare", node_tailor_and_prepare)

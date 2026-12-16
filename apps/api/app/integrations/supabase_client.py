@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 from supabase import Client, create_client
 from app.core.config import settings
 
@@ -55,8 +55,8 @@ def create_supabase_auth_user(
     if user_id:
         payload["id"] = user_id
     try:
-        res = client.auth.admin.create_user(payload)
-        return str(res.user.id) if res and res.user else None
+        res = client.auth.admin.create_user(cast(Any, payload))
+        return res.user.id if res and res.user else None
     except Exception as exc:
         logger.warning("Supabase Auth admin create_user note (%s): %s", email, exc)
         return None

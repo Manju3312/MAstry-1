@@ -44,16 +44,15 @@ def create_access_token(user_id: str, account_type: str = "student") -> str:
 
 
 def decode_access_token(token: str) -> dict:
-    secrets_to_try = [(settings.jwt_secret, settings.jwt_issuer)]
+    secrets_to_try: list[tuple[str, str | None]] = [(settings.jwt_secret, settings.jwt_issuer)]
     if settings.supabase_jwt_secret:
         secrets_to_try.append((settings.supabase_jwt_secret, None))
     last_err: Exception | None = None
     for secret, issuer in secrets_to_try:
         try:
-            kwargs = {"algorithms": ["HS256"], "options": {"verify_aud": False}}
             if issuer:
-                kwargs["issuer"] = issuer
-            return jwt.decode(token, secret, **kwargs)
+                return jwt.decode(token, secret, algorithms=["HS256"], issuer=issuer, options={"verify_aud": False})
+            return jwt.decode(token, secret, algorithms=["HS256"], options={"verify_aud": False})
         except jwt.PyJWTError as exc:
             last_err = exc
     if settings.supabase_jwks_url:

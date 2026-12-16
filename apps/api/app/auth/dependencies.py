@@ -111,7 +111,7 @@ def get_member_org(user: Profile, db: Session, kind: str) -> tuple[Organization,
             continue
         org = db.get(Organization, m.organization_id)
         if org and org.kind == kind:
-            is_verified = bool(user.email_verified and m.status == "active" and org.verification_status == "verified")
+            is_verified = user.email_verified and m.status == "active" and org.verification_status == "verified"
             return org, is_verified
     raise HTTPException(404, f"No {kind} organization linked to your account.")
 
