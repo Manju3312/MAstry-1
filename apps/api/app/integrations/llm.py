@@ -33,7 +33,7 @@ def _parse_json_payload(raw_text: str) -> dict[str, Any] | None:
         return None
 
 
-def chat_json(system_prompt: str, user_prompt: str, timeout: float = 20.0) -> dict[str, Any] | None:
+def chat_json(system_prompt: str, user_prompt: str, timeout: float = 12.0) -> dict[str, Any] | None:
     if settings.llm_api_key:
         base = (settings.llm_base_url or "https://api.openai.com/v1").rstrip("/")
         model = settings.llm_model or "gpt-4o-mini"
@@ -69,7 +69,11 @@ def chat_json(system_prompt: str, user_prompt: str, timeout: float = 20.0) -> di
                     json={
                         "systemInstruction": {"parts": [{"text": system_prompt}]},
                         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+                        "generationConfig": {
+                            "responseMimeType": "application/json",
+                            "temperature": 0.2,
+                            "thinkingConfig": {"thinkingBudget": 0},
+                        },
                     },
                     timeout=timeout,
                 )
