@@ -15,7 +15,7 @@ from app.auth.dependencies import (
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password, validate_role_email, verify_password
-from app.integrations.email import email_configured, send_transactional_email
+from app.integrations.email import send_transactional_email
 from app.integrations.supabase_client import (
     confirm_supabase_auth_email,
     create_supabase_auth_user,
@@ -71,8 +71,7 @@ def _set_auth_cookie(response: Response, token: str) -> None:
 
 
 def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> tuple[str, dict]:
-    has_mailer = email_configured()
-    code = f"{secrets.randbelow(900000) + 100000}" if (has_mailer or settings.app_env != "development") else "123456"
+    code = f"{secrets.randbelow(900000) + 100000}"
     code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
     db.add(EmailVerification(
         user_id=user.id,

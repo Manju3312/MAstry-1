@@ -16,6 +16,8 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from sqlalchemy import text
+from sqlalchemy.exc import DataError
+from fastapi.responses import JSONResponse
 from app.api.v1 import (
     admin,
     agent,
@@ -82,6 +84,13 @@ app = FastAPI(
 )
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, cast(Any, _rate_limit_exceeded_handler))
+
+
+@app.exception_handler(DataError)
+async def invalid_identifier_handler(_request, _exc):
+    # Malformed UUID/identifier in a path or query param (e.g. a job slug
+    # compared against a uuid column) should 404, not 500.
+    return JSONResponse(status_code=404, content={"detail": "Resource not found."})
 
 origins = [settings.web_origin]
 if "localhost" in settings.web_origin:

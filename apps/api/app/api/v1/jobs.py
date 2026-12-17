@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.auth.dependencies import get_current_user, get_optional_user, require_roles
@@ -93,7 +95,14 @@ def list_public_jobs(
 
 @router.get("/jobs/{slug_or_id}")
 def get_job_detail(slug_or_id: str, viewer: Profile | None = Depends(get_optional_user), db: Session = Depends(get_db)):
-    job = db.query(Job).filter((Job.id == slug_or_id) | (Job.slug == slug_or_id)).first()
+    job = None
+    try:
+        uuid.UUID(slug_or_id)
+        job = db.query(Job).filter(Job.id == slug_or_id).first()
+    except (ValueError, AttributeError):
+        pass
+    if not job:
+        job = db.query(Job).filter(Job.slug == slug_or_id).first()
     if not job or job.status != "published" or job.verification_status != "verified":
         raise HTTPException(404, "Job not found.")
     return serialize_job(job, db, viewer)

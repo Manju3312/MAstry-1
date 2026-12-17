@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 from app.auth.dependencies import get_current_user, require_roles
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.entities import (
     Application,
@@ -14,10 +16,14 @@ from app.models.entities import (
     Job,
     Notification,
     Organization,
+    OrganizationMember,
     Profile,
     ResumeVersion,
 )
+from app.integrations.email import email_configured, send_transactional_email
 from app.schemas.payloads import ApplyRequest
+
+logger = logging.getLogger("mastry.applications")
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -113,8 +119,60 @@ def apply_to_job(
     db.add(ApplicationConsent(application_id=app_row.id, user_id=user.id, consented=True, consent_text="Candidate confirmed native MAstry application submission."))
     db.add(ApplicationEvent(application_id=app_row.id, event_type="application_submitted", new_status="submitted", actor_user_id=user.id, source="native", note="Submitted via MAstry."))
     db.add(Notification(user_id=user.id, title="Application submitted", body=f"Your application for {job.title} was submitted.", kind="application", action_url=f"/dashboard/applications/{app_row.id}"))
+    for member in db.query(OrganizationMember).filter_by(organization_id=job.organization_id, status="active").all():
+        if member.user_id != user.id:
+            db.add(Notification(user_id=member.user_id, title="New application received", body=f"{user.full_name} applied for {job.title}.", kind="application", action_url=f"/recruiter/jobs/{job.id}/applicants"))
     db.commit()
+    _notify_application_emails(db, app_row, job, user)
     return serialize_application(app_row, db)
+
+
+def _notify_application_emails(db: Session, app_row: Application, job: Job, candidate: Profile) -> None:
+    """Best-effort transactional emails: confirm to the student, alert the employer side."""
+    if not email_configured():
+        return
+    try:
+        org = db.get(Organization, app_row.organization_id)
+        org_name = org.name if org else "the employer"
+        applicants_url = f"{settings.web_origin}/recruiter/jobs/{job.id}/applicants"
+
+        # Confirmation to the student
+        send_transactional_email(
+            candidate.email,
+            f"Application submitted: {job.title} at {org_name}",
+            f"<p>Hi {candidate.full_name},</p><p>Your application for <b>{job.title}</b> at <b>{org_name}</b> was submitted successfully on MAstry. You can track its status from your dashboard.</p><p><a href=\"{settings.web_origin}/dashboard/applications\">View my applications</a></p>",
+            f"Hi {candidate.full_name},\n\nYour application for {job.title} at {org_name} was submitted successfully on MAstry.\n\nView your applications: {settings.web_origin}/dashboard/applications",
+        )
+
+        # Alert the employer: org official email + job creator + org members
+        recipients: set[str] = set()
+        if org and org.official_email:
+            recipients.add(org.official_email.strip().lower())
+        creator = db.get(Profile, job.created_by)
+        if creator and creator.email:
+            recipients.add(creator.email.strip().lower())
+        member_ids = [m.user_id for m in db.query(OrganizationMember).filter_by(organization_id=app_row.organization_id, status="active").all()]
+        for m in db.query(Profile).filter(Profile.id.in_(member_ids)).all() if member_ids else []:
+            if m.email:
+                recipients.add(m.email.strip().lower())
+        recipients.discard(candidate.email.strip().lower())
+
+        if recipients:
+            names = ", ".join(sorted(recipients))
+            subject = f"New application: {candidate.full_name} applied for {job.title}"
+            html = (
+                f"<p>Hi {org_name} team,</p>"
+                f"<p><b>{candidate.full_name}</b> ({candidate.email}) just applied for <b>{job.title}</b> on MAstry.</p>"
+                f"<p><a href=\"{applicants_url}\">Review applicants</a></p>"
+            )
+            text = (
+                f"Hi {org_name} team,\n\n{candidate.full_name} ({candidate.email}) just applied for {job.title} on MAstry.\n\n"
+                f"Review applicants: {applicants_url}"
+            )
+            for addr in recipients:
+                send_transactional_email(addr, subject, html, text)
+    except Exception:
+        logger.exception("Failed to send application notification emails")
 
 
 @router.post("/{application_id}/withdraw")
