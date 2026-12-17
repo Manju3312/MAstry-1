@@ -5,7 +5,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const routes = [
     "", "/about", "/how-it-works", "/features", "/ai-career-agent", "/jobs",
     "/opportunities", "/communities", "/for-employers", "/for-colleges",
-    "/pricing", "/contact", "/faq", "/blog", "/resources", "/careers",
+    "/contact", "/faq", "/blog", "/resources", "/careers",
     "/privacy", "/terms", "/cookie-policy", "/community-guidelines", "/help",
   ];
   return routes.map((r) => ({ url: `${base}${r}`, lastModified: new Date() }));

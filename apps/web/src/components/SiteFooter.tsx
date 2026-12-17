@@ -18,7 +18,6 @@ export function SiteFooter() {
             <li><Link href="/opportunities" className="hover:text-[#075BCC]">Opportunities</Link></li>
             <li><Link href="/ai-career-agent" className="hover:text-[#075BCC]">AI Career Agent</Link></li>
             <li><Link href="/communities" className="hover:text-[#075BCC]">Communities</Link></li>
-            <li><Link href="/pricing" className="hover:text-[#075BCC]">Pricing</Link></li>
           </ul>
         </div>
         <div>

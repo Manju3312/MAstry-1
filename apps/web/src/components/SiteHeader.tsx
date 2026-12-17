@@ -15,7 +15,6 @@ const NAV_LINKS = [
   { href: "/communities", label: "Communities" },
   { href: "/for-employers", label: "For Employers" },
   { href: "/for-colleges", label: "For Colleges" },
-  { href: "/pricing", label: "Pricing" },
 ];
 
 function homeForAccountType(accountType?: string): string {
