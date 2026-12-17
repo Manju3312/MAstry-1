@@ -1,6 +1,8 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
   --mastry-navy: #031B4E;
   --mastry-blue: #0056C8;
   --mastry-cyan: #0297ED;
@@ -19,6 +21,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --mastry-bg: #071126;
   --mastry-card: #0E1B36;
   --mastry-text: #F1F5FB;
