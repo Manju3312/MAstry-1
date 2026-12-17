@@ -13,6 +13,7 @@ jobs:
       - uses: astral-sh/setup-uv@v4
       - run: uv sync
       - run: uv run pytest
+      - run: uv run python -m py_compile infrastructure/scripts/smoke_production_api.py
 
   frontend-checks:
     runs-on: ubuntu-latest
