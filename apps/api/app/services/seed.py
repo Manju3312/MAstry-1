@@ -250,7 +250,12 @@ def seed_platform_data(db: Session) -> None:
         comm = Community(name="AI & Full-Stack Builders India", slug="ai-builders-india", description="Peer community for LangGraph, Python, Next.js projects and placement prep.", category="Technology", visibility="public", created_by=student.id)
         db.add(comm)
         db.flush()
-        db.add(CommunityMember(community_id=comm.id, user_id=student.id, role_name="owner"))
+        owner_membership = db.query(CommunityMember).filter_by(
+            community_id=comm.id,
+            user_id=student.id,
+        ).first()
+        if not owner_membership:
+            db.add(CommunityMember(community_id=comm.id, user_id=student.id, role_name="owner"))
         ch1 = CommunityChannel(community_id=comm.id, name="general", slug="general", channel_type="text", description="General career & engineering chat")
         ch2 = CommunityChannel(community_id=comm.id, name="resume-reviews", slug="resume-reviews", channel_type="study_group", description="Share ATS scores & resume tips")
         ch3 = CommunityChannel(community_id=comm.id, name="announcements", slug="announcements", channel_type="announcement", description="Weekly challenges & hiring updates")
