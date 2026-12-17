@@ -9,60 +9,99 @@ export function BrandLogo({
 }) {
   return (
     <span className="inline-flex items-center gap-2.5 select-none">
-      {/* Graduation-cap M geometric brand emblem matching showcase */}
-      <svg width="38" height="36" viewBox="0 0 40 38" fill="none" aria-hidden="true">
+      {/* Official MAstry™ Ribbon-M + Right-Peak Graduation Cap + Swoop Emblem */}
+      <svg width="42" height="38" viewBox="0 0 64 58" fill="none" aria-hidden="true" className="shrink-0">
         <defs>
-          <linearGradient id="mastryStrokeGrad" x1="4" y1="12" x2="36" y2="32" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#031B4E" />
-            <stop offset="0.52" stopColor="#0056C8" />
+          <linearGradient id="mastryLeftPillar" x1="8" y1="14" x2="20" y2="52" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#083B8E" />
+            <stop offset="0.5" stopColor="#052668" />
+            <stop offset="1" stopColor="#031642" />
+          </linearGradient>
+          <linearGradient id="mastryFoldShadow" x1="12" y1="18" x2="32" y2="38" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#031B4E" />
+            <stop offset="1" stopColor="#0B4BA6" />
+          </linearGradient>
+          <linearGradient id="mastryCyanRibbon" x1="22" y1="36" x2="46" y2="18" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#0284C7" />
+            <stop offset="0.55" stopColor="#0EA5E9" />
+            <stop offset="1" stopColor="#0070DF" />
+          </linearGradient>
+          <linearGradient id="mastryRightPillar" x1="36" y1="22" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#0068D6" />
+            <stop offset="1" stopColor="#0288E8" />
+          </linearGradient>
+          <linearGradient id="mastrySwoosh" x1="10" y1="48" x2="58" y2="24" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#043A96" />
+            <stop offset="0.6" stopColor="#0066DF" />
             <stop offset="1" stopColor="#0297ED" />
           </linearGradient>
         </defs>
-        {/* Graduation cap tilted over top-left shoulder of M */}
-        <path d="M2.5 9.2L10.5 5.4L18.5 9.2L10.5 13L2.5 9.2Z" fill="#031B4E" />
-        <path d="M6.5 11.2V14.4C6.5 15.2 8.3 16 10.5 16C12.7 16 14.5 15.2 14.5 14.4V11.2" fill="#0056C8" />
-        <path d="M17.2 9.8V14.8" stroke="#0297ED" strokeWidth="1.5" strokeLinecap="round" />
-        <circle cx="17.2" cy="15.2" r="1.2" fill="#0297ED" />
-        {/* Bold geometric M with right upward career arrow */}
+
+        {/* Left upright ribbon pillar with rounded top-left corner & angled base */}
         <path
-          d="M6.5 32.5V16.8L16.5 26.8L26.2 16.5L32.8 11.5"
-          stroke="url(#mastryStrokeGrad)"
-          strokeWidth="4.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          d="M8 20C8 16.2 11.4 13.8 14.8 15.8L18 18V47.5L8 53V20Z"
+          fill="url(#mastryLeftPillar)"
         />
+
+        {/* Downward left-to-center ribbon fold */}
         <path
-          d="M27.2 10.8L34.4 9.8L33.2 17"
-          stroke="#0297ED"
-          strokeWidth="3.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          d="M12.5 15.2L30 31L26.5 39.2L11 26.2V18C11 16.2 11.6 15.5 12.5 15.2Z"
+          fill="url(#mastryFoldShadow)"
         />
+
+        {/* Upward center-to-right bright cyan fold */}
         <path
-          d="M26.5 21.8V32.5"
-          stroke="url(#mastryStrokeGrad)"
-          strokeWidth="4.4"
-          strokeLinecap="round"
+          d="M23.5 35.8L40 20.5C42.5 18.2 46 19.6 46 22.8V31L28.5 39.5C25.8 40.5 22 37.8 23.5 35.8Z"
+          fill="url(#mastryCyanRibbon)"
         />
+
+        {/* Right upright ribbon pillar extending to angled bottom */}
+        <path
+          d="M36.5 25.5L46 21.5V54.5L36.5 47.5V25.5Z"
+          fill="url(#mastryRightPillar)"
+        />
+
+        {/* Sweeping dynamic swoosh crossing bottom-left up past right pillar */}
+        <path
+          d="M11 49.5C28 48 53 38.5 57.5 27.5C58.6 24.8 55.2 22.2 51.5 21.8C54.6 23.2 55.5 25.5 54 27.8C47.5 37.5 27 45.5 11 49.5Z"
+          fill="url(#mastrySwoosh)"
+        />
+
+        {/* Graduation cap tilted cleanly above right M peak with tassel */}
+        <g transform="translate(27, 2)">
+          <path d="M2 8.5L15.5 3L29 8.5L15.5 14L2 8.5Z" fill="#071B4B" className="dark:fill-[#EBF2FF]" />
+          <path d="M9.2 11.5V15.4C9.2 16.7 12 17.8 15.5 17.8C19 17.8 21.8 16.7 21.8 15.4V11.5L15.5 14.1L9.2 11.5Z" fill="#071B4B" className="dark:fill-[#EBF2FF]" />
+          <line x1="26.2" y1="9.6" x2="26.2" y2="17.2" stroke="#071B4B" strokeWidth="1.3" strokeLinecap="round" className="dark:stroke-[#7AD9FF]" />
+          <circle cx="26.2" cy="18.2" r="1.4" fill="#071B4B" className="dark:fill-[#7AD9FF]" />
+        </g>
       </svg>
 
       {!compact && (
-        <span className="flex flex-col leading-none">
-          <span className="flex items-baseline gap-1.5 text-[20px] font-extrabold tracking-tight text-[#031B4E] dark:text-white">
-            <span>
-              MAstry<sup className="ml-0.5 text-[10px] font-bold text-[#0297ED]">™</sup>
+        <span className="inline-flex items-center gap-2.5">
+          {/* Thin vertical divider line from official logo */}
+          <span className="h-8 w-[1.25px] bg-[#071B4B]/70 dark:bg-white/35" aria-hidden="true" />
+
+          <span className="flex flex-col leading-none">
+            <span className="flex items-start gap-1">
+              <span className="bg-[linear-gradient(90deg,#071B4B_0%,#071B4B_43%,#0056C8_54%,#0297ED_100%)] bg-clip-text text-[21px] font-black tracking-tight leading-none text-transparent dark:bg-[linear-gradient(90deg,#FFFFFF_0%,#FFFFFF_43%,#38BDF8_56%,#7AD9FF_100%)]">
+                MAstry
+              </span>
+              {subBrand && (
+                <span className="mt-0.5 text-[15px] font-extrabold text-[#0056C8] dark:text-[#7AD9FF]">
+                  {subBrand}
+                </span>
+              )}
+              <span className="mt-0.5 text-[8px] font-bold tracking-tight text-[#071B4B] dark:text-[#9FB0CC]">
+                TM
+              </span>
             </span>
-            {subBrand && (
-              <span className="text-[17px] font-bold text-[#0056C8] dark:text-[#7AD9FF]">
-                {subBrand}
+
+            {showTagline && (
+              <span className="mt-1 text-[7.5px] font-bold tracking-[0.13em] text-[#071B4B] dark:text-[#CBD5E1]">
+                LEARN • SKILL • APPLY • GET HIRED
               </span>
             )}
           </span>
-          {showTagline && (
-            <span className="mt-0.5 text-[7.8px] font-bold tracking-[0.14em] text-[#64748B] dark:text-[#9FB0CC]">
-              LEARN • SKILL • APPLY • GET HIRED
-            </span>
-          )}
         </span>
       )}
     </span>

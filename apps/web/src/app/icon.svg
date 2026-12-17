@@ -1,0 +1,28 @@
+<svg width="64" height="58" viewBox="0 0 64 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="pL" x1="8" y1="14" x2="20" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#083B8E" />
+      <stop offset="1" stop-color="#031642" />
+    </linearGradient>
+    <linearGradient id="pC" x1="22" y1="36" x2="46" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0284C7" />
+      <stop offset="1" stop-color="#0070DF" />
+    </linearGradient>
+    <linearGradient id="pR" x1="36" y1="22" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0068D6" />
+      <stop offset="1" stop-color="#0288E8" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="58" rx="14" fill="#FFFFFF" />
+  <path d="M8 20C8 16.2 11.4 13.8 14.8 15.8L18 18V47.5L8 53V20Z" fill="url(#pL)" />
+  <path d="M12.5 15.2L30 31L26.5 39.2L11 26.2V18C11 16.2 11.6 15.5 12.5 15.2Z" fill="#031B4E" />
+  <path d="M23.5 35.8L40 20.5C42.5 18.2 46 19.6 46 22.8V31L28.5 39.5C25.8 40.5 22 37.8 23.5 35.8Z" fill="url(#pC)" />
+  <path d="M36.5 25.5L46 21.5V54.5L36.5 47.5V25.5Z" fill="url(#pR)" />
+  <path d="M11 49.5C28 48 53 38.5 57.5 27.5C58.6 24.8 55.2 22.2 51.5 21.8C54.6 23.2 55.5 25.5 54 27.8C47.5 37.5 27 45.5 11 49.5Z" fill="#0066DF" />
+  <g transform="translate(27, 2)">
+    <path d="M2 8.5L15.5 3L29 8.5L15.5 14L2 8.5Z" fill="#071B4B" />
+    <path d="M9.2 11.5V15.4C9.2 16.7 12 17.8 15.5 17.8C19 17.8 21.8 16.7 21.8 15.4V11.5L15.5 14.1L9.2 11.5Z" fill="#071B4B" />
+    <line x1="26.2" y1="9.6" x2="26.2" y2="17.2" stroke="#071B4B" stroke-width="1.3" stroke-linecap="round" />
+    <circle cx="26.2" cy="18.2" r="1.4" fill="#071B4B" />
+  </g>
+</svg>
