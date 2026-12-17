@@ -5,7 +5,6 @@ import {
   BriefcaseBusiness,
   Building2,
   CalendarDays,
-  CheckCircle2,
   FileText,
   GraduationCap,
   Search,
@@ -14,14 +13,14 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { BrandLogo } from "@/components/BrandLogo";
+import { EcosystemShowcase } from "@/components/EcosystemShowcase";
 import { API_BASE } from "@/lib/api";
 
 async function fetchMarketingData() {
   try {
     const [statsRes, jobsRes] = await Promise.all([
       fetch(`${API_BASE}/api/v1/stats/public`, { cache: "no-store" }),
-      fetch(`${API_BASE}/api/v1/jobs?limit=4`, { cache: "no-store" }),
+      fetch(`${API_BASE}/api/v1/jobs?limit=6`, { cache: "no-store" }),
     ]);
     const stats = statsRes.ok ? await statsRes.json() : null;
     const jobsData = jobsRes.ok ? await jobsRes.json() : { items: [] };
@@ -50,7 +49,7 @@ const ECOSYSTEM_MODULES = [
   {
     icon: Bot,
     title: "AI Career Agent",
-    desc: "Find, tailor, and apply with explicit approval",
+    desc: "Find, tailor, and apply with AI",
     href: "/ai-career-agent",
   },
   {
@@ -68,13 +67,13 @@ const ECOSYSTEM_MODULES = [
   {
     icon: CalendarDays,
     title: "Interview Prep",
-    desc: "AI mock interviews with instant feedback",
+    desc: "AI mock interviews with feedback",
     href: "/features",
   },
   {
     icon: Building2,
     title: "Recruiter Portal",
-    desc: "Post verified jobs, manage applicants and hire",
+    desc: "Post jobs, manage applicants and hire",
     href: "/for-employers",
   },
 ];
@@ -84,80 +83,75 @@ export default async function HomePage() {
 
   return (
     <div>
-      {/* Hero + Showcase Ecosystem Preview matching showcase left & center composition */}
-      <section className="relative overflow-hidden border-b border-[var(--mastry-border)] bg-[radial-gradient(ellipse_at_top_right,_rgba(2,151,237,0.12),_transparent_60%)] py-12 sm:py-16">
-        <div className="mx-auto grid max-w-7xl items-start gap-10 px-4 sm:px-6 lg:grid-cols-12">
-          <div className="lg:col-span-6">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0056C8]/20 bg-[#EBF2FF] px-3 py-1 text-xs font-bold text-[#0056C8] dark:bg-[#132852] dark:text-[#7AD9FF]">
-              <Sparkles size={13} /> LEARN • SKILL • APPLY • GET HIRED
-            </span>
-            <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-[#031B4E] dark:text-white sm:text-5xl lg:text-[3.1rem] lg:leading-[1.1]">
-              AI-Powered Career Ecosystem for Students
-            </h1>
-            <p className="mt-4 max-w-xl text-pretty text-base leading-relaxed text-[var(--mastry-muted)]">
-              Discover opportunities, build your skills, connect with peers, and get hired with AI by your side.
-            </p>
+      {/* Hero + Full Visual Ecosystem Showcase */}
+      <section className="relative overflow-hidden border-b border-[var(--mastry-border)] bg-[radial-gradient(ellipse_at_top_right,_rgba(2,151,237,0.12),_transparent_62%)] py-10 sm:py-14">
+        <div className="mx-auto max-w-7xl space-y-10 px-4 sm:px-6">
+          <div className="grid items-center gap-8 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0056C8]/20 bg-[#EBF2FF] px-3 py-1 text-xs font-bold text-[#0056C8] dark:bg-[#132852] dark:text-[#7AD9FF]">
+                <Sparkles size={13} /> LEARN • SKILL • APPLY • GET HIRED
+              </span>
+              <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-[#031B4E] dark:text-white sm:text-[42px] sm:leading-[1.1]">
+                AI-Powered Career Ecosystem for Students
+              </h1>
+              <p className="mt-3 text-pretty text-base leading-relaxed text-[var(--mastry-muted)]">
+                Discover opportunities, build your skills, connect with peers, and get hired with AI by your side.
+              </p>
 
-            {/* Quick Job Search */}
-            <form
-              action="/jobs"
-              method="GET"
-              className="mt-6 flex flex-col gap-2 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 shadow-[var(--mastry-shadow-md)] sm:flex-row"
-            >
-              <div className="flex flex-1 items-center gap-2.5 px-3">
-                <Search size={17} className="shrink-0 text-[#0056C8]" />
-                <input
-                  name="q"
-                  aria-label="Search jobs by role or skill"
-                  placeholder="Role or skill (e.g. AI Engineer, Python)..."
-                  className="w-full bg-transparent py-2 text-sm outline-none placeholder:text-[var(--mastry-muted)]"
-                />
+              <form
+                action="/jobs"
+                method="GET"
+                className="mt-5 flex flex-col gap-2 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 shadow-[var(--mastry-shadow-md)] sm:flex-row"
+              >
+                <div className="flex flex-1 items-center gap-2 px-3">
+                  <Search size={16} className="shrink-0 text-[#0056C8]" />
+                  <input
+                    name="q"
+                    aria-label="Search jobs by role or skill"
+                    placeholder="Role or skill (e.g. AI Engineer)..."
+                    className="w-full bg-transparent py-1.5 text-sm outline-none placeholder:text-[var(--mastry-muted)]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#0056C8] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#031B4E]"
+                >
+                  Search Jobs
+                </button>
+              </form>
+
+              <div className="mt-4 flex flex-wrap gap-3">
+                <Link
+                  href="/signup"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0056C8] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
+                >
+                  Get Started <ArrowRight size={15} />
+                </Link>
+                <Link
+                  href="/jobs"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-5 py-2.5 text-sm font-bold transition hover:border-[#0056C8] hover:bg-[#EBF2FF]"
+                >
+                  Explore Jobs
+                </Link>
               </div>
-              <input
-                name="city"
-                aria-label="Search location"
-                placeholder="City"
-                className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3 py-2 text-sm outline-none focus:border-[#0056C8] sm:w-36"
-              />
-              <button
-                type="submit"
-                className="rounded-xl bg-[#0056C8] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#031B4E]"
-              >
-                Search Jobs
-              </button>
-            </form>
-
-            <div className="mt-5 flex flex-wrap gap-3">
-              <Link
-                href="/signup"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0056C8] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
-              >
-                Get Started <ArrowRight size={16} />
-              </Link>
-              <Link
-                href="/jobs"
-                className="inline-flex items-center gap-2 rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-5 py-3 text-sm font-bold transition hover:border-[#0056C8] hover:bg-[#EBF2FF]"
-              >
-                Explore Jobs
-              </Link>
             </div>
 
-            {/* 6-Item Ecosystem Feature Rail matching left showcase panel */}
-            <div className="mt-8 grid gap-3 sm:grid-cols-2">
+            {/* 6-Item Capability Cards on Right/Top */}
+            <div className="grid gap-3 sm:grid-cols-2 lg:col-span-7">
               {ECOSYSTEM_MODULES.map((m) => {
                 const Icon = m.icon;
                 return (
                   <Link
                     key={m.title}
                     href={m.href}
-                    className="flex items-start gap-3 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-3.5 shadow-[var(--mastry-shadow-sm)] transition hover:border-[#0056C8]"
+                    className="flex items-start gap-3 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-4 shadow-[var(--mastry-shadow-sm)] transition hover:border-[#0056C8]"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EBF2FF] text-[#0056C8] dark:bg-[#132852] dark:text-[#7AD9FF]">
-                      <Icon size={17} />
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EBF2FF] text-[#0056C8] dark:bg-[#132852] dark:text-[#7AD9FF]">
+                      <Icon size={18} />
                     </span>
                     <div>
-                      <div className="text-xs font-extrabold">{m.title}</div>
-                      <p className="mt-0.5 text-[11px] leading-snug text-[var(--mastry-muted)]">{m.desc}</p>
+                      <div className="text-sm font-extrabold">{m.title}</div>
+                      <p className="mt-0.5 text-xs leading-snug text-[var(--mastry-muted)]">{m.desc}</p>
                     </div>
                   </Link>
                 );
@@ -165,77 +159,8 @@ export default async function HomePage() {
             </div>
           </div>
 
-          {/* Right: Interactive Product Workspace Showcase Frame */}
-          <div className="space-y-4 lg:col-span-6">
-            <div className="overflow-hidden rounded-3xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] shadow-[var(--mastry-shadow-md)]">
-              <div className="flex items-center justify-between border-b border-[var(--mastry-border)] bg-[#F5F8FF] px-5 py-3 dark:bg-[#0B1730]">
-                <BrandLogo showTagline={false} />
-                <span className="rounded-full bg-[#138A62]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#138A62]">
-                  Approval-Gated AI
-                </span>
-              </div>
-
-              <div className="space-y-4 p-5">
-                <div className="rounded-2xl bg-gradient-to-r from-[#031B4E] via-[#0056C8] to-[#0297ED] p-5 text-white">
-                  <div className="text-xs font-bold text-[#EBF2FF]">AI Career Agent</div>
-                  <h2 className="mt-1 text-lg font-extrabold">Your AI Career Agent is Ready</h2>
-                  <p className="mt-1 text-xs text-[#EBF2FF]">
-                    Find verified opportunities, tailor your master resume per job description, and apply with explicit consent.
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Link
-                      href="/dashboard/ai-agent"
-                      className="rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#031B4E]"
-                    >
-                      Try AI Agent →
-                    </Link>
-                    <Link
-                      href="/how-it-works"
-                      className="rounded-xl border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-bold text-white"
-                    >
-                      + How it works
-                    </Link>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-[#0056C8]/15 bg-[#F5F8FF] p-3.5 text-xs font-medium leading-relaxed text-[#031B4E] dark:bg-[#132852] dark:text-[#EBF2FF]">
-                  &ldquo;Find five AI Engineer internships in Hyderabad, check my eligibility, tailor my default resume and prepare applications.&rdquo;
-                </div>
-
-                <ul className="space-y-2">
-                  {[
-                    "Parses your uploaded master resume & preserves verified source facts",
-                    "Filters verified company jobs & validates eligibility criteria",
-                    "Builds separate job-specific resumes with ATS keyword scoring",
-                    "Pauses for explicit student approval before any submission",
-                  ].map((line) => (
-                    <li key={line} className="flex items-start gap-2.5 text-xs text-[var(--mastry-muted)]">
-                      <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#138A62]" />
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            {/* Live Platform Metrics from PostgreSQL */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                { label: "Verified Jobs", value: stats ? stats.verified_jobs : 0 },
-                { label: "Verified Orgs", value: stats ? stats.verified_employers : 0 },
-                { label: "Opportunities", value: stats ? stats.opportunities : 0 },
-                { label: "Students", value: stats ? stats.students : 0 },
-              ].map((s) => (
-                <div
-                  key={s.label}
-                  className="rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-3.5 text-center shadow-[var(--mastry-shadow-sm)]"
-                >
-                  <div className="tabular-nums text-xl font-extrabold text-[#0056C8] dark:text-[#7AD9FF]">{s.value}</div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-[var(--mastry-muted)]">{s.label}</div>
-                </div>
-              ))}
-            </div>
-          </div>
+          {/* Interactive Product Frame Showcase matching uploaded design */}
+          <EcosystemShowcase stats={stats} jobs={jobs} />
         </div>
       </section>
 
@@ -252,7 +177,7 @@ export default async function HomePage() {
         </div>
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           {jobs.length > 0 ? (
-            jobs.map((j: any) => (
+            jobs.slice(0, 4).map((j: any) => (
               <Link
                 key={j.id}
                 href={`/jobs/${j.slug}`}

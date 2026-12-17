@@ -178,14 +178,14 @@ export function RoleHeroBanner({
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <Link
               href={primaryCta.href}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-5 py-2.5 text-xs font-extrabold text-[#031B4E] shadow-sm transition hover:bg-[#EBF2FF]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#031B4E] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#021236]"
             >
               {primaryCta.label} →
             </Link>
             {secondaryCta && (
               <Link
                 href={secondaryCta.href}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/20"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/25"
               >
                 {secondaryCta.label}
               </Link>

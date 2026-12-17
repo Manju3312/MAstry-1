@@ -24,9 +24,9 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--mastry-border)] bg-[var(--mastry-card)]/95 backdrop-blur-md">
-      <div className="bg-[#071B4B] px-4 py-1.5 text-center text-xs font-medium text-[#DFF2FF]">
-        <span>MAstry™ India Career Ecosystem — Verified opportunities, LangGraph Career Agent &amp; Peer Communities. </span>
-        <Link href="/ai-career-agent" className="font-semibold text-white underline decoration-[#079BEA] underline-offset-2 hover:text-[#DFF2FF]">
+      <div className="bg-gradient-to-r from-[#031B4E] via-[#0056C8] to-[#0297ED] px-4 py-1.5 text-center text-xs font-medium text-[#EBF2FF]">
+        <span>MAstry™ Career Ecosystem — Verified opportunities, LangGraph Career Agent &amp; Peer Communities. </span>
+        <Link href="/ai-career-agent" className="font-bold text-white underline decoration-[#7AD9FF] underline-offset-2 hover:text-[#EBF2FF]">
           Explore AI Agent →
         </Link>
       </div>
@@ -43,10 +43,10 @@ export function SiteHeader() {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-150 ${
+                className={`rounded-xl px-3 py-1.5 text-sm font-medium transition ${
                   active
-                    ? "bg-[var(--mastry-light-blue)] font-semibold text-[#075BCC] dark:text-[#66B2FF]"
-                    : "text-[var(--mastry-muted)] hover:bg-[var(--mastry-light-blue)]/60 hover:text-[var(--mastry-text)]"
+                    ? "bg-[#EBF2FF] font-bold text-[#0056C8] dark:bg-[#132852] dark:text-[#7AD9FF]"
+                    : "text-[var(--mastry-muted)] hover:bg-[#F5F8FF] hover:text-[#0056C8]"
                 }`}
               >
                 {item.label}
@@ -60,19 +60,19 @@ export function SiteHeader() {
             type="button"
             onClick={toggle}
             aria-label="Toggle theme"
-            className="rounded-xl border border-[var(--mastry-border)] p-2 text-[var(--mastry-muted)] transition-colors duration-150 hover:bg-[var(--mastry-light-blue)]"
+            className="rounded-xl border border-[var(--mastry-border)] p-2 text-[var(--mastry-muted)] transition hover:bg-[#EBF2FF] hover:text-[#0056C8]"
           >
             {dark ? <Sun size={16} /> : <Moon size={16} />}
           </button>
           <Link
             href="/login"
-            className="rounded-xl border border-[var(--mastry-border)] px-4 py-2 text-sm font-semibold transition-colors duration-150 hover:border-[#075BCC] hover:bg-[var(--mastry-light-blue)]"
+            className="rounded-xl border border-[var(--mastry-border)] px-4 py-2 text-sm font-bold transition hover:border-[#0056C8] hover:bg-[#F5F8FF]"
           >
             Log in
           </Link>
           <Link
             href="/signup"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#075BCC] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-transform duration-150 hover:bg-[#071B4B] active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-[#031B4E]"
           >
             <Sparkles size={15} /> Get Started
           </Link>
@@ -100,26 +100,18 @@ export function SiteHeader() {
                   href={item.href}
                   onClick={() => setOpen(false)}
                   className={`rounded-xl px-3 py-2 text-sm font-medium ${
-                    active ? "bg-[var(--mastry-light-blue)] font-semibold text-[#075BCC]" : "text-[var(--mastry-text)]"
+                    active ? "bg-[#EBF2FF] font-bold text-[#0056C8]" : "text-[var(--mastry-muted)]"
                   }`}
                 >
                   {item.label}
                 </Link>
               );
             })}
-            <div className="mt-3 flex items-center gap-2 border-t border-[var(--mastry-border)] pt-3">
-              <button
-                type="button"
-                onClick={toggle}
-                aria-label="Toggle theme"
-                className="rounded-xl border border-[var(--mastry-border)] p-2.5 text-[var(--mastry-muted)]"
-              >
-                {dark ? <Sun size={16} /> : <Moon size={16} />}
-              </button>
-              <Link href="/login" onClick={() => setOpen(false)} className="flex-1 rounded-xl border border-[var(--mastry-border)] py-2 text-center text-sm font-semibold">
+            <div className="mt-2 flex gap-2 border-t border-[var(--mastry-border)] pt-3">
+              <Link href="/login" onClick={() => setOpen(false)} className="flex-1 rounded-xl border border-[var(--mastry-border)] py-2 text-center text-sm font-bold">
                 Log in
               </Link>
-              <Link href="/signup" onClick={() => setOpen(false)} className="flex-1 rounded-xl bg-[#075BCC] py-2 text-center text-sm font-semibold text-white">
+              <Link href="/signup" onClick={() => setOpen(false)} className="flex-1 rounded-xl bg-[#0056C8] py-2 text-center text-sm font-bold text-white">
                 Get Started
               </Link>
             </div>
