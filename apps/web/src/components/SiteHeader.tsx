@@ -7,6 +7,7 @@ import { LayoutDashboard, LogOut, Menu, Moon, Sparkles, Sun, X } from "lucide-re
 import { BrandLogo } from "@/components/BrandLogo";
 import { useTheme } from "@/components/Providers";
 import { apiFetch, clearSessionToken, getToken } from "@/lib/api";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 const NAV_LINKS = [
   { href: "/jobs", label: "Jobs" },
@@ -49,6 +50,7 @@ export function SiteHeader() {
 
   async function signOut() {
     await apiFetch("/api/v1/auth/logout", { method: "POST" }).catch(() => undefined);
+    await getSupabaseBrowserClient()?.auth.signOut().catch(() => undefined);
     clearSessionToken();
     setSessionUser(null);
     setOpen(false);

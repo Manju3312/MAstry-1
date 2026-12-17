@@ -14,6 +14,7 @@ from app.integrations.supabase_client import (
     confirm_supabase_auth_email,
     create_supabase_auth_user,
     delete_supabase_auth_user,
+    sign_in_supabase_with_password,
     supabase_admin_configured,
     update_supabase_auth_password,
     verify_supabase_access_token,
@@ -221,25 +222,64 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
 
 @router.post("/login")
 def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
-    user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
-    if not user or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(401, "Invalid email or password.")
-    if user.status != "active":
-        raise HTTPException(403, "Account is suspended or deleted.")
+    email = payload.email.lower().strip()
+    user = db.query(Profile).filter_by(email=email).first()
+    supa_sess: dict[str, str] | None = None
 
-    # Ensure existing profiles also exist in Supabase Auth (auth.users)
-    create_supabase_auth_user(
-        email=user.email,
-        password=payload.password,
-        full_name=user.full_name,
-        account_type=user.account_type,
-        email_confirm=user.email_verified,
-        user_id=user.id,
+    if user and verify_password(payload.password, user.password_hash):
+        if user.status != "active":
+            raise HTTPException(403, "Account is suspended or deleted.")
+    else:
+        # Support accounts whose password is managed directly in Supabase Auth
+        supa_sess = sign_in_supabase_with_password(email, payload.password)
+        if not supa_sess:
+            raise HTTPException(401, "Invalid email or password.")
+        if not user and supa_sess.get("user_id"):
+            user = db.get(Profile, supa_sess["user_id"]) or db.query(Profile).filter_by(email=email).first()
+        if not user:
+            raise HTTPException(401, "Invalid email or password.")
+        if user.status != "active":
+            raise HTTPException(403, "Account is suspended or deleted.")
+        user.password_hash = hash_password(payload.password)
+
+    # Ensure profile exists in Supabase Auth (auth.users) and log a live Supabase Auth session
+    if not supa_sess:
+        create_supabase_auth_user(
+            email=user.email,
+            password=payload.password,
+            full_name=user.full_name,
+            account_type=user.account_type,
+            email_confirm=user.email_verified,
+            user_id=user.id,
+        )
+        supa_sess = sign_in_supabase_with_password(user.email, payload.password)
+        if not supa_sess and user.email_verified:
+            confirm_supabase_auth_email(user.id)
+            update_supabase_auth_password(user.id, payload.password)
+            supa_sess = sign_in_supabase_with_password(user.email, payload.password)
+
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="user_login",
+            resource_type="profile",
+            resource_id=user.id,
+            detail={"supabase_session": bool(supa_sess)},
+        )
     )
+    db.commit()
 
     token = create_access_token(user.id, user.account_type)
     _set_auth_cookie(response, token)
-    return {"access_token": token, "user": _serialize_user(db, user)}
+    return {
+        "access_token": token,
+        "user": _serialize_user(db, user),
+        "supabase_session": (
+            {"access_token": supa_sess["access_token"], "refresh_token": supa_sess["refresh_token"]}
+            if supa_sess
+            else None
+        ),
+    }
 
 
 @router.post("/oauth/exchange")

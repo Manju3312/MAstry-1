@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { OAuthButtons } from "@/components/OAuthButtons";
 import { apiFetch, setSessionToken } from "@/lib/api";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -20,11 +21,30 @@ export default function LoginPage() {
     setBusy(true);
     setErr("");
     try {
-      const res = await apiFetch<{ access_token: string; user: { account_type: string } }>("/api/v1/auth/login", {
+      const res = await apiFetch<{
+        access_token: string;
+        user: { account_type: string };
+        supabase_session?: { access_token: string; refresh_token: string } | null;
+      }>("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
       setSessionToken(res.access_token);
+      const supabase = getSupabaseBrowserClient();
+      if (supabase) {
+        if (res.supabase_session?.access_token && res.supabase_session?.refresh_token) {
+          await supabase.auth
+            .setSession({
+              access_token: res.supabase_session.access_token,
+              refresh_token: res.supabase_session.refresh_token,
+            })
+            .catch(() => undefined);
+        } else {
+          await supabase.auth
+            .signInWithPassword({ email, password })
+            .catch(() => undefined);
+        }
+      }
       const next = new URLSearchParams(window.location.search).get("next");
       if (next && next.startsWith("/") && !next.startsWith("//")) {
         router.replace(next);

@@ -32,6 +32,7 @@ import {
 import { BrandLogo } from "@/components/BrandLogo";
 import { useTheme } from "@/components/Providers";
 import { apiFetch, clearSessionToken } from "@/lib/api";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 export type WorkspaceArea = "student" | "recruiter" | "campus" | "admin";
 
@@ -189,6 +190,7 @@ export function WorkspaceShell({
 
   async function signOut() {
     await apiFetch("/api/v1/auth/logout", { method: "POST" }).catch(() => undefined);
+    await getSupabaseBrowserClient()?.auth.signOut().catch(() => undefined);
     clearSessionToken();
     router.replace("/login");
   }

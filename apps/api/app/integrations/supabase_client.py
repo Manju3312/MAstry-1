@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from functools import lru_cache
 from typing import Any, cast
+import httpx
 from supabase import Client, create_client
 from app.core.config import settings
 
@@ -12,6 +13,14 @@ logger = logging.getLogger("mastry.supabase")
 
 def _server_secret() -> str:
     return (settings.supabase_secret_key or settings.supabase_service_role_key or "").strip()
+
+
+def _public_key() -> str:
+    return (
+        settings.supabase_publishable_key
+        or settings.supabase_anon_key
+        or _server_secret()
+    ).strip()
 
 
 def storage_configured() -> bool:
@@ -80,6 +89,38 @@ def update_supabase_auth_password(user_id: str, new_password: str) -> None:
         client.auth.admin.update_user_by_id(user_id, {"password": new_password})
     except Exception as exc:
         logger.warning("Supabase Auth password update skipped: %s", exc)
+
+
+def sign_in_supabase_with_password(email: str, password: str) -> dict[str, str] | None:
+    """Authenticate against Supabase GoTrue so auth.users.last_sign_in_at and auth.sessions update."""
+    url = settings.supabase_url.strip().rstrip("/")
+    apikey = _public_key()
+    if not (url and apikey):
+        return None
+    try:
+        res = httpx.post(
+            f"{url}/auth/v1/token?grant_type=password",
+            headers={"apikey": apikey, "Content-Type": "application/json"},
+            json={"email": email.lower().strip(), "password": password},
+            timeout=8.0,
+        )
+        if res.status_code != 200:
+            logger.info("Supabase password grant returned %s for %s", res.status_code, email)
+            return None
+        data = res.json()
+        access_token = data.get("access_token")
+        refresh_token = data.get("refresh_token")
+        user_obj = data.get("user") or {}
+        if not (access_token and refresh_token):
+            return None
+        return {
+            "access_token": str(access_token),
+            "refresh_token": str(refresh_token),
+            "user_id": str(user_obj.get("id") or ""),
+        }
+    except Exception as exc:
+        logger.warning("Supabase password sign-in failed for %s: %s", email, exc)
+        return None
 
 
 def verify_supabase_access_token(access_token: str) -> dict[str, Any] | None:
