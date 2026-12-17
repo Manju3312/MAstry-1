@@ -60,7 +60,16 @@ def create_community(payload: CommunityCreateRequest, user: Profile = Depends(ge
     )
     db.add(c)
     db.flush()
-    db.add(CommunityMember(community_id=c.id, user_id=user.id, role_name="owner"))
+    # A PostgreSQL AFTER INSERT trigger can create the owner membership.
+    # Reuse it when present; create it here for SQLite/local databases.
+    owner_membership = db.query(CommunityMember).filter_by(
+        community_id=c.id,
+        user_id=user.id,
+    ).first()
+    if owner_membership:
+        owner_membership.role_name = "owner"
+    else:
+        db.add(CommunityMember(community_id=c.id, user_id=user.id, role_name="owner"))
     ch = CommunityChannel(community_id=c.id, name="general", slug="general", channel_type="text", description="General discussion")
     db.add(ch)
     db.commit()
