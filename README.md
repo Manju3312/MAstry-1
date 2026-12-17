@@ -188,17 +188,4 @@ uv run python infrastructure/scripts/smoke_e2e.py
 
 ## Deployment
 
-Target architecture: **Vercel** (web) + **Render** (API + worker) + **Supabase** (Postgres, Auth, Storage) + **Upstash/Redis Cloud**. See `docs/DEPLOYMENT.md` and `infrastructure/scripts/smoke_production_api.py` for the production smoke checklist.
-
-## Documentation
-
-- [Product Requirements](docs/PRD.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [AI Architecture](docs/AI_ARCHITECTURE.md)
-- [API Reference](docs/API.md)
-- [Database ERD](docs/DATABASE_ERD.md) · [Schema](docs/DATABASE_SCHEMA.md)
-- [Screen Inventory](docs/SCREEN_INVENTORY.md)
-- [Security & DPDP Compliance](docs/SECURITY.md)
-- [Testing Guide](docs/TESTING.md)
-- [Deployment](docs/DEPLOYMENT.md)
-- [Gap Report](docs/GAP_REPORT.md)
+Target architecture: **Vercel** (web) + **Render** (API + worker) + **Supabase** (Postgres, Auth, Storage) + **Upstash/Redis Cloud**. Production smoke checks are available via `infrastructure/scripts/smoke_production_api.py`.
