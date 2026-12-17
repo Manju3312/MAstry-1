@@ -180,7 +180,23 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
         )
         db.add(org)
         db.flush()
-        db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role=role_name, status="pending"))
+        # The PostgreSQL owner trigger may already have inserted this creator's
+        # membership. Reuse that row instead of violating the unique
+        # (organization_id, user_id) constraint; SQLite tests have no DB trigger.
+        org_membership = db.query(OrganizationMember).filter_by(
+            organization_id=org.id,
+            user_id=user.id,
+        ).first()
+        if org_membership:
+            org_membership.role = role_name
+            org_membership.status = "pending"
+        else:
+            db.add(OrganizationMember(
+                organization_id=org.id,
+                user_id=user.id,
+                role=role_name,
+                status="pending",
+            ))
         db.add(OrganizationVerification(
             organization_id=org.id,
             submitted_by=user.id,
