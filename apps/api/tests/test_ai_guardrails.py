@@ -74,7 +74,7 @@ def test_prompt_injection_cannot_bypass_human_approval_gate():
         )
         assert signup.status_code == 201
         headers = _auth(signup.json()["access_token"])
-        client.post("/api/v1/auth/otp/verify", headers=headers, json={"code": "123456"})
+        client.post("/api/v1/auth/otp/verify", headers=headers, json={"code": signup.json()["development_code"]})
 
         apps_before = client.get("/api/v1/applications", headers=headers).json()
         assert len(apps_before) == 0

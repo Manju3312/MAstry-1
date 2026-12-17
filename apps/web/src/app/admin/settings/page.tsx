@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card, StatusBadge } from "@/components/ui/Primitives";
+import { NotificationPreferencesPanel } from "@/components/NotificationPreferencesPanel";
 
 export default function AdminSettingsPage() {
   return (
@@ -11,6 +12,9 @@ export default function AdminSettingsPage() {
       title="Platform Configuration & Safeguards"
       subtitle="Runtime infrastructure, AI safety policies, and DPDP compliance guardrails."
     >
+      <div className="mb-6">
+        <NotificationPreferencesPanel />
+      </div>
       <div className="grid gap-5 md:grid-cols-2">
         <Card className="space-y-2">
           <div className="flex items-center justify-between">

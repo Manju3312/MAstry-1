@@ -86,7 +86,7 @@ def test_employer_verification_admin_moderation_and_campus_privacy():
         )
         assert rec.status_code == 201
         rec_headers = _auth(rec.json()["access_token"])
-        assert client.post("/api/v1/auth/otp/verify", headers=rec_headers, json={"code": "123456"}).status_code == 200
+        assert client.post("/api/v1/auth/otp/verify", headers=rec_headers, json={"code": rec.json()["development_code"]}).status_code == 200
 
         # Pending employer can onboard, update company info, submit verification, and open dashboard without 403
         assert client.get("/api/v1/recruiter/company", headers=rec_headers).status_code == 200

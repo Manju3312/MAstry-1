@@ -4,7 +4,10 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.auth.dependencies import require_roles
+from app.core.config import settings
 from app.core.database import get_db
+from app.integrations.email import email_configured, send_transactional_email
+from app.integrations.email_templates import org_verification_email
 from app.integrations.supabase_client import create_signed_private_url, sync_supabase_trusted_role
 from app.models.entities import (
     AccountRoleRequest,
@@ -37,6 +40,23 @@ from app.schemas.payloads import (
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+def _email_org_decision(db: Session, org: Organization, approved: bool, note: str) -> None:
+    """Notify the organization about a verification decision (best-effort)."""
+    if not email_configured() or not org.official_email:
+        return
+    try:
+        subj, html, text = org_verification_email(org.name, approved, note, settings.web_origin)
+        send_transactional_email(
+            org.official_email, subj, html, text,
+            db=db, category="recruiter",
+            idempotency_key=f"org-decision-{org.id}-{approved}-{org.verification_status}",
+            background=True,
+        )
+        db.commit()
+    except Exception:
+        pass
 
 
 def _activate_role_assignment(db: Session, user_id: str, role_name: str, organization_id: str | None = None) -> None:
@@ -458,6 +478,7 @@ def admin_approve_org_verification(
         )
     )
     db.commit()
+    _email_org_decision(db, org, True, note or "Verified organization")
     return {"id": ov.id, "status": ov.status, "organization_status": org.verification_status}
 
 
@@ -495,6 +516,7 @@ def admin_reject_org_verification(
         )
     )
     db.commit()
+    _email_org_decision(db, org, False, note)
     return {"id": ov.id, "status": ov.status, "organization_status": org.verification_status}
 
 

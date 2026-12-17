@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,6 +11,8 @@ from app.auth.dependencies import get_member_org, require_roles, require_verifie
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import validate_role_email
+from app.integrations.email import email_configured, send_transactional_email
+from app.integrations.email_templates import application_status_email, interview_invite_email, org_verification_email
 from app.integrations.supabase_client import upload_private_object
 from app.models.entities import (
     Application,
@@ -31,9 +34,13 @@ from app.models.entities import (
     Project,
     RecruiterInterview,
     ResumeVersion,
+    Role,
     StudentProfile,
+    UserRole,
     UserSkill,
 )
+
+logger = logging.getLogger("mastry.recruiter")
 from app.schemas.payloads import (
     CompanyUpdateRequest,
     JobCreateRequest,
@@ -45,6 +52,26 @@ from app.schemas.payloads import (
 router = APIRouter(prefix="/recruiter", tags=["recruiter"])
 
 ALLOWED_STAGES = {"submitted", "under_review", "shortlisted", "assessment", "interview", "selected", "rejected"}
+
+
+def _notify_admins(db: Session, event: str, detail: str) -> None:
+    """Email all active platform admins about verification/security events."""
+    if not email_configured():
+        return
+    try:
+        from app.integrations.email_templates import admin_alert_email
+        admin_role = db.query(Role).filter_by(name="admin").first()
+        if not admin_role:
+            return
+        admin_ids = [ur.user_id for ur in db.query(UserRole).filter_by(role_id=admin_role.id, status="active").all()]
+        for prof in db.query(Profile).filter(Profile.id.in_(admin_ids)).all() if admin_ids else []:
+            if not prof.email:
+                continue
+            subj, html, text = admin_alert_email(event, detail, f"{settings.web_origin}/admin")
+            send_transactional_email(prof.email, subj, html, text, db=db, user_id=prof.id, category="announcement", idempotency_key=f"admin-alert-{event}-{prof.id}-{int(datetime.now(timezone.utc).timestamp())}", background=True)
+        db.commit()
+    except Exception:
+        logger.exception("Failed to send admin alert email")
 
 
 @router.get("/dashboard")
@@ -272,6 +299,7 @@ async def submit_job_verification(
     db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status="pending_review", changed_by=user.id, note="Submitted for job verification"))
     db.add(AuditLog(actor_user_id=user.id, action="job_verification_submitted", resource_type="job", resource_id=job.id))
     db.commit()
+    _notify_admins(db, "Job verification submitted", f"{org.name} submitted job '{job.title}' ({job.id}) for verification.")
     return {"id": jv.id, "job_id": job.id, "status": jv.status, "job_status": job.status, "verification_status": job.verification_status}
 
 
@@ -315,6 +343,12 @@ def update_application_stage(application_id: str, payload: StageUpdateRequest, u
     app_row.status = payload.status
     db.add(ApplicationEvent(application_id=app_row.id, event_type="stage_updated", previous_status=prev, new_status=payload.status, actor_user_id=user.id, source="recruiter", note=payload.note or f"Moved to {payload.status}"))
     db.add(Notification(user_id=app_row.user_id, title="Application stage updated", body=f"Your application status is now '{payload.status.replace('_', ' ')}'.", kind="application", action_url=f"/dashboard/applications/{app_row.id}"))
+    if email_configured():
+        cand = db.get(Profile, app_row.user_id)
+        job = db.get(Job, app_row.job_id)
+        if cand and cand.email and job:
+            subj, html, text = application_status_email(cand.full_name, job.title, org.name, payload.status, settings.web_origin)
+            send_transactional_email(cand.email, subj, html, text, db=db, user_id=cand.id, category="application_update", idempotency_key=f"stage-{app_row.id}-{payload.status}", background=True)
     db.commit()
     return {"id": app_row.id, "status": app_row.status}
 
@@ -342,6 +376,15 @@ def schedule_interview(application_id: str, title: str, scheduled_at: str, meeti
     db.add(iv)
     app_row.status = "interview"
     db.add(Notification(user_id=app_row.user_id, title="Interview scheduled", body=f"{title} scheduled for {dt.strftime('%d %b %Y')}.", kind="interview", action_url=f"/dashboard/applications/{app_row.id}"))
+    if email_configured():
+        cand = db.get(Profile, app_row.user_id)
+        job = db.get(Job, app_row.job_id)
+        if cand and cand.email and job:
+            subj, html, text = interview_invite_email(
+                cand.full_name, job.title, org.name, title,
+                dt.strftime("%d %b %Y, %H:%M UTC"), meeting_link, settings.web_origin,
+            )
+            send_transactional_email(cand.email, subj, html, text, db=db, user_id=cand.id, category="interview", idempotency_key=f"interview-{iv.id}", background=True)
     db.commit()
     return {"id": iv.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat()}
 
@@ -383,6 +426,7 @@ def submit_company_verification(payload: OrgVerificationRequest, user: Profile =
     db.add(ov)
     db.add(AuditLog(actor_user_id=user.id, action="verification_submitted", resource_type="organization", resource_id=org.id))
     db.commit()
+    _notify_admins(db, "Organization verification submitted", f"{org.name} ({org.kind}) submitted verification documents.")
     return {"id": ov.id, "status": ov.status, "organization_status": org.verification_status}
 
 

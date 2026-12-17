@@ -111,8 +111,10 @@ class EmailVerification(Base):
     __tablename__ = "email_verifications"
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     code_hash: Mapped[str] = mapped_column(String(300), nullable=False)
     purpose: Mapped[str] = mapped_column(String(30), default="verify_email")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -713,6 +715,30 @@ class NotificationPreference(Base):
     email_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     in_app_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     community_mentions: Mapped[bool] = mapped_column(Boolean, default=True)
+    job_alerts: Mapped[bool] = mapped_column(Boolean, default=True)
+    application_updates: Mapped[bool] = mapped_column(Boolean, default=True)
+    interview_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
+    recruiter_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
+    announcements: Mapped[bool] = mapped_column(Boolean, default=True)
+    security_alerts: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class EmailLog(Base):
+    __tablename__ = "email_logs"
+    __table_args__ = (Index("ix_email_logs_user", "user_id", "created_at"), Index("ix_email_logs_idem", "idempotency_key", unique=True))
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="SET NULL"))
+    to_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    category: Mapped[str] = mapped_column(String(60), default="transactional", nullable=False)
+    subject: Mapped[str] = mapped_column(String(300), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)  # queued|sent|failed|skipped
+    provider: Mapped[str | None] = mapped_column(String(30))
+    provider_message_id: Mapped[str | None] = mapped_column(String(120))
+    error: Mapped[str | None] = mapped_column(Text)  # sanitized, never contains secrets/OTP
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), unique=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Plan(Base):

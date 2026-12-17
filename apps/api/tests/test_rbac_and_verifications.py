@@ -228,7 +228,7 @@ def test_role_approval_company_verification_and_job_approval_chain():
         assert ov_approve.json()["organization_status"] == "verified"
 
         # Verify official email OTP so recruiter/admin is email-verified as well as org-verified
-        assert client.post("/api/v1/auth/otp/verify", headers=co_headers, json={"code": "123456"}).status_code == 200
+        assert client.post("/api/v1/auth/otp/verify", headers=co_headers, json={"code": signup.json()["development_code"]}).status_code == 200
 
         # 5. Verified Company Admin creates job & submits verification; Super Admin approves job
         job_res = client.post(

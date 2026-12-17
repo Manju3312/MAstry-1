@@ -158,7 +158,8 @@ API docs: `http://localhost:8000/docs` · Health: `http://localhost:8000/health`
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string (Supabase pooler) |
 | `SUPABASE_URL`, `SUPABASE_*_KEY` | Auth, database, and private storage |
-| `RESEND_API_KEY` **or** `SMTP_HOST/USER/PASSWORD` | Transactional email delivery |
+| `RESEND_API_KEY` **or** `SMTP_HOST/USER/PASSWORD` | Transactional email delivery (Gmail app password or any SMTP relay) |
+| `SMTP_STARTTLS` | `true` for port-587 STARTTLS (Gmail default) |
 | `EMAIL_FROM` | Sender address for transactional mail |
 | `WEB_ORIGIN` | Frontend origin (CORS + email links) |
 | `RAZORPAY_*` | Payment gateway credentials |

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card } from "@/components/ui/Primitives";
+import { NotificationPreferencesPanel } from "@/components/NotificationPreferencesPanel";
 import { apiFetch } from "@/lib/api";
 
 interface PlanItem {
@@ -63,6 +64,10 @@ export default function RecruiterSettingsPage() {
 
       {error && <div className="mb-4 rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-sm text-[#D34E5B]">{error}</div>}
       {orderNotice && <div className="mb-4 rounded-xl bg-[#EFF8FF] p-3 text-sm text-[#071B4B]">{orderNotice}</div>}
+
+      <div className="mb-6">
+        <NotificationPreferencesPanel />
+      </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         {plans.map((p) => (

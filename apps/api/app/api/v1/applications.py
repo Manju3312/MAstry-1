@@ -21,6 +21,7 @@ from app.models.entities import (
     ResumeVersion,
 )
 from app.integrations.email import email_configured, send_transactional_email
+from app.integrations.email_templates import application_confirmation_email, new_applicant_alert_email
 from app.schemas.payloads import ApplyRequest
 
 logger = logging.getLogger("mastry.applications")
@@ -137,11 +138,11 @@ def _notify_application_emails(db: Session, app_row: Application, job: Job, cand
         applicants_url = f"{settings.web_origin}/recruiter/jobs/{job.id}/applicants"
 
         # Confirmation to the student
+        subj, html, text = application_confirmation_email(candidate.full_name, job.title, org_name, settings.web_origin)
         send_transactional_email(
-            candidate.email,
-            f"Application submitted: {job.title} at {org_name}",
-            f"<p>Hi {candidate.full_name},</p><p>Your application for <b>{job.title}</b> at <b>{org_name}</b> was submitted successfully on MAstry. You can track its status from your dashboard.</p><p><a href=\"{settings.web_origin}/dashboard/applications\">View my applications</a></p>",
-            f"Hi {candidate.full_name},\n\nYour application for {job.title} at {org_name} was submitted successfully on MAstry.\n\nView your applications: {settings.web_origin}/dashboard/applications",
+            candidate.email, subj, html, text,
+            db=db, user_id=candidate.id, category="application",
+            idempotency_key=f"app-confirm-{app_row.id}", background=True,
         )
 
         # Alert the employer: org official email + job creator + org members
@@ -152,25 +153,23 @@ def _notify_application_emails(db: Session, app_row: Application, job: Job, cand
         if creator and creator.email:
             recipients.add(creator.email.strip().lower())
         member_ids = [m.user_id for m in db.query(OrganizationMember).filter_by(organization_id=app_row.organization_id, status="active").all()]
-        for m in db.query(Profile).filter(Profile.id.in_(member_ids)).all() if member_ids else []:
-            if m.email:
-                recipients.add(m.email.strip().lower())
+        member_emails = {p.id: p.email for p in db.query(Profile).filter(Profile.id.in_(member_ids)).all()} if member_ids else {}
+        for uid_, email_ in member_emails.items():
+            if uid_ != candidate.id and email_:
+                recipients.add(email_.strip().lower())
         recipients.discard(candidate.email.strip().lower())
 
         if recipients:
-            names = ", ".join(sorted(recipients))
-            subject = f"New application: {candidate.full_name} applied for {job.title}"
-            html = (
-                f"<p>Hi {org_name} team,</p>"
-                f"<p><b>{candidate.full_name}</b> ({candidate.email}) just applied for <b>{job.title}</b> on MAstry.</p>"
-                f"<p><a href=\"{applicants_url}\">Review applicants</a></p>"
-            )
-            text = (
-                f"Hi {org_name} team,\n\n{candidate.full_name} ({candidate.email}) just applied for {job.title} on MAstry.\n\n"
-                f"Review applicants: {applicants_url}"
-            )
+            subj, html, text = new_applicant_alert_email(org_name, candidate.full_name, candidate.email, job.title, applicants_url)
             for addr in recipients:
-                send_transactional_email(addr, subject, html, text)
+                # find owning user_id for preference checks (members only; org official email is essential)
+                owner_id = next((uid_ for uid_, em in member_emails.items() if em and em.strip().lower() == addr), None)
+                send_transactional_email(
+                    addr, subj, html, text,
+                    db=db, user_id=owner_id, category="candidate_application",
+                    idempotency_key=f"app-alert-{app_row.id}-{addr}", background=True,
+                )
+        db.commit()
     except Exception:
         logger.exception("Failed to send application notification emails")
 

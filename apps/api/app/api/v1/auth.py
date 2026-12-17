@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password, validate_role_email, verify_password
 from app.integrations.email import send_transactional_email
+from app.integrations.email_templates import verification_email, welcome_email
 from app.integrations.supabase_client import (
     confirm_supabase_auth_email,
     create_supabase_auth_user,
@@ -70,24 +71,77 @@ def _set_auth_cookie(response: Response, token: str) -> None:
     )
 
 
+OTP_TTL_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5
+OTP_RESEND_COOLDOWN_SECONDS = 60
+
+
 def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> tuple[str, dict]:
+    now = datetime.now(timezone.utc)
+    latest = (
+        db.query(EmailVerification)
+        .filter_by(user_id=user.id, purpose=purpose)
+        .order_by(EmailVerification.created_at.desc())
+        .first()
+    )
+    if latest:
+        last_created = latest.created_at if latest.created_at.tzinfo else latest.created_at.replace(tzinfo=timezone.utc)
+        if (now - last_created).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
+            wait = int(OTP_RESEND_COOLDOWN_SECONDS - (now - last_created).total_seconds())
+            raise HTTPException(429, f"Please wait {wait}s before requesting a new code.")
+        # Invalidate all previously issued, unconsumed codes for this purpose
+        for old in db.query(EmailVerification).filter_by(user_id=user.id, purpose=purpose, consumed_at=None).all():
+            old.consumed_at = now
+
     code = f"{secrets.randbelow(900000) + 100000}"
     code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
     db.add(EmailVerification(
         user_id=user.id,
+        email=user.email,
         code_hash=code_hash,
         purpose=purpose,
-        expires_at=datetime.now(timezone.utc) + timedelta(minutes=20),
+        attempts=0,
+        expires_at=now + timedelta(minutes=OTP_TTL_MINUTES),
     ))
     db.flush()
-    action_label = "Verify your MAstry™ email address" if purpose == "verify_email" else "Reset your MAstry™ password"
+    subject, html_body, text_body = verification_email(code, purpose, settings.web_origin)
     delivery = send_transactional_email(
         to_email=user.email,
-        subject=action_label,
-        html_body=f"<p>Your MAstry™ verification code is <strong>{code}</strong>. It expires in 20 minutes.</p>",
-        text_body=f"Your MAstry™ verification code is {code}. It expires in 20 minutes.",
+        subject=subject,
+        html_body=html_body,
+        text_body=text_body,
+        db=db,
+        user_id=user.id,
+        category="verification" if purpose == "verify_email" else "password_reset",
+        idempotency_key=f"otp-{purpose}-{user.id}-{now.timestamp()}",
     )
     return code, delivery
+
+
+def _check_otp(db: Session, user: Profile, code: str, purpose: str) -> EmailVerification:
+    """Validate an OTP: existence, attempt limit, expiry, hash match. Consumes on success."""
+    now = datetime.now(timezone.utc)
+    rec = (
+        db.query(EmailVerification)
+        .filter_by(user_id=user.id, purpose=purpose, consumed_at=None)
+        .order_by(EmailVerification.created_at.desc())
+        .first()
+    )
+    if not rec:
+        raise HTTPException(400, "Request a verification code first.")
+    exp = rec.expires_at if rec.expires_at.tzinfo else rec.expires_at.replace(tzinfo=timezone.utc)
+    if exp < now:
+        raise HTTPException(400, "This code has expired. Request a new one.")
+    if rec.attempts >= OTP_MAX_ATTEMPTS:
+        raise HTTPException(429, "Too many incorrect attempts. Request a new code.")
+    code_hash = hashlib.sha256(code.strip().encode("utf-8")).hexdigest()
+    if rec.code_hash != code_hash:
+        rec.attempts += 1
+        db.commit()
+        remaining = OTP_MAX_ATTEMPTS - rec.attempts
+        raise HTTPException(400, f"Invalid code. {remaining} attempt{'s' if remaining != 1 else ''} remaining.")
+    rec.consumed_at = now  # atomic consume — reuse impossible
+    return rec
 
 
 def _serialize_user(db: Session, user: Profile) -> dict:
@@ -478,32 +532,28 @@ def send_otp(user: Profile = Depends(get_current_user), db: Session = Depends(ge
 
 @router.post("/otp/verify")
 def verify_email(payload: VerifyEmailRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    code_hash = hashlib.sha256(payload.code.strip().encode("utf-8")).hexdigest()
-    now = datetime.now(timezone.utc)
-    rec = (
-        db.query(EmailVerification)
-        .filter_by(user_id=user.id, purpose="verify_email", consumed_at=None)
-        .order_by(EmailVerification.created_at.desc())
-        .first()
-    )
-    if not rec:
-        raise HTTPException(400, "Request a verification code first.")
-    exp = rec.expires_at if rec.expires_at.tzinfo else rec.expires_at.replace(tzinfo=timezone.utc)
-    if exp < now or rec.code_hash != code_hash:
-        raise HTTPException(400, "Invalid or expired verification code.")
-    rec.consumed_at = now
+    if user.email_verified:
+        return {"email_verified": True, "user": _serialize_user(db, user), "message": "Email already verified."}
+    _check_otp(db, user, payload.code, "verify_email")
     user.email_verified = True
     db.commit()
     confirm_supabase_auth_email(user.id)
+    subj, html, text = welcome_email(user.full_name, settings.web_origin)
+    send_transactional_email(user.email, subj, html, text, db=db, user_id=user.id, category="transactional", idempotency_key=f"welcome-{user.id}", background=True)
+    db.commit()
     return {"email_verified": True, "user": _serialize_user(db, user)}
 
 
 @router.post("/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
-    code, delivery = _issue_otp(db, user, "reset_password") if user else (None, {"sent": False})
+    code, delivery = None, {"sent": False}
     if user:
-        db.commit()
+        try:
+            code, delivery = _issue_otp(db, user, "reset_password")
+            db.commit()
+        except HTTPException:
+            db.rollback()  # cooldown etc. — still return the generic response
     return {
         "message": "If an account exists, a reset code was issued.",
         "email_sent": bool(delivery.get("sent")),
@@ -516,16 +566,7 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
     if not user:
         raise HTTPException(404, "Account not found.")
-    code_hash = hashlib.sha256(payload.code.strip().encode("utf-8")).hexdigest()
-    rec = (
-        db.query(EmailVerification)
-        .filter_by(user_id=user.id, purpose="reset_password", consumed_at=None)
-        .order_by(EmailVerification.created_at.desc())
-        .first()
-    )
-    if not rec or rec.code_hash != code_hash:
-        raise HTTPException(400, "Invalid or expired reset code.")
-    rec.consumed_at = datetime.now(timezone.utc)
+    _check_otp(db, user, payload.code, "reset_password")
     if not supabase_admin_configured():
         user.password_hash = hash_password(payload.new_password)
     db.commit()

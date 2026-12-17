@@ -237,3 +237,15 @@ class JobUpdateRequest(BaseModel):
     eligibility_rules: dict[str, Any] | None = None
     application_channel: str | None = None
     external_url: str | None = None
+
+
+class NotificationPreferencesUpdate(BaseModel):
+    email_enabled: bool | None = None
+    in_app_enabled: bool | None = None
+    community_mentions: bool | None = None
+    job_alerts: bool | None = None
+    application_updates: bool | None = None
+    interview_notifications: bool | None = None
+    recruiter_notifications: bool | None = None
+    announcements: bool | None = None
+    security_alerts: bool | None = None

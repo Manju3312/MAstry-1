@@ -14,10 +14,12 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.integrations.llm import chat_json
 from app.integrations.razorpay_client import create_razorpay_order, razorpay_configured
+from app.integrations.email import get_preference
 from app.models.entities import (
     Invoice,
     MockInterviewSession,
     Notification,
+    NotificationPreference,
     Payment,
     Plan,
     Profile,
@@ -25,7 +27,7 @@ from app.models.entities import (
     Subscription,
     SupportTicket,
 )
-from app.schemas.payloads import MockInterviewRequest, SupportTicketRequest
+from app.schemas.payloads import MockInterviewRequest, NotificationPreferencesUpdate, SupportTicketRequest
 
 router = APIRouter(tags=["platform"])
 
@@ -104,6 +106,35 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str | None = 
 def list_notifications(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.query(Notification).filter_by(user_id=user.id).order_by(Notification.created_at.desc()).limit(100).all()
     return [{"id": n.id, "title": n.title, "body": n.body, "kind": n.kind, "read": n.read, "action_url": n.action_url, "created_at": n.created_at.isoformat()} for n in rows]
+
+
+PREFERENCE_FIELDS = (
+    "email_enabled", "in_app_enabled", "community_mentions", "job_alerts",
+    "application_updates", "interview_notifications", "recruiter_notifications",
+    "announcements", "security_alerts",
+)
+
+
+def _serialize_preferences(pref: NotificationPreference) -> dict:
+    return {f: getattr(pref, f) for f in PREFERENCE_FIELDS}
+
+
+@router.get("/notifications/preferences")
+def get_notification_preferences(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _serialize_preferences(get_preference(db, user.id))
+
+
+@router.put("/notifications/preferences")
+def update_notification_preferences(payload: NotificationPreferencesUpdate, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    pref = get_preference(db, user.id)
+    # Essential account/security communications cannot be disabled
+    for field in PREFERENCE_FIELDS:
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(pref, field, val)
+    pref.security_alerts = True
+    db.commit()
+    return _serialize_preferences(pref)
 
 
 @router.post("/notifications/{notification_id}/read")

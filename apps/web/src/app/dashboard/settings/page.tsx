@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card, LoadingBlock } from "@/components/ui/Primitives";
+import { NotificationPreferencesPanel } from "@/components/NotificationPreferencesPanel";
 import { apiFetch } from "@/lib/api";
 
 interface PlanItem {
@@ -82,6 +83,10 @@ export default function StudentSettingsPage() {
           {orderResult}
         </div>
       )}
+
+      <div className="mb-6">
+        <NotificationPreferencesPanel />
+      </div>
 
       {loading ? (
         <LoadingBlock label="Loading subscription options..." />

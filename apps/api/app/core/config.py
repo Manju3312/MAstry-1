@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
+    smtp_starttls: bool = True
     email_from: str = "noreply@mastry.in"
     resend_api_key: str = ""
 
