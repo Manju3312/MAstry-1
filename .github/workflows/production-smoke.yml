@@ -1,0 +1,18 @@
+name: MAstry Production API Smoke
+
+on:
+  workflow_dispatch:
+
+jobs:
+  live-api-smoke:
+    if: ${{ vars.MASTRY_API_BASE_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: uv sync --frozen
+      - name: Verify live Render API and Supabase persistence
+        run: uv run python infrastructure/scripts/smoke_production_api.py
+        env:
+          API_BASE_URL: ${{ vars.MASTRY_API_BASE_URL }}
+          MASTRY_SMOKE_TOKEN: ${{ secrets.MASTRY_SMOKE_TOKEN }}
