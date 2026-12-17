@@ -819,3 +819,72 @@ class MockInterviewSession(Base):
     score: Mapped[int] = mapped_column(Integer, default=0)
     feedback_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ----------------------------- AI ASSISTANT -----------------------------
+class AIConversation(Base):
+    __tablename__ = "ai_conversations"
+    __table_args__ = (Index("ix_ai_conv_user", "user_id", "updated_at"),)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(220), default="New conversation")
+    role_context: Mapped[str] = mapped_column(String(40), default="student")
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active|archived
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AIMessage(Base):
+    __tablename__ = "ai_messages"
+    __table_args__ = (Index("ix_ai_msg_conv", "conversation_id", "created_at"),)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("ai_conversations.id", ondelete="CASCADE"), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)  # user|assistant|system|tool
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sources_json: Mapped[list] = mapped_column(JSON, default=list)
+    model: Mapped[str | None] = mapped_column(String(80))
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AIKnowledgeDocument(Base):
+    __tablename__ = "ai_knowledge_documents"
+    __table_args__ = (Index("ix_ai_kb_status", "status", "category"),)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    title: Mapped[str] = mapped_column(String(220), nullable=False)
+    category: Mapped[str] = mapped_column(String(60), default="product", nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)  # draft|published|archived
+    content_text: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str | None] = mapped_column(String(300))
+    uploaded_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="SET NULL"))
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AIFeedback(Base):
+    __tablename__ = "ai_feedback"
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    message_id: Mapped[str] = mapped_column(ForeignKey("ai_messages.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    rating: Mapped[str] = mapped_column(String(10), nullable=False)  # up|down
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AIUsageLog(Base):
+    __tablename__ = "ai_usage_logs"
+    __table_args__ = (Index("ix_ai_usage_user_day", "user_id", "created_at"),)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="SET NULL"))
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("ai_conversations.id", ondelete="SET NULL"))
+    model: Mapped[str | None] = mapped_column(String(80))
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok|error|rate_limited
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

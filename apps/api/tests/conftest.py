@@ -21,3 +21,12 @@ os.environ["SUPABASE_ANON_KEY"] = ""
 os.environ["SUPABASE_SECRET_KEY"] = ""
 os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
 os.environ["SUPABASE_JWKS_URL"] = ""
+
+# Never send real email or call paid AI providers from tests
+os.environ["SMTP_HOST"] = ""
+os.environ["SMTP_USER"] = ""
+os.environ["SMTP_PASSWORD"] = ""
+os.environ["RESEND_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["LLM_API_KEY"] = ""
+os.environ["GROQ_API_KEY"] = ""

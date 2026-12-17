@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from app.api.v1 import (
     admin,
     agent,
+    ai,
     applications,
     auth,
     billing,
@@ -119,6 +120,8 @@ for router in (
     campus.router,
     admin.router,
     billing.router,
+    ai.router,
+    ai.admin_router,
 ):
     app.include_router(router, prefix=settings.api_prefix)
 

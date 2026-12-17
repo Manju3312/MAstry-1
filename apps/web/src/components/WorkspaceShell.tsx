@@ -74,6 +74,7 @@ const RECRUITER_SHARED_NAV: NavItem[] = [
   { label: "Company", href: "/recruiter/company", icon: Building2 },
   { label: "Verification", href: "/recruiter/company/verification", icon: ShieldCheck },
   { label: "Messages", href: "/messages", icon: MessageSquare, secondary: true },
+  { label: "AI Assistant", href: "/ai-assistant", icon: Bot, secondary: true },
   { label: "Settings", href: "/recruiter/settings", icon: Settings },
 ];
 
@@ -84,6 +85,7 @@ const CAMPUS_NAV: NavItem[] = [
   { label: "Placements", href: "/campus/placements", icon: GraduationCap },
   { label: "Reports", href: "/campus/reports", icon: FileText },
   { label: "Community", href: "/campus/community", icon: MessageSquare },
+  { label: "AI Assistant", href: "/ai-assistant", icon: Bot, secondary: true },
   { label: "Settings", href: "/campus/settings", icon: Settings },
 ];
 
@@ -102,6 +104,7 @@ const NAV_MAP: Record<WorkspaceArea, NavItem[]> = {
     { label: "Mock Interviews", href: "/dashboard/interviews", icon: CalendarDays, secondary: true },
     { label: "Saved Jobs", href: "/dashboard/saved-jobs", icon: BriefcaseBusiness, secondary: true },
     { label: "Profile", href: "/dashboard/profile", icon: UserRound, secondary: true },
+    { label: "AI Assistant", href: "/ai-assistant", icon: Bot, secondary: true },
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
   ],
   recruiter: RECRUITER_SHARED_NAV,
@@ -133,6 +136,8 @@ const NAV_MAP: Record<WorkspaceArea, NavItem[]> = {
     { label: "Reports", href: "/admin/reports", icon: FileText, secondary: true },
     { label: "Subscriptions", href: "/admin/subscriptions", icon: Sparkles, secondary: true },
     { label: "Audit Logs", href: "/admin/audit-logs", icon: BookOpen, secondary: true },
+    { label: "AI Knowledge", href: "/admin/ai-knowledge", icon: Bot, secondary: true },
+    { label: "AI Assistant", href: "/ai-assistant", icon: Bot, secondary: true },
     { label: "Settings", href: "/admin/settings", icon: Settings },
   ],
 };
@@ -307,7 +312,7 @@ export function WorkspaceShell({
 
   const userArea = resolvePrimaryArea(user);
   const normalizedArea = normalizeArea(area);
-  const isSharedRoute = pathname.startsWith("/community") || pathname.startsWith("/messages");
+  const isSharedRoute = pathname.startsWith("/community") || pathname.startsWith("/messages") || pathname.startsWith("/ai-assistant");
   const effectiveArea = isSharedRoute ? userArea : normalizedArea;
   const roleMismatch = !isSharedRoute && !canAccessArea(user, normalizedArea);
   const switchableAreas = allowedAreasForUser(user);

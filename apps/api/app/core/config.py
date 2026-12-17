@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     llm_model: str = ""
     llm_api_key: str = ""
     gemini_api_key: str = ""
+    gemini_model: str = ""
+    gemini_embedding_model: str = ""
     groq_api_key: str = ""
 
     smtp_host: str = ""
