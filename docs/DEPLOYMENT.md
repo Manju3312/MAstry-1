@@ -52,3 +52,18 @@ paste it into source control.
 
 Without `MASTRY_SMOKE_TOKEN`, the script runs the health/database checks and
 skips the authenticated profile test.
+
+To run this check from GitHub Actions after a Render deployment:
+
+1. In the repository, open **Settings → Secrets and variables → Actions**.
+2. Add the repository variable `MASTRY_API_BASE_URL` with the exact Render service
+   origin copied from the Render dashboard (for example, the service's HTTPS
+   origin only; do not append `/health`).
+3. Add the repository secret `MASTRY_SMOKE_TOKEN` with a JWT from a dedicated
+   student QA account. The secret is optional; without it the workflow checks
+   live API health and the Supabase PostgreSQL connection only.
+4. Open **Actions → MAstry Production API Smoke → Run workflow** after Render
+   finishes deploying.
+
+The workflow is manual so it does not race the Render auto-deploy triggered by
+the same Git push.
