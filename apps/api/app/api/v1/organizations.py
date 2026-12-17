@@ -345,7 +345,7 @@ def update_org_member(
             raise HTTPException(422, f"Invalid organization role '{payload.role}'.")
         target.role = payload.role
     if payload.status is not None:
-        if payload.status not in {"active", "pending", "rejected"}:
+        if payload.status not in {"active", "pending", "rejected", "suspended"}:
             raise HTTPException(422, "Invalid member status.")
         if target.user_id == user.id and payload.status != "active":
             raise HTTPException(400, "Cannot deactivate your own admin membership.")

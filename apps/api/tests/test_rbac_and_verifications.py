@@ -274,3 +274,31 @@ def test_role_approval_company_verification_and_job_approval_chain():
         assert jv_approve.status_code == 200
         assert jv_approve.json()["status"] == "verified"
         assert jv_approve.json()["job_status"] == "published"
+
+        # 6. Company Admin can invite recruiter teammate & suspend/reactivate membership
+        rec_email = f"recruiter-mate-{uniq}@novatech{uniq}.in"
+        mate_signup = client.post(
+            "/api/v1/auth/signup",
+            json={
+                "full_name": "Kiran Recruiter",
+                "email": rec_email,
+                "password": "Password123!",
+                "account_type": "student",
+                "accepted_terms": True,
+            },
+        )
+        assert mate_signup.status_code == 201
+        inv = client.post(
+            f"/api/v1/organizations/{org_id}/members/invite",
+            headers=co_headers,
+            json={"email": rec_email, "role": "recruiter"},
+        )
+        assert inv.status_code == 201, inv.text
+        mem_id = inv.json()["id"]
+        susp = client.patch(
+            f"/api/v1/organizations/{org_id}/members/{mem_id}",
+            headers=co_headers,
+            json={"status": "suspended"},
+        )
+        assert susp.status_code == 200
+        assert susp.json()["status"] == "suspended"
