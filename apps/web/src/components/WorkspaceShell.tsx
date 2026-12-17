@@ -350,14 +350,14 @@ export function WorkspaceShell({
           <div className="flex gap-2">
             <Link
               href="/"
-              className="flex-1 rounded-xl border border-[var(--mastry-border)] px-2.5 py-1.5 text-center text-xs font-semibold text-[var(--mastry-muted)] hover:border-[#0056C8] hover:text-[#0056C8]"
+              className="flex-1 whitespace-nowrap rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-2.5 py-1.5 text-center text-xs font-bold text-[var(--mastry-text)] hover:border-[#0056C8] hover:text-[#0056C8]"
             >
               Website
             </Link>
             <button
               type="button"
               onClick={() => void signOut()}
-              className="flex flex-1 items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[#D34E5B] hover:bg-[#D34E5B]/10"
+              className="flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-[#D34E5B]/25 bg-[var(--mastry-card)] px-2.5 py-1.5 text-xs font-bold text-[#D34E5B] hover:bg-[#D34E5B]/10"
             >
               <LogOut size={13} /> Sign out
             </button>
@@ -372,7 +372,7 @@ export function WorkspaceShell({
               type="button"
               onClick={() => setOpen(true)}
               aria-label="Open menu"
-              className="rounded-xl border border-[var(--mastry-border)] p-2 lg:hidden"
+              className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 text-[var(--mastry-text)] lg:hidden"
             >
               <Menu size={18} />
             </button>
@@ -384,7 +384,7 @@ export function WorkspaceShell({
 
           <form
             onSubmit={submitSearch}
-            className="hidden max-w-md flex-1 items-center gap-2 rounded-full border border-[var(--mastry-border)] bg-[#F5F8FF] px-3.5 py-2 transition focus-within:border-[#0056C8] focus-within:bg-white dark:bg-[#0B1730] md:flex"
+            className="hidden max-w-md flex-1 items-center gap-2 rounded-full border border-[var(--mastry-border)] bg-[#F5F8FF] px-3.5 py-2 transition focus-within:border-[#0056C8] focus-within:bg-white dark:bg-[#0B1730] dark:focus-within:bg-[#0F1D3D] md:flex"
           >
             <Search size={15} className="shrink-0 text-[var(--mastry-muted)]" />
             <input
@@ -400,18 +400,42 @@ export function WorkspaceShell({
           </form>
 
           <div className="flex shrink-0 items-center gap-2">
+            {effectiveArea === "student" && (
+              <Link
+                href="/dashboard/ai-agent"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
+              >
+                <Bot size={14} /> <span className="hidden sm:inline">AI Agent</span>
+              </Link>
+            )}
             {effectiveArea === "recruiter" && (
               <Link
                 href="/recruiter/jobs/create"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
               >
                 <Plus size={14} /> <span className="hidden sm:inline">Post Job</span>
+              </Link>
+            )}
+            {effectiveArea === "campus" && (
+              <Link
+                href="/campus/placements"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
+              >
+                <GraduationCap size={14} /> <span className="hidden sm:inline">Drives</span>
+              </Link>
+            )}
+            {effectiveArea === "admin" && (
+              <Link
+                href="/admin/verification"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
+              >
+                <ShieldCheck size={14} /> <span className="hidden sm:inline">Review Queue</span>
               </Link>
             )}
 
             <Link
               href={notificationsHref}
-              className="relative rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 text-[var(--mastry-muted)] transition hover:bg-[#EBF2FF] hover:text-[#0056C8]"
+              className="relative shrink-0 rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 text-[var(--mastry-text)] transition hover:border-[#0056C8] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
               aria-label="Notifications"
             >
               <Bell size={16} />
@@ -426,14 +450,14 @@ export function WorkspaceShell({
               type="button"
               onClick={toggle}
               aria-label="Toggle theme"
-              className="rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 text-[var(--mastry-muted)] transition hover:bg-[#EBF2FF] hover:text-[#0056C8]"
+              className="shrink-0 rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 text-[var(--mastry-text)] transition hover:border-[#0056C8] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
             >
               {dark ? <Sun size={16} /> : <Moon size={16} />}
             </button>
 
             <Link
               href={effectiveArea === "student" ? "/dashboard/profile" : areaHomeHref(effectiveArea)}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#031B4E] to-[#0056C8] text-[11px] font-extrabold text-white shadow-sm"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#031B4E] to-[#0056C8] text-[11px] font-extrabold text-white shadow-sm"
               title={user.full_name}
             >
               {initialsFromName(user.full_name)}
