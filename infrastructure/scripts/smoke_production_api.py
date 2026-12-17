@@ -97,26 +97,28 @@ def main() -> int:
                 **original_links,
                 marker_key: f"verified-{int(time.time())}",
             }
-            save_response = client.put(
-                "/api/v1/profiles/me",
-                headers=auth_headers,
-                json={"social_links": temporary_links},
-            )
-            save_response.raise_for_status()
-
             try:
+                save_response = client.put(
+                    "/api/v1/profiles/me",
+                    headers=auth_headers,
+                    json={"social_links": temporary_links},
+                )
+                save_response.raise_for_status()
+
                 read_response = client.get(
                     "/api/v1/profiles/me", headers=auth_headers
                 )
                 read_response.raise_for_status()
                 saved_profile = read_response.json()
                 if saved_profile.get("social_links") != temporary_links:
-                    return fail(
+                    raise RuntimeError(
                         "Profile PUT returned, but the subsequent GET did not "
                         "return the exact saved social_links value."
                     )
                 print("PASS: authenticated profile save and read-back succeeded.")
             finally:
+                # Always attempt restoration, even if PUT succeeded but a later
+                # response/read-back assertion failed.
                 restore_response = client.put(
                     "/api/v1/profiles/me",
                     headers=auth_headers,
