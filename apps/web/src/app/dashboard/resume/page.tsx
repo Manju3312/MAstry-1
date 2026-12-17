@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Bot, CheckCircle2, FileText, Lock, Plus, Sparkles, Upload } from "lucide-react";
+import { ResumeTabs } from "@/components/ResumeTabs";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card, EmptyState, LoadingBlock } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
@@ -38,7 +39,7 @@ export default function ResumeCenterPage() {
       await apiFetch(`/api/v1/resumes/${id}/set-default`, { method: "POST" });
       await load();
     } catch {
-      // handled gracefully
+      // handled cleanly
     }
   }
 
@@ -49,92 +50,54 @@ export default function ResumeCenterPage() {
     <WorkspaceShell
       area="student"
       title="Resume Center"
-      subtitle="Preserve your default master resume and generate ATS-scored, job-specific tailored versions."
+      subtitle="Build, analyze, and create job-specific tailored versions from your protected master resume."
     >
-      <div className="mx-auto max-w-5xl space-y-6">
-        {/* Segmented Sub-Nav Tabs matching showcase */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-1 shadow-[var(--mastry-shadow-sm)]">
-            <Link
-              href="/dashboard/resume"
-              className="rounded-xl bg-[#0056C8] px-4 py-1.5 text-xs font-bold text-white shadow-sm"
-            >
-              My Resumes
-            </Link>
-            <Link
-              href="/dashboard/resume/builder"
-              className="rounded-xl px-4 py-1.5 text-xs font-bold text-[var(--mastry-muted)] hover:text-[#0056C8]"
-            >
-              Builder
-            </Link>
-            <Link
-              href="/dashboard/resume/analyzer"
-              className="rounded-xl px-4 py-1.5 text-xs font-bold text-[var(--mastry-muted)] hover:text-[#0056C8]"
-            >
-              Analyzer (ATS)
-            </Link>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href="/dashboard/resume/upload"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-3.5 py-2 text-xs font-bold hover:border-[#0056C8]"
-            >
-              <Upload size={14} /> Upload Resume
-            </Link>
-            <Link
-              href="/dashboard/resume/builder"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#031B4E]"
-            >
-              <Plus size={14} /> Create Tailored Resume
-            </Link>
-          </div>
-        </div>
+      <div className="mx-auto max-w-4xl space-y-5">
+        <ResumeTabs />
 
         {loading ? (
           <LoadingBlock label="Loading resumes & versions..." />
         ) : (
-          <div className="space-y-6">
-            {/* Protected Default Master Resume Card */}
+          <div className="space-y-5">
             {defaultResume ? (
-              <Card className="border-[#138A62]/25 bg-gradient-to-r from-[#EFF8FF]/70 to-[var(--mastry-card)]">
+              <Card className="border-[#0056C8]/20 bg-[#F5F8FF] dark:bg-[#132852]">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0056C8] text-white shadow-sm">
-                      <FileText size={22} />
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#0056C8] shadow-xs">
+                      <FileText size={20} />
                     </div>
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-base font-extrabold">{defaultResume.file_name}</h2>
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#138A62]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#138A62]">
-                          <Lock size={11} /> Protected
+                          <Lock size={10} /> Protected
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-[var(--mastry-muted)]">
-                        Your master resume (source of truth) · Parsed status: {defaultResume.parsed_status}
+                        Your master resume (source of truth) · Parsed: {defaultResume.parsed_status}
                       </p>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Link
-                      href="/dashboard/resume/analyzer"
-                      className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-3.5 py-2 text-xs font-bold hover:border-[#0056C8]"
+                      href="/dashboard/resume/upload"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-3.5 py-2 text-xs font-bold hover:border-[#0056C8]"
                     >
-                      Run ATS Check
+                      <Upload size={13} /> Replace
                     </Link>
                     <Link
                       href="/dashboard/ai-agent"
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#031B4E]"
                     >
-                      <Bot size={14} /> Tailor with AI
+                      <Bot size={13} /> Tailor with AI
                     </Link>
                   </div>
                 </div>
               </Card>
             ) : (
               <EmptyState
-                title="No master resume uploaded yet"
-                description="Upload your default resume (PDF or DOCX). MAstry protects your source facts and uses it to tailor job-specific versions."
+                title="No default master resume uploaded yet"
+                description="Upload your master resume (PDF or DOCX). MAstry preserves your verified facts and tailors separate job-specific versions."
                 action={
                   <Link
                     href="/dashboard/resume/upload"
@@ -146,15 +109,9 @@ export default function ResumeCenterPage() {
               />
             )}
 
-            {/* Job-Specific Tailored Versions */}
             <Card className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-extrabold">Job-Specific Versions</h2>
-                  <p className="text-xs text-[var(--mastry-muted)]">
-                    Tailored copies linked to individual company jobs without altering your default resume.
-                  </p>
-                </div>
+                <h2 className="text-base font-extrabold">Job-Specific Versions</h2>
                 <Link href="/dashboard/resume/versions" className="text-xs font-bold text-[#0056C8] hover:underline">
                   All Versions ({versions.length}) →
                 </Link>
@@ -163,26 +120,18 @@ export default function ResumeCenterPage() {
               {versions.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[var(--mastry-border)] p-6 text-center">
                   <p className="text-sm text-[var(--mastry-muted)]">
-                    No job-specific versions yet. Generate one using the Builder or ask the AI Career Agent.
+                    No job-specific versions created yet. Use Builder or AI Career Agent to generate tailored versions.
                   </p>
-                  <div className="mt-3 flex flex-wrap justify-center gap-2">
-                    <Link
-                      href="/dashboard/resume/builder"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-4 py-2 text-xs font-bold text-white"
-                    >
-                      <Sparkles size={14} /> + Create Tailored Resume
-                    </Link>
-                  </div>
                 </div>
               ) : (
                 <div className="space-y-2.5">
                   {versions.map((v) => (
                     <div
                       key={v.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--mastry-border)] p-3.5 transition hover:border-[#0056C8]"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--mastry-border)] bg-[#F5F8FF] p-3.5 transition hover:border-[#0056C8] dark:bg-[#0B1730]"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EFF8FF] text-[#0056C8]">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EBF2FF] text-[#0056C8]">
                           <FileText size={18} />
                         </div>
                         <div>
@@ -198,9 +147,9 @@ export default function ResumeCenterPage() {
                         </span>
                         <Link
                           href="/dashboard/resume/versions"
-                          className="rounded-lg border border-[var(--mastry-border)] px-2.5 py-1 text-xs font-bold hover:border-[#0056C8]"
+                          className="rounded-lg border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-2.5 py-1 text-xs font-bold hover:border-[#0056C8]"
                         >
-                          Inspect
+                          Open
                         </Link>
                       </div>
                     </div>
@@ -208,15 +157,22 @@ export default function ResumeCenterPage() {
                 </div>
               )}
 
-              <Link
-                href="/dashboard/resume/builder"
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0056C8] py-2.5 text-xs font-extrabold text-white transition hover:bg-[#031B4E]"
-              >
-                <Plus size={14} /> Create Tailored Resume
-              </Link>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <Link
+                  href="/dashboard/resume/builder"
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0056C8] py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#031B4E]"
+                >
+                  <Plus size={14} /> Create Tailored Resume
+                </Link>
+                <Link
+                  href="/dashboard/resume/analyzer"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] py-2.5 text-xs font-extrabold hover:border-[#0056C8]"
+                >
+                  <Sparkles size={14} className="text-[#0056C8]" /> Run ATS Analyzer
+                </Link>
+              </div>
             </Card>
 
-            {/* Other Uploaded Resumes */}
             {otherResumes.length > 0 && (
               <Card className="space-y-3">
                 <h2 className="text-sm font-extrabold">Other Uploaded Resumes</h2>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Check, Download, Sparkles } from "lucide-react";
+import { ResumeTabs } from "@/components/ResumeTabs";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card, StatusBadge } from "@/components/ui/Primitives";
 import { API_BASE, apiFetch, getToken } from "@/lib/api";
@@ -79,43 +80,47 @@ export default function ResumeBuilderPage() {
   }
 
   return (
-    <WorkspaceShell area="student" title="Job-Specific Resume Builder" subtitle="Tailor your default resume per job description while keeping every fact accurate.">
-      <Card className="mb-5 space-y-3">
-        {error && <div className="rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-xs text-[#D34E5B]">{error}</div>}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
-            {resumes.length === 0 ? <option value="">Profile baseline (upload resume for richer facts)</option> : resumes.map((r) => <option key={r.id} value={r.id}>{r.file_name}{r.is_default ? " (Default)" : ""}</option>)}
-          </select>
-          <select value={jobId} onChange={(e) => setJobId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
-            {jobs.length === 0 ? <option value="">No verified jobs published yet</option> : jobs.map((j) => <option key={j.id} value={j.id}>{j.title} — {j.company_name}</option>)}
-          </select>
-          <button type="button" onClick={() => void generate()} disabled={busy || !jobId} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#075BCC] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
-            <Sparkles size={15} /> {busy ? "Building..." : "Build Tailored Resume"}
-          </button>
-        </div>
-        {resumes.length === 0 && (
-          <p className="text-xs text-[var(--mastry-muted)]">
-            No uploaded master resume found. <Link href="/dashboard/resume/upload" className="font-semibold text-[#075BCC] underline">Upload your default resume →</Link>
-          </p>
-        )}
-      </Card>
+    <WorkspaceShell area="student" title="Resume Center" subtitle="Tailor your default resume per job description while keeping every fact accurate.">
+      <div className="mx-auto max-w-4xl space-y-5">
+        <ResumeTabs />
 
-      {version && (
-        <Card className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-bold">{version.title}</h2>
-              <p className="text-xs text-[var(--mastry-muted)]">ATS Score: {version.ats_score}/100</p>
-            </div>
-            <StatusBadge status={version.status} />
+        <Card className="space-y-3">
+          {error && <div className="rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-xs text-[#D34E5B]">{error}</div>}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
+              {resumes.length === 0 ? <option value="">Profile baseline (upload resume for richer facts)</option> : resumes.map((r) => <option key={r.id} value={r.id}>{r.file_name}{r.is_default ? " (Default)" : ""}</option>)}
+            </select>
+            <select value={jobId} onChange={(e) => setJobId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
+              {jobs.length === 0 ? <option value="">No verified jobs published yet</option> : jobs.map((j) => <option key={j.id} value={j.id}>{j.title} — {j.company_name}</option>)}
+            </select>
+            <button type="button" onClick={() => void generate()} disabled={busy || !jobId} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0056C8] px-4 py-2 text-sm font-bold text-white hover:bg-[#031B4E] disabled:opacity-50">
+              <Sparkles size={15} /> {busy ? "Building..." : "Build Tailored Resume"}
+            </button>
           </div>
-          <pre className="max-h-96 overflow-auto rounded-xl bg-[var(--mastry-bg)] p-4 text-xs whitespace-pre-wrap">{version.content_markdown}</pre>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void download()} className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--mastry-border)] px-4 py-2 text-xs font-bold"><Download size={14} /> Download</button>
-            <button type="button" onClick={() => void approve()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#138A62] px-4 py-2 text-xs font-bold text-white"><Check size={14} /> Approve Version</button>
-          </div>
+          {resumes.length === 0 && (
+            <p className="text-xs text-[var(--mastry-muted)]">
+              No uploaded master resume found. <Link href="/dashboard/resume/upload" className="font-semibold text-[#0056C8] underline">Upload your default resume →</Link>
+            </p>
+          )}
         </Card>
-      )}
+
+        {version && (
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-extrabold">{version.title}</h2>
+                <p className="text-xs text-[var(--mastry-muted)]">ATS Score: {version.ats_score}/100</p>
+              </div>
+              <StatusBadge status={version.status} />
+            </div>
+            <pre className="max-h-96 overflow-auto rounded-xl bg-[#F5F8FF] p-4 text-xs whitespace-pre-wrap dark:bg-[#0B1730]">{version.content_markdown}</pre>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void download()} className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--mastry-border)] px-4 py-2 text-xs font-bold"><Download size={14} /> Download</button>
+              <button type="button" onClick={() => void approve()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#138A62] px-4 py-2 text-xs font-bold text-white"><Check size={14} /> Approve Version</button>
+            </div>
+          </Card>
+        )}
+      </div>
     </WorkspaceShell>
   );
 }

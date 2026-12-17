@@ -35,7 +35,14 @@ import { apiFetch, clearSessionToken } from "@/lib/api";
 
 export type WorkspaceArea = "student" | "recruiter" | "campus" | "admin";
 
-const NAV_MAP: Record<WorkspaceArea, Array<{ label: string; href: string; icon: any }>> = {
+interface NavItem {
+  label: string;
+  href: string;
+  icon: any;
+  secondary?: boolean;
+}
+
+const NAV_MAP: Record<WorkspaceArea, NavItem[]> = {
   student: [
     { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { label: "Find Jobs", href: "/dashboard/jobs", icon: Search },
@@ -46,21 +53,21 @@ const NAV_MAP: Record<WorkspaceArea, Array<{ label: string; href: string; icon: 
     { label: "Community", href: "/community", icon: Users },
     { label: "Messages", href: "/messages", icon: MessageSquare },
     { label: "Career Growth", href: "/dashboard/growth", icon: TrendingUp },
-    { label: "Mock Interviews", href: "/dashboard/interviews", icon: CalendarDays },
-    { label: "Saved Jobs", href: "/dashboard/saved-jobs", icon: BriefcaseBusiness },
-    { label: "Profile", href: "/dashboard/profile", icon: UserRound },
+    { label: "Mock Interviews", href: "/dashboard/interviews", icon: CalendarDays, secondary: true },
+    { label: "Saved Jobs", href: "/dashboard/saved-jobs", icon: BriefcaseBusiness, secondary: true },
+    { label: "Profile", href: "/dashboard/profile", icon: UserRound, secondary: true },
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
   ],
   recruiter: [
     { label: "Dashboard", href: "/recruiter/dashboard", icon: LayoutDashboard },
-    { label: "Jobs", href: "/recruiter/jobs", icon: ClipboardList },
-    { label: "Post a Job", href: "/recruiter/jobs/create", icon: Plus },
+    { label: "Jobs", href: "/recruiter/jobs", icon: BriefcaseBusiness },
     { label: "Applicants", href: "/recruiter/applicants", icon: Users },
     { label: "Hiring Pipeline", href: "/recruiter/pipeline", icon: TrendingUp },
-    { label: "Interviews", href: "/recruiter/interviews", icon: CalendarDays },
     { label: "Analytics", href: "/recruiter/analytics", icon: BookOpen },
     { label: "Company Profile", href: "/recruiter/company", icon: Building2 },
     { label: "Team", href: "/recruiter/team", icon: UserRound },
+    { label: "Post a Job", href: "/recruiter/jobs/create", icon: Plus, secondary: true },
+    { label: "Interviews", href: "/recruiter/interviews", icon: CalendarDays, secondary: true },
     { label: "Settings", href: "/recruiter/settings", icon: Settings },
   ],
   campus: [
@@ -109,7 +116,7 @@ function subBrandForArea(area: WorkspaceArea): string | undefined {
 }
 
 function searchConfigForArea(area: WorkspaceArea): { placeholder: string; route: string } {
-  if (area === "recruiter") return { placeholder: "Search applicants or jobs...", route: "/recruiter/applicants" };
+  if (area === "recruiter") return { placeholder: "Search applicants, jobs, skills...", route: "/recruiter/applicants" };
   if (area === "campus") return { placeholder: "Search consented students or drives...", route: "/campus/students" };
   if (area === "admin") return { placeholder: "Search users, orgs, or reports...", route: "/admin/users" };
   return { placeholder: "Search jobs, internships, companies...", route: "/dashboard/jobs" };
@@ -117,8 +124,8 @@ function searchConfigForArea(area: WorkspaceArea): { placeholder: string; route:
 
 function roleLabel(accountType?: string): string {
   if (accountType === "admin") return "Platform Admin";
-  if (accountType === "institution") return "Placement Officer";
-  if (accountType === "recruiter" || accountType === "employer") return "Employer & Recruiter";
+  if (accountType === "institution") return "Placement Cell";
+  if (accountType === "recruiter" || accountType === "employer") return "Recruiter Portal";
   return "Student Account";
 }
 
@@ -200,11 +207,23 @@ export function WorkspaceShell({
   const effectiveArea = isSharedRoute ? userArea : area;
   const roleMismatch = !isSharedRoute && userArea !== area;
   const navItems = NAV_MAP[effectiveArea];
-  const primaryNav = navItems.filter((item) => item.label !== "Settings");
+  const primaryNav = navItems.filter((item) => item.label !== "Settings" && !item.secondary);
+  const secondaryNav = navItems.filter((item) => item.secondary);
   const settingsNav = navItems.find((item) => item.label === "Settings");
   const searchCfg = searchConfigForArea(effectiveArea);
   const notificationsHref =
     effectiveArea === "student" ? "/dashboard/notifications" : areaHomeHref(effectiveArea);
+
+  function isActive(href: string): boolean {
+    return (
+      pathname === href ||
+      (href !== "/dashboard" &&
+        href !== "/admin" &&
+        href !== "/recruiter/dashboard" &&
+        href !== "/campus/dashboard" &&
+        pathname.startsWith(href + "/"))
+    );
+  }
 
   function submitSearch(e: FormEvent) {
     e.preventDefault();
@@ -236,7 +255,11 @@ export function WorkspaceShell({
           <Link href="/">
             <BrandLogo subBrand={subBrandForArea(effectiveArea)} />
           </Link>
-          <button type="button" onClick={() => setOpen(false)} className="rounded-lg p-1 text-[var(--mastry-muted)] lg:hidden">
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="rounded-lg p-1 text-[var(--mastry-muted)] lg:hidden"
+          >
             <X size={18} />
           </button>
         </div>
@@ -244,31 +267,25 @@ export function WorkspaceShell({
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
           {primaryNav.map((item) => {
             const Icon = item.icon;
-            const active =
-              pathname === item.href ||
-              (item.href !== "/dashboard" &&
-                item.href !== "/admin" &&
-                item.href !== "/recruiter/dashboard" &&
-                item.href !== "/campus/dashboard" &&
-                pathname.startsWith(item.href + "/"));
+            const active = isActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setOpen(false)}
-                className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+                className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-[13.5px] font-medium transition ${
                   active
                     ? "bg-[#0056C8] font-semibold text-white shadow-sm"
-                    : "text-[var(--mastry-muted)] hover:bg-[var(--mastry-light-blue)] hover:text-[#0056C8]"
+                    : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
                 }`}
               >
-                <span className="flex items-center gap-2.5">
+                <span className="flex items-center gap-3">
                   <Icon size={17} />
                   <span>{item.label}</span>
                 </span>
                 {item.href === "/messages" && unread > 0 && (
                   <span
-                    className={`tabular-nums rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    className={`tabular-nums flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold ${
                       active ? "bg-white text-[#0056C8]" : "bg-[#0056C8] text-white"
                     }`}
                   >
@@ -278,6 +295,30 @@ export function WorkspaceShell({
               </Link>
             );
           })}
+
+          {secondaryNav.length > 0 && (
+            <div className="mt-3 space-y-1 border-t border-[var(--mastry-border)] pt-3">
+              {secondaryNav.map((item) => {
+                const Icon = item.icon;
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setOpen(false)}
+                    className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-[13px] font-medium transition ${
+                      active
+                        ? "bg-[#0056C8] font-semibold text-white shadow-sm"
+                        : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
+                    }`}
+                  >
+                    <Icon size={16} />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </nav>
 
         <div className="space-y-2 border-t border-[var(--mastry-border)] p-3">
@@ -285,10 +326,10 @@ export function WorkspaceShell({
             <Link
               href={settingsNav.href}
               onClick={() => setOpen(false)}
-              className={`flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-[13.5px] font-medium transition ${
                 pathname === settingsNav.href
                   ? "bg-[#0056C8] font-semibold text-white"
-                  : "text-[var(--mastry-muted)] hover:bg-[var(--mastry-light-blue)] hover:text-[#0056C8]"
+                  : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
               }`}
             >
               <Settings size={16} />
@@ -296,12 +337,12 @@ export function WorkspaceShell({
             </Link>
           )}
 
-          <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)]/60 p-2.5">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--mastry-border)] bg-[#F5F8FF] p-2.5 dark:bg-[#0B1730]">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#031B4E] to-[#0056C8] text-xs font-extrabold text-white">
               {initialsFromName(user.full_name)}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-bold text-[var(--mastry-text)]">{user.full_name}</div>
+              <div className="truncate text-xs font-extrabold text-[var(--mastry-text)]">{user.full_name}</div>
               <div className="truncate text-[11px] text-[var(--mastry-muted)]">{roleLabel(user.account_type)}</div>
             </div>
           </div>
@@ -336,14 +377,14 @@ export function WorkspaceShell({
               <Menu size={18} />
             </button>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{title}</h1>
+              <h1 className="truncate text-base font-bold tracking-tight sm:text-[17px]">{title}</h1>
               {subtitle && <p className="hidden truncate text-xs text-[var(--mastry-muted)] sm:block">{subtitle}</p>}
             </div>
           </div>
 
           <form
             onSubmit={submitSearch}
-            className="hidden max-w-md flex-1 items-center gap-2 rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-1.5 transition focus-within:border-[#0056C8] md:flex"
+            className="hidden max-w-md flex-1 items-center gap-2 rounded-full border border-[var(--mastry-border)] bg-[#F5F8FF] px-3.5 py-2 transition focus-within:border-[#0056C8] focus-within:bg-white dark:bg-[#0B1730] md:flex"
           >
             <Search size={15} className="shrink-0 text-[var(--mastry-muted)]" />
             <input
@@ -353,53 +394,29 @@ export function WorkspaceShell({
               placeholder={searchCfg.placeholder}
               className="w-full bg-transparent text-xs text-[var(--mastry-text)] outline-none placeholder:text-[var(--mastry-muted)]"
             />
-            <kbd className="rounded-md border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--mastry-muted)]">
+            <kbd className="rounded-md border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--mastry-muted)]">
               ⌘K
             </kbd>
           </form>
 
           <div className="flex shrink-0 items-center gap-2">
-            {effectiveArea === "student" && (
-              <Link
-                href="/dashboard/ai-agent"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
-              >
-                <Bot size={14} /> <span className="hidden sm:inline">AI Career Agent</span>
-              </Link>
-            )}
             {effectiveArea === "recruiter" && (
               <Link
                 href="/recruiter/jobs/create"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
               >
-                <Plus size={14} /> <span className="hidden sm:inline">Post New Job</span>
-              </Link>
-            )}
-            {effectiveArea === "campus" && (
-              <Link
-                href="/campus/placements"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
-              >
-                <GraduationCap size={14} /> <span className="hidden sm:inline">Placement Drives</span>
-              </Link>
-            )}
-            {effectiveArea === "admin" && (
-              <Link
-                href="/admin/verification"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
-              >
-                <ShieldCheck size={14} /> <span className="hidden sm:inline">Review Queue</span>
+                <Plus size={14} /> <span className="hidden sm:inline">Post Job</span>
               </Link>
             )}
 
             <Link
               href={notificationsHref}
-              className="relative rounded-xl border border-[var(--mastry-border)] p-2 text-[var(--mastry-muted)] transition hover:bg-[var(--mastry-light-blue)] hover:text-[#0056C8]"
+              className="relative rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 text-[var(--mastry-muted)] transition hover:bg-[#EBF2FF] hover:text-[#0056C8]"
               aria-label="Notifications"
             >
               <Bell size={16} />
               {unread > 0 && (
-                <span className="tabular-nums absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#D34E5B] text-[10px] font-bold text-white">
+                <span className="tabular-nums absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#D34E5B] text-[10px] font-bold text-white">
                   {unread}
                 </span>
               )}
@@ -409,14 +426,14 @@ export function WorkspaceShell({
               type="button"
               onClick={toggle}
               aria-label="Toggle theme"
-              className="rounded-xl border border-[var(--mastry-border)] p-2 text-[var(--mastry-muted)] transition hover:bg-[var(--mastry-light-blue)] hover:text-[#0056C8]"
+              className="rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 text-[var(--mastry-muted)] transition hover:bg-[#EBF2FF] hover:text-[#0056C8]"
             >
               {dark ? <Sun size={16} /> : <Moon size={16} />}
             </button>
 
             <Link
               href={effectiveArea === "student" ? "/dashboard/profile" : areaHomeHref(effectiveArea)}
-              className="hidden h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#031B4E] to-[#0056C8] text-[11px] font-extrabold text-white sm:flex"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#031B4E] to-[#0056C8] text-[11px] font-extrabold text-white shadow-sm"
               title={user.full_name}
             >
               {initialsFromName(user.full_name)}

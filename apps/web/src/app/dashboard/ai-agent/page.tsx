@@ -4,18 +4,19 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
+  ArrowLeft,
   Bot,
   Check,
   CheckCircle2,
+  Download,
   FileText,
   Paperclip,
   Send,
   ShieldCheck,
-  Sparkles,
   X,
 } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
-import { Card, StatusBadge } from "@/components/ui/Primitives";
+import { Card, MastryBotMascot, StatusBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 export default function AiAgentPage() {
@@ -99,7 +100,7 @@ export default function AiAgentPage() {
         setRun(refreshed);
       }
       await refreshRuns(false);
-      setMsg(action === "approve" ? "Application approved and submitted!" : "Prepared application rejected.");
+      setMsg(action === "approve" ? "Application approved and submitted!" : "Prepared application skipped.");
     } catch (err: any) {
       setMsg(err.message);
     }
@@ -120,17 +121,52 @@ export default function AiAgentPage() {
     <WorkspaceShell
       area="student"
       title="AI Career Agent"
-      subtitle="Default Resume → Verified Job Match → Job-Specific Tailored Resume → Explicit Human Approval."
+      subtitle="Default Resume → Verified Job Match → Job-Specific Tailored Resume → Human Approval."
     >
-      <div className="mx-auto max-w-4xl space-y-5">
-        {/* Top Segmented Tabs: Chat | Activity */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-1 shadow-[var(--mastry-shadow-sm)]">
+      <div className="mx-auto max-w-3xl space-y-5">
+        {/* Clean Header Strip with Chat | Activity Underline Switcher matching showcase */}
+        <Card className="overflow-hidden p-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--mastry-border)] px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <Link
+                href="/dashboard"
+                className="rounded-lg p-1 text-[var(--mastry-muted)] hover:bg-[#F5F8FF] hover:text-[#0056C8]"
+                aria-label="Back to dashboard"
+              >
+                <ArrowLeft size={16} />
+              </Link>
+              <h2 className="text-base font-extrabold">AI Career Agent</h2>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-[var(--mastry-muted)]">Source:</span>
+              <select
+                value={resumeId}
+                onChange={(e) => setResumeId(e.target.value)}
+                className="rounded-xl border border-[var(--mastry-border)] bg-[#F5F8FF] px-3 py-1 text-xs font-bold dark:bg-[#0B1730]"
+              >
+                {resumes.length === 0 ? (
+                  <option value="">Profile Baseline</option>
+                ) : (
+                  resumes.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.file_name}
+                      {r.is_default ? " (Default)" : ""}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 border-b border-[var(--mastry-border)] bg-[#F5F8FF]/60 dark:bg-[#0B1730]">
             <button
               type="button"
               onClick={() => setTab("chat")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold transition ${
-                tab === "chat" ? "bg-[#0056C8] text-white shadow-sm" : "text-[var(--mastry-muted)]"
+              className={`flex items-center justify-center gap-1.5 border-b-2 py-2.5 text-xs font-extrabold transition ${
+                tab === "chat"
+                  ? "border-[#0056C8] bg-[var(--mastry-card)] text-[#0056C8]"
+                  : "border-transparent text-[var(--mastry-muted)] hover:text-[#0056C8]"
               }`}
             >
               <Bot size={14} /> Chat
@@ -138,37 +174,19 @@ export default function AiAgentPage() {
             <button
               type="button"
               onClick={() => setTab("activity")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold transition ${
-                tab === "activity" ? "bg-[#0056C8] text-white shadow-sm" : "text-[var(--mastry-muted)]"
+              className={`flex items-center justify-center gap-1.5 border-b-2 py-2.5 text-xs font-extrabold transition ${
+                tab === "activity"
+                  ? "border-[#0056C8] bg-[var(--mastry-card)] text-[#0056C8]"
+                  : "border-transparent text-[var(--mastry-muted)] hover:text-[#0056C8]"
               }`}
             >
               <Activity size={14} /> Activity ({history.length})
             </button>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-[var(--mastry-muted)]">Source Resume:</span>
-            <select
-              value={resumeId}
-              onChange={(e) => setResumeId(e.target.value)}
-              className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-3 py-1.5 text-xs font-semibold"
-            >
-              {resumes.length === 0 ? (
-                <option value="">Profile Baseline</option>
-              ) : (
-                resumes.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.file_name}
-                    {r.is_default ? " (Default)" : ""}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-        </div>
+        </Card>
 
         {msg && (
-          <div className="rounded-xl border border-[#138A62]/30 bg-[#138A62]/10 px-4 py-2.5 text-xs font-semibold text-[#138A62]">
+          <div className="rounded-xl border border-[#138A62]/30 bg-[#138A62]/10 px-4 py-2.5 text-xs font-bold text-[#138A62]">
             {msg}
           </div>
         )}
@@ -176,21 +194,21 @@ export default function AiAgentPage() {
         {tab === "activity" ? (
           <Card className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-extrabold">Agent Execution History</h2>
+              <h3 className="text-base font-extrabold">Agent Execution History</h3>
               <Link href="/dashboard/ai-agent/activity" className="text-xs font-bold text-[#0056C8] hover:underline">
                 Full activity log →
               </Link>
             </div>
             {history.length === 0 ? (
               <p className="text-sm text-[var(--mastry-muted)]">
-                No agent runs recorded yet. Ask the AI Career Agent below to discover matching roles and tailor your resume.
+                No agent runs yet. Send your first career goal below.
               </p>
             ) : (
               <div className="space-y-2.5">
                 {history.map((item) => (
                   <div
                     key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--mastry-border)] p-3.5"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--mastry-border)] p-3.5"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-bold">{item.prompt}</p>
@@ -209,7 +227,7 @@ export default function AiAgentPage() {
                         }}
                         className="rounded-lg border border-[var(--mastry-border)] px-3 py-1 text-xs font-bold hover:border-[#0056C8]"
                       >
-                        Inspect
+                        Open
                       </button>
                     </div>
                   </div>
@@ -218,80 +236,80 @@ export default function AiAgentPage() {
             )}
           </Card>
         ) : (
-          <div className="space-y-5">
-            {/* Conversational Prompt Bubble */}
+          <div className="space-y-4">
+            {/* Conversational Prompt Bubble matching right-aligned blue bubble + avatar */}
             {run ? (
-              <div className="flex justify-end">
-                <div className="max-w-xl rounded-2xl rounded-br-sm bg-gradient-to-r from-[#0056C8] to-[#0297ED] px-4 py-3 text-sm font-medium text-white shadow-sm">
+              <div className="flex items-start justify-end gap-2.5">
+                <div className="max-w-lg rounded-2xl rounded-tr-sm bg-gradient-to-r from-[#0056C8] to-[#0297ED] px-4 py-3 text-sm font-medium leading-relaxed text-white shadow-sm">
                   {run.prompt}
+                </div>
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#031B4E] text-xs font-extrabold text-white">
+                  You
                 </div>
               </div>
             ) : (
               <Card className="border-dashed bg-[var(--mastry-card)]">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EFF8FF] text-[#0056C8]">
-                    <Bot size={20} />
+                <div className="flex items-center gap-4">
+                  <div className="shrink-0">
+                    <MastryBotMascot size={64} />
                   </div>
                   <div>
-                    <h2 className="text-sm font-extrabold">Ready to analyze your profile &amp; default resume</h2>
+                    <h3 className="text-sm font-extrabold">Ready to match &amp; tailor from your default resume</h3>
                     <p className="mt-1 text-xs text-[var(--mastry-muted)]">
-                      Using <b>{defaultResumeName}</b>, the LangGraph agent checks your eligibility against verified openings, tailors job-specific resumes without inventing facts, and asks for your explicit approval before submitting.
+                      Active master source: <b>{defaultResumeName}</b>. Tell the agent your target role or location below — it checks verified openings, builds tailored resumes without inventing facts, and asks for your approval.
                     </p>
                   </div>
                 </div>
               </Card>
             )}
 
-            {/* Agent Response Card with Checklist Plan + Matched Approvals */}
+            {/* Agent Plan Response Card with Bot Avatar + Checklist Steps */}
             {run && (
               <div className="space-y-4">
-                <Card className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EFF8FF] text-[#0056C8]">
-                        <Bot size={18} />
-                      </div>
-                      <div>
-                        <div className="text-sm font-extrabold">
-                          {(run.approvals || []).length > 0
-                            ? `Prepared ${run.approvals.length} tailored application${run.approvals.length > 1 ? "s" : ""} matching your profile:`
-                            : "Agent Execution Plan"}
-                        </div>
-                        <div className="text-xs text-[var(--mastry-muted)]">
-                          Run ID: <span className="font-mono">{String(run.id).slice(0, 8)}</span>
-                        </div>
-                      </div>
+                <div className="flex items-start gap-2.5">
+                  <div className="hidden shrink-0 rounded-2xl bg-[#EBF2FF] p-1 sm:block">
+                    <MastryBotMascot size={42} />
+                  </div>
+                  <Card className="flex-1 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-bold leading-snug text-[var(--mastry-text)]">
+                        {(run.approvals || []).length > 0
+                          ? `I've prepared ${run.approvals.length} verified job application${run.approvals.length > 1 ? "s" : ""} matching your profile. Here's the plan:`
+                          : "Here is your agent execution trace:"}
+                      </p>
+                      <StatusBadge status={run.status} />
                     </div>
-                    <StatusBadge status={run.status} />
-                  </div>
 
-                  {/* Step-by-step checklist like the showcase */}
-                  <div className="space-y-2 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)]/55 p-3.5">
-                    {(run.steps || []).map((s: any) => (
-                      <div key={s.step_order} className="flex items-start justify-between gap-3 text-xs">
-                        <div className="flex items-start gap-2">
-                          <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#138A62]" />
-                          <div>
-                            <span className="font-bold text-[var(--mastry-text)]">
-                              Step {s.step_order}: {s.step_name}
-                            </span>
-                            {s.summary && <p className="text-[var(--mastry-muted)]">{s.summary}</p>}
+                    <div className="space-y-2 border-t border-[var(--mastry-border)] pt-3">
+                      {(run.steps || []).map((s: any) => (
+                        <div key={s.step_order} className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-start gap-2">
+                            <Check size={14} className="mt-0.5 shrink-0 text-[#0056C8]" />
+                            <div>
+                              <span className="font-bold text-[var(--mastry-text)]">
+                                {s.step_name}
+                              </span>
+                              {s.summary && (
+                                <span className="ml-1.5 text-[var(--mastry-muted)]">— {s.summary}</span>
+                              )}
+                            </div>
                           </div>
+                          <CheckCircle2 size={15} className="shrink-0 text-[#138A62]" />
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                </Card>
+                      ))}
+                    </div>
+                  </Card>
+                </div>
 
-                {/* Prepared Tailored Resume & Approval Cards */}
+                {/* Prepared Job + Tailored Resume Cards */}
                 {(run.approvals || []).length === 0 ? (
                   <Card>
                     <p className="text-sm text-[var(--mastry-muted)]">
-                      No verified company jobs matched this query yet. Browse{" "}
+                      No verified company jobs matched this run yet. Visit{" "}
                       <Link href="/dashboard/jobs" className="font-bold text-[#0056C8] underline">
                         Find Jobs
                       </Link>{" "}
-                      or select a specific job to tailor directly.
+                      to browse active openings.
                     </p>
                   </Card>
                 ) : (
@@ -303,7 +321,7 @@ export default function AiAgentPage() {
                         <Card key={ap.approval_id} className="space-y-3">
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="flex items-center gap-3">
-                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EFF8FF] text-base font-extrabold text-[#0056C8]">
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EBF2FF] text-base font-extrabold text-[#0056C8]">
                                 {initial}
                               </div>
                               <div>
@@ -324,7 +342,7 @@ export default function AiAgentPage() {
                               {ap.matched_keywords.map((k: string) => (
                                 <span
                                   key={k}
-                                  className="rounded-md bg-[#EFF8FF] px-2 py-0.5 text-[11px] font-semibold text-[#0056C8]"
+                                  className="rounded-md bg-[#F5F8FF] px-2 py-0.5 text-[11px] font-semibold text-[#0056C8] dark:bg-[#132852]"
                                 >
                                   {k}
                                 </span>
@@ -332,9 +350,8 @@ export default function AiAgentPage() {
                             </div>
                           )}
 
-                          {/* Tailored Resume File Chip */}
                           {ap.resume_preview && (
-                            <div className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)]/70 p-3">
+                            <div className="rounded-xl border border-[var(--mastry-border)] bg-[#F5F8FF] p-3 dark:bg-[#0B1730]">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-2 text-xs font-bold">
                                   <FileText size={14} className="text-[#D34E5B]" />
@@ -348,9 +365,9 @@ export default function AiAgentPage() {
                                       [ap.approval_id]: !prev[ap.approval_id],
                                     }))
                                   }
-                                  className="text-xs font-bold text-[#0056C8] hover:underline"
+                                  className="inline-flex items-center gap-1 text-xs font-bold text-[#0056C8] hover:underline"
                                 >
-                                  {isExpanded ? "Hide Preview" : "Preview Tailored Resume"}
+                                  <Download size={12} /> {isExpanded ? "Hide Preview" : "Preview"}
                                 </button>
                               </div>
                               {isExpanded && (
@@ -366,7 +383,7 @@ export default function AiAgentPage() {
                               <button
                                 type="button"
                                 onClick={() => void decide(ap.approval_id, "approve")}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-4 py-2 text-xs font-bold text-white hover:bg-[#031B4E]"
+                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0056C8] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#031B4E]"
                               >
                                 <Check size={14} /> Review &amp; Apply
                               </button>
@@ -383,61 +400,66 @@ export default function AiAgentPage() {
                       );
                     })}
 
-                    {pendingApprovals.length > 1 && (
-                      <div className="flex flex-wrap gap-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {pendingApprovals.length > 0 ? (
                         <button
                           type="button"
                           onClick={() => void approveAllPending()}
-                          className="flex-1 rounded-xl bg-[#0056C8] py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#031B4E]"
+                          className="rounded-xl bg-[#0056C8] py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#031B4E]"
                         >
-                          Review &amp; Apply All ({pendingApprovals.length})
+                          Review &amp; Apply ({pendingApprovals.length})
                         </button>
+                      ) : (
                         <Link
-                          href="/dashboard/jobs"
-                          className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-5 py-2.5 text-xs font-bold hover:border-[#0056C8]"
+                          href="/dashboard/applications"
+                          className="rounded-xl bg-[#0056C8] py-2.5 text-center text-xs font-extrabold text-white shadow-sm hover:bg-[#031B4E]"
                         >
-                          View All Jobs
+                          Track Submitted Applications
                         </Link>
-                      </div>
-                    )}
+                      )}
+                      <Link
+                        href="/dashboard/jobs"
+                        className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] py-2.5 text-center text-xs font-extrabold hover:border-[#0056C8]"
+                      >
+                        View All Jobs
+                      </Link>
+                    </div>
                   </div>
                 )}
               </div>
             )}
 
-            {/* Bottom Interactive Composer Bar */}
-            <Card className="sticky bottom-4 border-[#0056C8]/25 shadow-[var(--mastry-shadow-md)]">
-              <form onSubmit={executeAgent} className="space-y-2.5">
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3 py-2">
-                  <Sparkles size={16} className="shrink-0 text-[#0056C8]" />
+            {/* Rounded Bottom Composer matching showcase */}
+            <Card className="sticky bottom-4 border-[var(--mastry-border)] p-3 shadow-[var(--mastry-shadow-md)]">
+              <form onSubmit={executeAgent} className="space-y-2">
+                <div className="flex items-center gap-2 rounded-full border border-[var(--mastry-border)] bg-[#F5F8FF] px-4 py-1.5 dark:bg-[#0B1730]">
                   <input
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
-                    placeholder="Ask anything about your career, target jobs, or resume tailoring..."
-                    className="w-full bg-transparent text-sm outline-none"
+                    placeholder="Ask anything about your career..."
+                    className="w-full bg-transparent py-1 text-sm outline-none"
                   />
                   <Link
                     href="/dashboard/resume/upload"
-                    title="Upload or change default resume"
-                    className="rounded-lg p-1.5 text-[var(--mastry-muted)] hover:bg-[var(--mastry-card)] hover:text-[#0056C8]"
+                    title="Upload or switch default resume"
+                    className="rounded-full p-1.5 text-[var(--mastry-muted)] hover:bg-white hover:text-[#0056C8]"
                   >
                     <Paperclip size={16} />
                   </Link>
                   <button
                     type="submit"
                     disabled={busy}
-                    aria-label="Run AI Career Agent"
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0056C8] text-white transition hover:bg-[#031B4E] disabled:opacity-60"
+                    aria-label="Send prompt to AI Career Agent"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0056C8] text-white transition hover:bg-[#031B4E] disabled:opacity-60"
                   >
-                    <Send size={15} />
+                    <Send size={14} />
                   </button>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--mastry-muted)]">
+                <div className="flex flex-wrap items-center justify-between px-2 text-[11px] text-[var(--mastry-muted)]">
                   <span className="inline-flex items-center gap-1">
-                    <ShieldCheck size={13} className="text-[#138A62]" />
-                    Source-truth verified: never invents experience or submits without approval.
+                    <ShieldCheck size={12} className="text-[#138A62]" /> Approval-gated: never invents experience or submits unapproved.
                   </span>
-                  <span>{busy ? "Running LangGraph Agent..." : `Default: ${defaultResumeName}`}</span>
+                  <span>{busy ? "Running LangGraph Agent..." : `Master: ${defaultResumeName}`}</span>
                 </div>
               </form>
             </Card>

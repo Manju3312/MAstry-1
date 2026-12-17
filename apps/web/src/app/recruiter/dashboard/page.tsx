@@ -3,12 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  Award,
   BarChart3,
   BriefcaseBusiness,
   Building2,
   CalendarDays,
-  CheckCircle2,
   ClipboardList,
   Plus,
   TrendingUp,
@@ -92,7 +90,7 @@ export default function RecruiterDashboardPage() {
   return (
     <WorkspaceShell
       area="recruiter"
-      title="Recruiter Dashboard"
+      title="Dashboard"
       subtitle={data ? `${data.organization.name} • Live pipeline, applicants & verified requisitions` : "MAstry Recruit workspace"}
     >
       {error && (
@@ -136,78 +134,52 @@ export default function RecruiterDashboardPage() {
             </Card>
           )}
 
+          {/* Crisp 4-Column Job Overview Card matching MAstry Recruit showcase */}
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-extrabold tracking-tight">Job Overview</h2>
+              <span className="rounded-full bg-[#EBF2FF] px-3 py-1 text-xs font-bold text-[#0056C8]">
+                {data.organization.name}
+              </span>
+            </div>
+            <Card className="grid grid-cols-2 divide-y divide-[var(--mastry-border)] p-0 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <Link href="/recruiter/jobs" className="p-5 text-center transition hover:bg-[#F5F8FF] dark:hover:bg-[#132852]">
+                <div className="tabular-nums text-3xl font-extrabold text-[var(--mastry-text)]">{data.active_jobs}</div>
+                <div className="mt-1 text-xs font-semibold text-[var(--mastry-muted)]">Active Jobs</div>
+              </Link>
+              <Link href="/recruiter/applicants" className="p-5 text-center transition hover:bg-[#F5F8FF] dark:hover:bg-[#132852]">
+                <div className="tabular-nums text-3xl font-extrabold text-[var(--mastry-text)]">{data.total_applications}</div>
+                <div className="mt-1 text-xs font-semibold text-[var(--mastry-muted)]">Total Applicants</div>
+              </Link>
+              <Link href="/recruiter/pipeline" className="p-5 text-center transition hover:bg-[#F5F8FF] dark:hover:bg-[#132852]">
+                <div className="tabular-nums text-3xl font-extrabold text-[#0056C8]">{data.shortlisted}</div>
+                <div className="mt-1 text-xs font-semibold text-[var(--mastry-muted)]">Shortlisted</div>
+              </Link>
+              <Link href="/recruiter/pipeline" className="p-5 text-center transition hover:bg-[#F5F8FF] dark:hover:bg-[#132852]">
+                <div className="tabular-nums text-3xl font-extrabold text-[#138A62]">{data.selected}</div>
+                <div className="mt-1 text-xs font-semibold text-[var(--mastry-muted)]">Hired</div>
+              </Link>
+            </Card>
+          </div>
+
           {/* Recruiter Copilot Hero Banner */}
           <RoleHeroBanner
             eyebrow="MAstry Recruit"
-            title={`Welcome back, ${data.organization.name}`}
-            description="Manage verified requisitions, screen matched student resumes, move candidates through stages, and schedule interviews."
+            title={`Hiring Workspace — ${data.organization.name}`}
+            description="Post verified requisitions, screen matched student resumes, manage hiring stages, and schedule candidate interviews."
             primaryCta={{ label: "+ Post New Job", href: "/recruiter/jobs/create" }}
             secondaryCta={{ label: "Open Pipeline", href: "/recruiter/pipeline" }}
+            showMascot={false}
             badgeIcon={<BriefcaseBusiness size={38} strokeWidth={1.8} />}
-            badgeLabel="HIRING"
+            badgeLabel="RECRUIT"
             quickActions={[
-              { label: "My Jobs", href: "/recruiter/jobs", icon: <ClipboardList size={14} /> },
+              { label: "Jobs", href: "/recruiter/jobs", icon: <ClipboardList size={14} /> },
               { label: "Applicants", href: "/recruiter/applicants", icon: <Users size={14} /> },
               { label: "Interviews", href: "/recruiter/interviews", icon: <CalendarDays size={14} /> },
               { label: "Analytics", href: "/recruiter/analytics", icon: <BarChart3 size={14} /> },
             ]}
           />
 
-          {/* Job Overview 4 KPI Tiles matching mockup */}
-          <div>
-            <h2 className="mb-3 text-base font-extrabold tracking-tight">Job Overview</h2>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Link href="/recruiter/jobs" className="block">
-                <Card className="flex items-center gap-4 transition hover:border-[#0056C8]">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EFF8FF] text-[#0056C8]">
-                    <BriefcaseBusiness size={22} />
-                  </div>
-                  <div>
-                    <div className="tabular-nums text-2xl font-extrabold">{data.active_jobs}</div>
-                    <div className="text-xs font-semibold text-[var(--mastry-muted)]">Active Jobs</div>
-                  </div>
-                </Card>
-              </Link>
-
-              <Link href="/recruiter/applicants" className="block">
-                <Card className="flex items-center gap-4 transition hover:border-[#0056C8]">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EFF8FF] text-[#0297ED]">
-                    <Users size={22} />
-                  </div>
-                  <div>
-                    <div className="tabular-nums text-2xl font-extrabold">{data.total_applications}</div>
-                    <div className="text-xs font-semibold text-[var(--mastry-muted)]">Total Applicants</div>
-                  </div>
-                </Card>
-              </Link>
-
-              <Link href="/recruiter/pipeline" className="block">
-                <Card className="flex items-center gap-4 transition hover:border-[#0056C8]">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#138A62]/12 text-[#138A62]">
-                    <CheckCircle2 size={22} />
-                  </div>
-                  <div>
-                    <div className="tabular-nums text-2xl font-extrabold">{data.shortlisted}</div>
-                    <div className="text-xs font-semibold text-[var(--mastry-muted)]">Shortlisted</div>
-                  </div>
-                </Card>
-              </Link>
-
-              <Link href="/recruiter/pipeline" className="block">
-                <Card className="flex items-center gap-4 transition hover:border-[#0056C8]">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFF6E5] text-[#C47A13]">
-                    <Award size={22} />
-                  </div>
-                  <div>
-                    <div className="tabular-nums text-2xl font-extrabold">{data.selected}</div>
-                    <div className="text-xs font-semibold text-[var(--mastry-muted)]">Hired</div>
-                  </div>
-                </Card>
-              </Link>
-            </div>
-          </div>
-
-          {/* Split Workspace: Recent Applicants + Jobs (Left 2 cols) & Pipeline / Interviews / Company (Right col) */}
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="space-y-5 lg:col-span-2">
               <Card className="space-y-4">
@@ -264,7 +236,7 @@ export default function RecruiterDashboardPage() {
               <Card className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-base font-extrabold">Recent Job Requisitions</h3>
+                    <h3 className="text-base font-extrabold">Job Requisitions</h3>
                     <p className="text-xs text-[var(--mastry-muted)]">
                       {data.total_jobs} total postings · {data.active_jobs} live
                     </p>
@@ -310,7 +282,6 @@ export default function RecruiterDashboardPage() {
               </Card>
             </div>
 
-            {/* Right Column */}
             <div className="space-y-4">
               <Card className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -327,15 +298,15 @@ export default function RecruiterDashboardPage() {
                     <span className="tabular-nums font-bold">{data.interviews}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[var(--mastry-muted)]">Offers / Selected</span>
+                    <span className="text-[var(--mastry-muted)]">Hired / Selected</span>
                     <span className="tabular-nums font-bold text-[#138A62]">{data.selected}</span>
                   </div>
                 </div>
                 <Link
                   href="/recruiter/pipeline"
-                  className="block rounded-xl bg-[#EFF8FF] py-2 text-center text-xs font-bold text-[#0056C8] hover:bg-[#0056C8] hover:text-white"
+                  className="block rounded-xl bg-[#EBF2FF] py-2 text-center text-xs font-bold text-[#0056C8] hover:bg-[#0056C8] hover:text-white"
                 >
-                  Manage Kanban Pipeline →
+                  Open Hiring Pipeline →
                 </Link>
               </Card>
 
@@ -348,12 +319,12 @@ export default function RecruiterDashboardPage() {
                 </div>
                 {interviews.length === 0 ? (
                   <p className="text-xs text-[var(--mastry-muted)]">
-                    No interviews scheduled yet. Shortlist an applicant to schedule rounds.
+                    No interviews scheduled yet. Shortlist a candidate to book rounds.
                   </p>
                 ) : (
                   <div className="space-y-2">
                     {interviews.slice(0, 3).map((iv) => (
-                      <div key={iv.id} className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)]/60 p-3">
+                      <div key={iv.id} className="rounded-xl border border-[var(--mastry-border)] bg-[#F5F8FF] p-3 dark:bg-[#0B1730]">
                         <div className="text-xs font-bold text-[#0056C8]">{iv.title}</div>
                         <div className="mt-0.5 text-sm font-bold">{iv.candidate_name}</div>
                         <div className="text-xs text-[var(--mastry-muted)]">

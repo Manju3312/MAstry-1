@@ -13,29 +13,20 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 
 export function StatusBadge({ status }: { status: string }) {
   const s = (status || "").toLowerCase();
-  const isSuccess = ["verified", "published", "approved", "active", "accepted", "selected", "completed"].includes(s);
-  const isWarn = ["pending", "pending_review", "awaiting_approval", "under_review", "shortlisted", "interview", "invited", "draft"].includes(s);
+  const isSuccess = ["verified", "published", "approved", "active", "accepted", "selected", "completed", "shortlisted"].includes(s);
+  const isWarn = ["pending", "pending_review", "awaiting_approval", "under_review", "interview", "invited", "draft"].includes(s);
   const isDanger = ["rejected", "suspended", "closed", "cancelled", "submission_failed"].includes(s);
 
   const tone = isSuccess
     ? "bg-[#138A62]/12 text-[#138A62] dark:bg-emerald-500/15 dark:text-emerald-300"
     : isWarn
-      ? "bg-[#C47A13]/14 text-[#C47A13] dark:bg-amber-500/15 dark:text-amber-300"
+      ? "bg-[#0297ED]/12 text-[#0056C8] dark:bg-sky-500/15 dark:text-sky-300"
       : isDanger
         ? "bg-[#D34E5B]/12 text-[#D34E5B] dark:bg-rose-500/15 dark:text-rose-300"
-        : "bg-[#075BCC]/10 text-[#075BCC] dark:bg-sky-500/15 dark:text-sky-300";
-
-  const dot = isSuccess
-    ? "bg-[#138A62] dark:bg-emerald-400"
-    : isWarn
-      ? "bg-[#C47A13] dark:bg-amber-400"
-      : isDanger
-        ? "bg-[#D34E5B] dark:bg-rose-400"
-        : "bg-[#075BCC] dark:bg-sky-400";
+        : "bg-[#EBF2FF] text-[#0056C8] dark:bg-sky-500/15 dark:text-sky-300";
 
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${tone}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${tone}`}>
       {status.replaceAll("_", " ")}
     </span>
   );
@@ -43,8 +34,8 @@ export function StatusBadge({ status }: { status: string }) {
 
 export function CircularProgress({
   percent,
-  size = 52,
-  strokeWidth = 5,
+  size = 54,
+  strokeWidth = 5.5,
 }: {
   percent: number;
   size?: number;
@@ -56,7 +47,7 @@ export function CircularProgress({
   const dashOffset = circumference - (clamped / 100) * circumference;
 
   return (
-    <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
+    <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
         <circle
           cx={size / 2}
@@ -65,7 +56,7 @@ export function CircularProgress({
           fill="none"
           stroke="currentColor"
           strokeWidth={strokeWidth}
-          className="text-[var(--mastry-border)]"
+          className="text-[#E2E8F0] dark:text-[#1E325C]"
         />
         <circle
           cx={size / 2}
@@ -83,6 +74,60 @@ export function CircularProgress({
   );
 }
 
+export function MastryBotMascot({ size = 108 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="botBodyGrad" x1="25" y1="20" x2="95" y2="110" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#DCEBFF" />
+        </linearGradient>
+        <linearGradient id="botVisorGrad" x1="36" y1="36" x2="84" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#031B4E" />
+          <stop offset="1" stopColor="#0B2E7A" />
+        </linearGradient>
+      </defs>
+      {/* Antenna */}
+      <line x1="60" y1="10" x2="60" y2="22" stroke="#DCEBFF" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="60" cy="9" r="5" fill="#7AD9FF" />
+      {/* Ears */}
+      <rect x="20" y="38" width="9" height="18" rx="4.5" fill="#0056C8" />
+      <rect x="91" y="38" width="9" height="18" rx="4.5" fill="#0056C8" />
+      {/* Head */}
+      <rect x="27" y="21" width="66" height="46" rx="20" fill="url(#botBodyGrad)" />
+      {/* Visor */}
+      <rect x="35" y="30" width="50" height="28" rx="13" fill="url(#botVisorGrad)" />
+      {/* Glowing Eyes */}
+      <circle cx="48" cy="44" r="5" fill="#38BDF8" />
+      <circle cx="46.8" cy="42.5" r="1.6" fill="#FFFFFF" />
+      <circle cx="72" cy="44" r="5" fill="#38BDF8" />
+      <circle cx="70.8" cy="42.5" r="1.6" fill="#FFFFFF" />
+      {/* Smile */}
+      <path d="M54 50.5C56.5 53 63.5 53 66 50.5" stroke="#38BDF8" strokeWidth="2.2" strokeLinecap="round" />
+      {/* Waving left arm */}
+      <path d="M29 77C21 73 16 64 19 57" stroke="#FFFFFF" strokeWidth="9" strokeLinecap="round" />
+      <circle cx="19" cy="56" r="5.5" fill="#DCEBFF" />
+      {/* Right arm */}
+      <path d="M91 77C98 83 101 91 97 96" stroke="#DCEBFF" strokeWidth="9" strokeLinecap="round" />
+      {/* Torso */}
+      <rect x="34" y="71" width="52" height="39" rx="18" fill="url(#botBodyGrad)" />
+      {/* MAstry badge on chest */}
+      <rect x="44" y="81" width="32" height="16" rx="6" fill="#EBF2FF" />
+      <text
+        x="60"
+        y="92"
+        textAnchor="middle"
+        fill="#0056C8"
+        fontSize="8.5"
+        fontWeight="800"
+        fontFamily="Inter, sans-serif"
+      >
+        MAstry
+      </text>
+    </svg>
+  );
+}
+
 export interface HeroQuickAction {
   label: string;
   href: string;
@@ -96,6 +141,7 @@ export function RoleHeroBanner({
   primaryCta,
   secondaryCta,
   quickActions = [],
+  showMascot = true,
   badgeIcon,
   badgeLabel,
 }: {
@@ -105,32 +151,34 @@ export function RoleHeroBanner({
   primaryCta: { label: string; href: string };
   secondaryCta?: { label: string; href: string };
   quickActions?: HeroQuickAction[];
+  showMascot?: boolean;
   badgeIcon?: ReactNode;
   badgeLabel?: string;
 }) {
   return (
     <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#031B4E] via-[#0056C8] to-[#0297ED] p-6 text-white shadow-[var(--mastry-shadow-md)] sm:p-7">
       <div
-        className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-white/10 blur-2xl"
+        className="pointer-events-none absolute -right-14 -top-14 h-64 w-64 rounded-full bg-white/10 blur-2xl"
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute -bottom-16 right-40 h-44 w-44 rounded-full bg-[#7AD9FF]/15 blur-2xl"
+        className="pointer-events-none absolute -bottom-16 right-44 h-48 w-48 rounded-full bg-[#7AD9FF]/20 blur-2xl"
         aria-hidden="true"
       />
-      <div className="relative grid items-center gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7">
+
+      <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+        <div className="max-w-xl">
           {eyebrow && (
-            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold tracking-wide text-[#DFF2FF] backdrop-blur-sm">
+            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold tracking-wide text-[#EBF2FF] backdrop-blur-sm">
               {eyebrow}
             </div>
           )}
-          <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl">{title}</h2>
-          <p className="mt-1.5 max-w-xl text-sm text-[#DFF2FF]">{description}</p>
-          <div className="mt-5 flex flex-wrap items-center gap-2.5">
+          <h2 className="text-2xl font-extrabold tracking-tight sm:text-[28px]">{title}</h2>
+          <p className="mt-2 text-sm leading-relaxed text-[#EBF2FF]">{description}</p>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             <Link
               href={primaryCta.href}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#031B4E] shadow-sm transition hover:bg-[#EFF8FF]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-5 py-2.5 text-xs font-extrabold text-[#031B4E] shadow-sm transition hover:bg-[#EBF2FF]"
             >
               {primaryCta.label} →
             </Link>
@@ -145,24 +193,31 @@ export function RoleHeroBanner({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 lg:col-span-5 lg:justify-end">
-          {badgeIcon && (
-            <div className="hidden h-24 w-24 shrink-0 flex-col items-center justify-center rounded-2xl border border-white/20 bg-white/12 text-white shadow-inner backdrop-blur-md sm:flex">
-              {badgeIcon}
-              {badgeLabel && (
-                <span className="mt-1 text-[10px] font-extrabold tracking-wider text-[#DFF2FF]">
-                  {badgeLabel}
-                </span>
-              )}
+        <div className="flex flex-wrap items-center gap-4 lg:justify-end">
+          {showMascot ? (
+            <div className="hidden shrink-0 drop-shadow-md sm:block">
+              <MastryBotMascot size={114} />
             </div>
+          ) : (
+            badgeIcon && (
+              <div className="hidden h-24 w-24 shrink-0 flex-col items-center justify-center rounded-2xl border border-white/25 bg-white/15 text-white backdrop-blur-md sm:flex">
+                {badgeIcon}
+                {badgeLabel && (
+                  <span className="mt-1 text-[10px] font-extrabold tracking-wider text-[#EBF2FF]">
+                    {badgeLabel}
+                  </span>
+                )}
+              </div>
+            )
           )}
+
           {quickActions.length > 0 && (
-            <div className="grid w-full grid-cols-2 gap-2.5 sm:w-auto sm:min-w-[260px]">
+            <div className="grid w-full grid-cols-2 gap-2.5 sm:w-auto sm:grid-cols-1 sm:min-w-[168px]">
               {quickActions.map((qa) => (
                 <Link
                   key={qa.href + qa.label}
                   href={qa.href}
-                  className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/95 px-3 py-2.5 text-xs font-bold text-[#0F172A] shadow-sm transition hover:-translate-y-0.5 hover:bg-white"
+                  className="flex items-center gap-2.5 rounded-xl border border-white/30 bg-white/95 px-3.5 py-2 text-xs font-bold text-[#0F172A] shadow-sm transition hover:-translate-x-0.5 hover:bg-white"
                 >
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#EBF2FF] text-[#0056C8]">
                     {qa.icon}
@@ -189,7 +244,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mastry-border)] bg-[var(--mastry-card)] px-6 py-12 text-center shadow-[var(--mastry-shadow-sm)]">
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--mastry-light-blue)] text-sm font-extrabold text-[#075BCC]">
+      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--mastry-light-blue)] text-sm font-extrabold text-[#0056C8]">
         M
       </div>
       <h3 className="text-base font-bold text-[var(--mastry-text)]">{title}</h3>
@@ -203,7 +258,7 @@ export function LoadingBlock({ label = "Loading..." }: { label?: string }) {
   return (
     <div className="space-y-3 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-6 shadow-[var(--mastry-shadow-sm)]">
       <div className="flex items-center gap-2.5 text-sm font-medium text-[var(--mastry-muted)]">
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#075BCC] border-t-transparent" />
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0056C8] border-t-transparent" />
         {label}
       </div>
       <div className="grid gap-2.5 sm:grid-cols-3">
