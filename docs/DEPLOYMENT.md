@@ -31,3 +31,24 @@ Use [vercel.json](file:///c:/Users/manju/OneDrive/MAstry-Complete-Platform/infra
 - Configure `JWT_SECRET` (minimum 32 random characters) and `RAZORPAY_WEBHOOK_SECRET`.
 - Restrict `WEB_ORIGIN` to the production Vercel / custom Cloudflare domain.
 - Verify live readiness with `python infrastructure/monitoring/health_probe.py`.
+
+## 5. Verify the deployed API and real profile persistence
+
+After the Render web service has deployed, copy its exact public service origin
+from the Render dashboard (do not guess the hostname). In PowerShell:
+
+```powershell
+$env:API_BASE_URL = "https://YOUR-EXACT-RENDER-API-HOST"
+$env:MASTRY_SMOKE_TOKEN = Read-Host "Paste a JWT for a student test account"
+uv run python infrastructure/scripts/smoke_production_api.py
+```
+
+The script verifies that `/health` reports a healthy PostgreSQL connection
+targeting the configured Supabase project. With a student JWT, it also performs
+an authenticated `PUT /api/v1/profiles/me`, reads the saved JSON back, then
+restores the original `social_links` value and verifies the restoration.
+The JWT is read from the environment and is never printed. Do not commit it or
+paste it into source control.
+
+Without `MASTRY_SMOKE_TOKEN`, the script runs the health/database checks and
+skips the authenticated profile test.
