@@ -221,3 +221,139 @@ def test_recruiter_campus_consent_and_admin_governance():
         assert client.post(f"/api/v1/admin/reports/{rep.json()['id']}/resolve", headers=admin_headers, json={"status": "resolved", "note": "Verified"}).status_code == 200
         assert client.get("/api/v1/admin/communities", headers=admin_headers).status_code == 200
         assert client.get("/api/v1/admin/subscriptions", headers=admin_headers).status_code == 200
+
+
+def test_student_profile_update_is_persisted_and_read_back():
+    """Regression: the profile editor must persist profile, student, and skills fields."""
+    with TestClient(app) as client:
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "student@mastry.in", "password": "Demo@12345"},
+        )
+        assert login.status_code == 200
+        headers = _auth(login.json()["access_token"])
+
+        payload = {
+            "full_name": f"Profile Save QA {os.getpid()}",
+            "phone": "+919876543210",
+            "college_name": "MAstry QA Institute",
+            "headline": "Backend persistence regression test",
+            "bio": "Profile save test record.",
+            "degree": "B.Tech",
+            "branch": "Computer Science",
+            "current_year": "Final Year",
+            "graduation_year": 2027,
+            "cgpa": 8.4,
+            "preferred_roles": ["AI Engineer", "Backend Engineer"],
+            "preferred_locations": ["Hyderabad", "Remote"],
+            "work_arrangement": "hybrid",
+            "experience_months": 6,
+            "visibility": "public",
+            "onboarding_completed": True,
+            "onboarding_step": 4,
+            "social_links": {"github": "https://github.com/example"},
+            "skills": ["Python", "FastAPI", "PostgreSQL"],
+        }
+
+        saved = client.put("/api/v1/profiles/me", headers=headers, json=payload)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["full_name"] == payload["full_name"]
+
+        reloaded = client.get("/api/v1/profiles/me", headers=headers)
+        assert reloaded.status_code == 200, reloaded.text
+        data = reloaded.json()
+        for key in (
+            "full_name", "phone", "college_name", "headline", "bio", "degree",
+            "branch", "current_year", "graduation_year", "preferred_roles",
+            "preferred_locations", "work_arrangement", "experience_months",
+            "visibility", "onboarding_completed", "onboarding_step", "social_links",
+        ):
+            assert data[key] == payload[key], f"{key} was not persisted"
+        assert set(data["skills"]) == set(payload["skills"])
+
+
+def test_backend_reuses_memberships_created_by_postgres_owner_triggers():
+    """Simulate the live DB owner triggers and ensure API writes do not duplicate rows."""
+    from sqlalchemy import event
+    from fastapi.testclient import TestClient
+    from app.core.database import SessionLocal
+    from app.models.entities import (
+        Community,
+        CommunityMember,
+        Organization,
+        OrganizationMember,
+    )
+
+    def create_org_owner(_mapper, connection, target):
+        connection.execute(
+            OrganizationMember.__table__.insert().values(
+                organization_id=target.id,
+                user_id=target.created_by,
+                role="owner",
+                status="active",
+            )
+        )
+
+    def create_community_owner(_mapper, connection, target):
+        connection.execute(
+            CommunityMember.__table__.insert().values(
+                community_id=target.id,
+                user_id=target.created_by,
+                role_name="owner",
+            )
+        )
+
+    event.listen(Organization, "after_insert", create_org_owner)
+    event.listen(Community, "after_insert", create_community_owner)
+    try:
+        with TestClient(app) as client:
+            email = f"org-trigger-{os.getpid()}@mastry-corp.example"
+            signup = client.post(
+                "/api/v1/auth/signup",
+                json={
+                    "full_name": "Trigger QA Recruiter",
+                    "email": email,
+                    "password": "StrongPassword!1",
+                    "account_type": "employer",
+                    "accepted_terms": True,
+                    "organization_name": "MAstry Trigger QA",
+                },
+            )
+            assert signup.status_code == 201, signup.text
+            token = signup.json()["access_token"]
+            headers = _auth(token)
+            user_id = signup.json()["user"]["id"]
+
+            with SessionLocal() as db:
+                org = db.query(Organization).filter_by(created_by=user_id).order_by(Organization.created_at.desc()).first()
+                assert org is not None
+                org_memberships = db.query(OrganizationMember).filter_by(
+                    organization_id=org.id,
+                    user_id=user_id,
+                ).all()
+                assert len(org_memberships) == 1
+                assert org_memberships[0].role == "employer_admin"
+                assert org_memberships[0].status == "pending"
+
+            created = client.post(
+                "/api/v1/communities",
+                headers=headers,
+                json={
+                    "name": f"Trigger QA Community {os.getpid()}",
+                    "description": "Database trigger idempotency test.",
+                    "category": "Technology",
+                    "visibility": "public",
+                },
+            )
+            assert created.status_code == 201, created.text
+            with SessionLocal() as db:
+                comm = db.query(Community).filter_by(id=created.json()["id"]).one()
+                members = db.query(CommunityMember).filter_by(
+                    community_id=comm.id,
+                    user_id=user_id,
+                ).all()
+                assert len(members) == 1
+                assert members[0].role_name == "owner"
+    finally:
+        event.remove(Organization, "after_insert", create_org_owner)
+        event.remove(Community, "after_insert", create_community_owner)
