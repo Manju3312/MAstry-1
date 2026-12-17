@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Compass, Hash, MessageSquare, Plus, Users } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { Card, EmptyState, LoadingBlock, StatusBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
@@ -61,22 +62,22 @@ export default function CommunityHomePage() {
         <div className="flex flex-wrap gap-2">
           <Link
             href="/community/explore"
-            className="rounded-xl border border-[var(--mastry-border)] px-4 py-2 text-xs font-semibold hover:border-[#075BCC]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-4 py-2 text-xs font-bold hover:border-[#0056C8]"
           >
-            Explore All Communities
+            <Compass size={14} className="text-[#0056C8]" /> Explore Communities
           </Link>
           <Link
             href="/messages"
-            className="rounded-xl border border-[var(--mastry-border)] px-4 py-2 text-xs font-semibold hover:border-[#075BCC]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-4 py-2 text-xs font-bold hover:border-[#0056C8]"
           >
-            Direct Messages
+            <MessageSquare size={14} className="text-[#0056C8]" /> Direct Messages
           </Link>
         </div>
         <Link
           href="/community/create"
-          className="rounded-xl bg-[#075BCC] px-4 py-2 text-xs font-semibold text-white hover:bg-[#071B4B]"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#031B4E]"
         >
-          + Create Community
+          <Plus size={14} /> Create Community
         </Link>
       </div>
 
@@ -91,9 +92,9 @@ export default function CommunityHomePage() {
       ) : communities.length === 0 ? (
         <EmptyState
           title="No communities available yet"
-          description="Create the first community server for your campus or tech stack."
+          description="Create the first community server for your campus or technical cohort."
           action={
-            <Link href="/community/create" className="rounded-xl bg-[#075BCC] px-4 py-2 text-sm font-semibold text-white">
+            <Link href="/community/create" className="rounded-xl bg-[#0056C8] px-4 py-2 text-sm font-bold text-white">
               Create Community
             </Link>
           }
@@ -102,31 +103,45 @@ export default function CommunityHomePage() {
         <div className="space-y-6">
           {joined.length > 0 && (
             <section>
-              <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[var(--mastry-muted)]">
-                Your Joined Servers
+              <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-[var(--mastry-muted)]">
+                My Communities ({joined.length})
               </h2>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {joined.map((c) => (
-                  <Card key={c.id} className="flex flex-col justify-between gap-4">
+                  <Card key={c.id} className="flex flex-col justify-between gap-4 transition hover:border-[#0056C8]">
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#075BCC]">{c.category}</span>
+                        <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#EFF8FF] px-2.5 py-1 text-[11px] font-bold text-[#0056C8]">
+                          <Users size={12} /> {c.category}
+                        </span>
                         <StatusBadge status={c.visibility} />
                       </div>
-                      <h3 className="mt-1 text-base font-bold">{c.name}</h3>
-                      <p className="mt-1 text-xs text-[var(--mastry-muted)]">
-                        {c.description || "Student career community"}
+                      <h3 className="mt-3 text-base font-extrabold">{c.name}</h3>
+                      <p className="mt-1 line-clamp-2 text-xs text-[var(--mastry-muted)]">
+                        {c.description || "Student peer server and placement prep hub"}
                       </p>
-                      <p className="mt-2 text-xs text-[var(--mastry-muted)]">
-                        {c.members_count} members • {c.channels.length} channels
-                      </p>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {c.channels.slice(0, 3).map((ch) => (
+                          <span
+                            key={ch.id}
+                            className="inline-flex items-center gap-0.5 rounded-md bg-[var(--mastry-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--mastry-muted)]"
+                          >
+                            <Hash size={10} /> {ch.slug}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <Link
-                      href={`/community/${c.id}`}
-                      className="rounded-xl bg-[#075BCC] px-4 py-2 text-center text-xs font-semibold text-white hover:bg-[#071B4B]"
-                    >
-                      Open Channels
-                    </Link>
+                    <div className="flex items-center justify-between border-t border-[var(--mastry-border)] pt-3">
+                      <span className="tabular-nums text-xs font-semibold text-[var(--mastry-muted)]">
+                        {c.members_count} members
+                      </span>
+                      <Link
+                        href={`/community/${c.id}`}
+                        className="rounded-xl bg-[#0056C8] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#031B4E]"
+                      >
+                        Open Channels
+                      </Link>
+                    </div>
                   </Card>
                 ))}
               </div>
@@ -134,33 +149,38 @@ export default function CommunityHomePage() {
           )}
 
           <section>
-            <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[var(--mastry-muted)]">
+            <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-[var(--mastry-muted)]">
               All Accessible Communities
             </h2>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {communities.map((c) => (
-                <Card key={c.id} className="flex flex-col justify-between gap-4">
+                <Card key={c.id} className="flex flex-col justify-between gap-4 transition hover:border-[#0056C8]">
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#075BCC]">{c.category}</span>
+                      <span className="rounded-lg bg-[#EFF8FF] px-2.5 py-1 text-[11px] font-bold text-[#0056C8]">
+                        {c.category}
+                      </span>
                       <StatusBadge status={c.visibility} />
                     </div>
-                    <h3 className="mt-1 text-base font-bold">{c.name}</h3>
-                    <p className="mt-1 text-xs text-[var(--mastry-muted)]">{c.description}</p>
+                    <h3 className="mt-3 text-base font-extrabold">{c.name}</h3>
+                    <p className="mt-1 line-clamp-2 text-xs text-[var(--mastry-muted)]">
+                      {c.description || "Verified peer learning community"}
+                    </p>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-[var(--mastry-muted)]">{c.members_count} members</span>
+                  <div className="flex items-center justify-between gap-2 border-t border-[var(--mastry-border)] pt-3">
+                    <span className="tabular-nums text-xs text-[var(--mastry-muted)]">{c.members_count} members</span>
                     {c.is_member ? (
                       <Link
                         href={`/community/${c.id}`}
-                        className="rounded-xl border border-[#075BCC] px-3 py-1.5 text-xs font-semibold text-[#075BCC]"
+                        className="rounded-xl border border-[#0056C8] px-3.5 py-1.5 text-xs font-bold text-[#0056C8] hover:bg-[#EFF8FF]"
                       >
                         Enter
                       </Link>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => void join(c.id)}
-                        className="rounded-xl bg-[#075BCC] px-3 py-1.5 text-xs font-semibold text-white"
+                        className="rounded-xl bg-[#0056C8] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#031B4E]"
                       >
                         Join Server
                       </button>

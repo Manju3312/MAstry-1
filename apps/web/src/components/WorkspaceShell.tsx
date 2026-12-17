@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Bell,
   BookOpen,
@@ -18,6 +18,7 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  Plus,
   Search,
   Settings,
   ShieldCheck,
@@ -38,31 +39,32 @@ const NAV_MAP: Record<WorkspaceArea, Array<{ label: string; href: string; icon: 
   student: [
     { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { label: "Find Jobs", href: "/dashboard/jobs", icon: Search },
+    { label: "Opportunities", href: "/dashboard/opportunities", icon: Sparkles },
     { label: "AI Career Agent", href: "/dashboard/ai-agent", icon: Bot },
     { label: "Resume Center", href: "/dashboard/resume", icon: FileText },
     { label: "Applications", href: "/dashboard/applications", icon: ClipboardList },
-    { label: "Opportunities", href: "/dashboard/opportunities", icon: Sparkles },
-    { label: "Saved Jobs", href: "/dashboard/saved-jobs", icon: BriefcaseBusiness },
-    { label: "Mock Interviews", href: "/dashboard/interviews", icon: CalendarDays },
-    { label: "Career Growth", href: "/dashboard/growth", icon: TrendingUp },
-    { label: "Communities", href: "/community", icon: Users },
+    { label: "Community", href: "/community", icon: Users },
     { label: "Messages", href: "/messages", icon: MessageSquare },
+    { label: "Career Growth", href: "/dashboard/growth", icon: TrendingUp },
+    { label: "Mock Interviews", href: "/dashboard/interviews", icon: CalendarDays },
+    { label: "Saved Jobs", href: "/dashboard/saved-jobs", icon: BriefcaseBusiness },
     { label: "Profile", href: "/dashboard/profile", icon: UserRound },
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
   ],
   recruiter: [
-    { label: "Hiring Overview", href: "/recruiter/dashboard", icon: LayoutDashboard },
-    { label: "Post a Job", href: "/recruiter/jobs/create", icon: BriefcaseBusiness },
-    { label: "My Jobs", href: "/recruiter/jobs", icon: ClipboardList },
+    { label: "Dashboard", href: "/recruiter/dashboard", icon: LayoutDashboard },
+    { label: "Jobs", href: "/recruiter/jobs", icon: ClipboardList },
+    { label: "Post a Job", href: "/recruiter/jobs/create", icon: Plus },
     { label: "Applicants", href: "/recruiter/applicants", icon: Users },
-    { label: "Pipeline", href: "/recruiter/pipeline", icon: TrendingUp },
+    { label: "Hiring Pipeline", href: "/recruiter/pipeline", icon: TrendingUp },
     { label: "Interviews", href: "/recruiter/interviews", icon: CalendarDays },
-    { label: "Company", href: "/recruiter/company", icon: Building2 },
     { label: "Analytics", href: "/recruiter/analytics", icon: BookOpen },
-    { label: "Team & Settings", href: "/recruiter/settings", icon: Settings },
+    { label: "Company Profile", href: "/recruiter/company", icon: Building2 },
+    { label: "Team", href: "/recruiter/team", icon: UserRound },
+    { label: "Settings", href: "/recruiter/settings", icon: Settings },
   ],
   campus: [
-    { label: "Campus Hub", href: "/campus/dashboard", icon: LayoutDashboard },
+    { label: "Dashboard", href: "/campus/dashboard", icon: LayoutDashboard },
     { label: "Students", href: "/campus/students", icon: Users },
     { label: "Opportunities", href: "/campus/opportunities", icon: BriefcaseBusiness },
     { label: "Placements", href: "/campus/placements", icon: GraduationCap },
@@ -71,15 +73,16 @@ const NAV_MAP: Record<WorkspaceArea, Array<{ label: string; href: string; icon: 
     { label: "Settings", href: "/campus/settings", icon: Settings },
   ],
   admin: [
-    { label: "Admin Home", href: "/admin", icon: LayoutDashboard },
+    { label: "Overview", href: "/admin", icon: LayoutDashboard },
     { label: "Verifications", href: "/admin/verification", icon: ShieldCheck },
     { label: "Organizations", href: "/admin/organizations", icon: Building2 },
     { label: "Job Moderation", href: "/admin/jobs", icon: BriefcaseBusiness },
     { label: "Users", href: "/admin/users", icon: Users },
     { label: "Communities", href: "/admin/communities", icon: MessageSquare },
-    { label: "Reports", href: "/admin/reports", icon: ClipboardList },
+    { label: "Moderation Queue", href: "/admin/moderation", icon: ClipboardList },
+    { label: "Reports", href: "/admin/reports", icon: FileText },
     { label: "Subscriptions", href: "/admin/subscriptions", icon: Sparkles },
-    { label: "Audit Logs", href: "/admin/audit-logs", icon: FileText },
+    { label: "Audit Logs", href: "/admin/audit-logs", icon: BookOpen },
     { label: "Settings", href: "/admin/settings", icon: Settings },
   ],
 };
@@ -98,6 +101,33 @@ function areaHomeHref(area: WorkspaceArea): string {
   return "/dashboard";
 }
 
+function subBrandForArea(area: WorkspaceArea): string | undefined {
+  if (area === "recruiter") return "Recruit";
+  if (area === "campus") return "Campus";
+  if (area === "admin") return "Admin";
+  return undefined;
+}
+
+function searchConfigForArea(area: WorkspaceArea): { placeholder: string; route: string } {
+  if (area === "recruiter") return { placeholder: "Search applicants or jobs...", route: "/recruiter/applicants" };
+  if (area === "campus") return { placeholder: "Search consented students or drives...", route: "/campus/students" };
+  if (area === "admin") return { placeholder: "Search users, orgs, or reports...", route: "/admin/users" };
+  return { placeholder: "Search jobs, internships, companies...", route: "/dashboard/jobs" };
+}
+
+function roleLabel(accountType?: string): string {
+  if (accountType === "admin") return "Platform Admin";
+  if (accountType === "institution") return "Placement Officer";
+  if (accountType === "recruiter" || accountType === "employer") return "Employer & Recruiter";
+  return "Student Account";
+}
+
+function initialsFromName(name: string): string {
+  const parts = (name || "M").trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
 export function WorkspaceShell({
   area,
   title,
@@ -112,10 +142,12 @@ export function WorkspaceShell({
   const pathname = usePathname();
   const router = useRouter();
   const { dark, toggle } = useTheme();
+  const searchRef = useRef<HTMLInputElement>(null);
   const [user, setUser] = useState<{ full_name: string; email: string; account_type?: string } | null>(null);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [searchTerm, setSearchTerm] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -137,6 +169,17 @@ export function WorkspaceShell({
     };
   }, [router]);
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   async function signOut() {
     await apiFetch("/api/v1/auth/logout", { method: "POST" }).catch(() => undefined);
     clearSessionToken();
@@ -145,7 +188,7 @@ export function WorkspaceShell({
 
   if (checking) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-[var(--mastry-muted)]">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--mastry-bg)] text-sm font-medium text-[var(--mastry-muted)]">
         Loading MAstry™ workspace...
       </div>
     );
@@ -157,84 +200,201 @@ export function WorkspaceShell({
   const effectiveArea = isSharedRoute ? userArea : area;
   const roleMismatch = !isSharedRoute && userArea !== area;
   const navItems = NAV_MAP[effectiveArea];
+  const primaryNav = navItems.filter((item) => item.label !== "Settings");
+  const settingsNav = navItems.find((item) => item.label === "Settings");
+  const searchCfg = searchConfigForArea(effectiveArea);
+  const notificationsHref =
+    effectiveArea === "student" ? "/dashboard/notifications" : areaHomeHref(effectiveArea);
+
+  function submitSearch(e: FormEvent) {
+    e.preventDefault();
+    const q = searchTerm.trim();
+    if (!q) {
+      router.push(searchCfg.route);
+      return;
+    }
+    router.push(`${searchCfg.route}?q=${encodeURIComponent(q)}`);
+  }
 
   return (
     <div className="flex min-h-screen bg-[var(--mastry-bg)]">
-      <aside className={`fixed inset-y-0 left-0 z-40 w-64 border-r border-[var(--mastry-border)] bg-[var(--mastry-card)] transition-transform lg:static lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="flex items-center justify-between border-b border-[var(--mastry-border)] px-4 py-4">
-          <Link href="/"><BrandLogo /></Link>
-          <button type="button" onClick={() => setOpen(false)} className="lg:hidden"><X size={18} /></button>
+      {open && (
+        <button
+          type="button"
+          aria-label="Close navigation menu"
+          onClick={() => setOpen(false)}
+          className="fixed inset-0 z-30 bg-[#031B4E]/35 backdrop-blur-[1px] lg:hidden"
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[var(--mastry-border)] bg-[var(--mastry-card)] transition-transform lg:static lg:translate-x-0 ${
+          open ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex items-center justify-between px-4 py-4">
+          <Link href="/">
+            <BrandLogo subBrand={subBrandForArea(effectiveArea)} />
+          </Link>
+          <button type="button" onClick={() => setOpen(false)} className="rounded-lg p-1 text-[var(--mastry-muted)] lg:hidden">
+            <X size={18} />
+          </button>
         </div>
-        <div className="mx-3 mt-3 rounded-xl bg-[var(--mastry-light-blue)] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#075BCC] dark:text-[#7CC4FF]">
-          {effectiveArea} Workspace
-        </div>
-        <nav className="max-h-[calc(100vh-195px)] space-y-1 overflow-y-auto p-3">
-          {navItems.map((item) => {
+
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
+          {primaryNav.map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href || (item.href !== "/dashboard" && item.href !== "/admin" && pathname.startsWith(item.href + "/"));
+            const active =
+              pathname === item.href ||
+              (item.href !== "/dashboard" &&
+                item.href !== "/admin" &&
+                item.href !== "/recruiter/dashboard" &&
+                item.href !== "/campus/dashboard" &&
+                pathname.startsWith(item.href + "/"));
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setOpen(false)}
-                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
                   active
-                    ? "bg-[#075BCC] text-white"
-                    : "text-[var(--mastry-muted)] hover:bg-[var(--mastry-light-blue)] hover:text-[#075BCC]"
+                    ? "bg-[#0056C8] font-semibold text-white shadow-sm"
+                    : "text-[var(--mastry-muted)] hover:bg-[var(--mastry-light-blue)] hover:text-[#0056C8]"
                 }`}
               >
-                <Icon size={16} />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-2.5">
+                  <Icon size={17} />
+                  <span>{item.label}</span>
+                </span>
+                {item.href === "/messages" && unread > 0 && (
+                  <span
+                    className={`tabular-nums rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      active ? "bg-white text-[#0056C8]" : "bg-[#0056C8] text-white"
+                    }`}
+                  >
+                    {unread}
+                  </span>
+                )}
               </Link>
             );
           })}
         </nav>
-        <div className="border-t border-[var(--mastry-border)] p-3">
-          <div className="mb-2 px-2">
-            <div className="truncate text-xs font-bold">{user.full_name}</div>
-            <div className="truncate text-[11px] text-[var(--mastry-muted)]">{user.email}</div>
+
+        <div className="space-y-2 border-t border-[var(--mastry-border)] p-3">
+          {settingsNav && (
+            <Link
+              href={settingsNav.href}
+              onClick={() => setOpen(false)}
+              className={`flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+                pathname === settingsNav.href
+                  ? "bg-[#0056C8] font-semibold text-white"
+                  : "text-[var(--mastry-muted)] hover:bg-[var(--mastry-light-blue)] hover:text-[#0056C8]"
+              }`}
+            >
+              <Settings size={16} />
+              <span>Settings</span>
+            </Link>
+          )}
+
+          <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)]/60 p-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#031B4E] to-[#0056C8] text-xs font-extrabold text-white">
+              {initialsFromName(user.full_name)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-bold text-[var(--mastry-text)]">{user.full_name}</div>
+              <div className="truncate text-[11px] text-[var(--mastry-muted)]">{roleLabel(user.account_type)}</div>
+            </div>
           </div>
+
           <div className="flex gap-2">
             <Link
               href="/"
-              className="flex-1 rounded-xl border border-[var(--mastry-border)] px-2.5 py-2 text-center text-xs font-semibold text-[var(--mastry-muted)] hover:border-[#075BCC] hover:text-[#075BCC]"
+              className="flex-1 rounded-xl border border-[var(--mastry-border)] px-2.5 py-1.5 text-center text-xs font-semibold text-[var(--mastry-muted)] hover:border-[#0056C8] hover:text-[#0056C8]"
             >
               Website
             </Link>
             <button
               type="button"
               onClick={() => void signOut()}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#D34E5B] hover:bg-[#D34E5B]/10"
+              className="flex flex-1 items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[#D34E5B] hover:bg-[#D34E5B]/10"
             >
-              <LogOut size={14} /> Sign out
+              <LogOut size={13} /> Sign out
             </button>
           </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-[var(--mastry-border)] bg-[var(--mastry-card)]/95 px-4 py-3 backdrop-blur sm:px-6">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setOpen(true)} className="rounded-xl border border-[var(--mastry-border)] p-2 lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[var(--mastry-border)] bg-[var(--mastry-card)]/95 px-4 py-3 backdrop-blur sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label="Open menu"
+              className="rounded-xl border border-[var(--mastry-border)] p-2 lg:hidden"
+            >
               <Menu size={18} />
             </button>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight">{title}</h1>
-              {subtitle && <p className="text-xs text-[var(--mastry-muted)]">{subtitle}</p>}
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{title}</h1>
+              {subtitle && <p className="hidden truncate text-xs text-[var(--mastry-muted)] sm:block">{subtitle}</p>}
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {area === "student" && (
+
+          <form
+            onSubmit={submitSearch}
+            className="hidden max-w-md flex-1 items-center gap-2 rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-1.5 transition focus-within:border-[#0056C8] md:flex"
+          >
+            <Search size={15} className="shrink-0 text-[var(--mastry-muted)]" />
+            <input
+              ref={searchRef}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={searchCfg.placeholder}
+              className="w-full bg-transparent text-xs text-[var(--mastry-text)] outline-none placeholder:text-[var(--mastry-muted)]"
+            />
+            <kbd className="rounded-md border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--mastry-muted)]">
+              ⌘K
+            </kbd>
+          </form>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {effectiveArea === "student" && (
               <Link
                 href="/dashboard/ai-agent"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#075BCC] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#071B4B]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
               >
-                <Bot size={14} /> AI Career Agent
+                <Bot size={14} /> <span className="hidden sm:inline">AI Career Agent</span>
               </Link>
             )}
+            {effectiveArea === "recruiter" && (
+              <Link
+                href="/recruiter/jobs/create"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
+              >
+                <Plus size={14} /> <span className="hidden sm:inline">Post New Job</span>
+              </Link>
+            )}
+            {effectiveArea === "campus" && (
+              <Link
+                href="/campus/placements"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
+              >
+                <GraduationCap size={14} /> <span className="hidden sm:inline">Placement Drives</span>
+              </Link>
+            )}
+            {effectiveArea === "admin" && (
+              <Link
+                href="/admin/verification"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0056C8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#031B4E]"
+              >
+                <ShieldCheck size={14} /> <span className="hidden sm:inline">Review Queue</span>
+              </Link>
+            )}
+
             <Link
-              href="/dashboard/notifications"
-              className="relative rounded-xl border border-[var(--mastry-border)] p-2 text-[var(--mastry-muted)] hover:bg-[var(--mastry-light-blue)]"
+              href={notificationsHref}
+              className="relative rounded-xl border border-[var(--mastry-border)] p-2 text-[var(--mastry-muted)] transition hover:bg-[var(--mastry-light-blue)] hover:text-[#0056C8]"
               aria-label="Notifications"
             >
               <Bell size={16} />
@@ -244,16 +404,26 @@ export function WorkspaceShell({
                 </span>
               )}
             </Link>
+
             <button
               type="button"
               onClick={toggle}
               aria-label="Toggle theme"
-              className="rounded-xl border border-[var(--mastry-border)] p-2 text-[var(--mastry-muted)] hover:bg-[var(--mastry-light-blue)]"
+              className="rounded-xl border border-[var(--mastry-border)] p-2 text-[var(--mastry-muted)] transition hover:bg-[var(--mastry-light-blue)] hover:text-[#0056C8]"
             >
               {dark ? <Sun size={16} /> : <Moon size={16} />}
             </button>
+
+            <Link
+              href={effectiveArea === "student" ? "/dashboard/profile" : areaHomeHref(effectiveArea)}
+              className="hidden h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#031B4E] to-[#0056C8] text-[11px] font-extrabold text-white sm:flex"
+              title={user.full_name}
+            >
+              {initialsFromName(user.full_name)}
+            </Link>
           </div>
         </header>
+
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">
           {roleMismatch ? (
             <div className="mx-auto max-w-lg rounded-2xl border border-[#C47A13]/30 bg-[var(--mastry-card)] p-6 text-center shadow-sm">
@@ -264,7 +434,7 @@ export function WorkspaceShell({
               </p>
               <Link
                 href={areaHomeHref(userArea)}
-                className="mt-4 inline-flex rounded-xl bg-[#075BCC] px-4 py-2 text-xs font-bold text-white hover:bg-[#071B4B]"
+                className="mt-4 inline-flex rounded-xl bg-[#0056C8] px-4 py-2 text-xs font-bold text-white hover:bg-[#031B4E]"
               >
                 Open My {userArea} Workspace
               </Link>
