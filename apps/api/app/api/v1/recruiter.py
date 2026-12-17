@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from pathlib import Path
+from uuid import uuid4
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from app.auth.dependencies import get_member_org, require_roles, require_verified_org
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import validate_role_email
+from app.integrations.supabase_client import upload_private_object
 from app.models.entities import (
     Application,
     ApplicationAnswer,
@@ -18,6 +22,7 @@ from app.models.entities import (
     Job,
     JobSkill,
     JobStatusHistory,
+    JobVerification,
     Notification,
     Organization,
     OrganizationMember,
@@ -29,7 +34,13 @@ from app.models.entities import (
     StudentProfile,
     UserSkill,
 )
-from app.schemas.payloads import CompanyUpdateRequest, JobCreateRequest, OrgVerificationRequest, StageUpdateRequest
+from app.schemas.payloads import (
+    CompanyUpdateRequest,
+    JobCreateRequest,
+    JobUpdateRequest,
+    OrgVerificationRequest,
+    StageUpdateRequest,
+)
 
 router = APIRouter(prefix="/recruiter", tags=["recruiter"])
 
@@ -157,9 +168,111 @@ def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles(
         if s.strip():
             db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=False))
     db.add(JobStatusHistory(job_id=job.id, previous_status=None, new_status=initial_status, changed_by=user.id, note="Created by recruiter"))
+    if payload.submit_for_review:
+        db.add(
+            JobVerification(
+                job_id=job.id,
+                submitted_by=user.id,
+                status="pending",
+                verification_method="native_submission",
+                note="Submitted on job creation",
+            )
+        )
     db.add(AuditLog(actor_user_id=user.id, action="recruiter_job_created", resource_type="job", resource_id=job.id))
     db.commit()
     return {"id": job.id, "title": job.title, "status": job.status, "verification_status": job.verification_status}
+
+
+@router.patch("/jobs/{job_id}")
+def update_recruiter_job(
+    job_id: str,
+    payload: JobUpdateRequest,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+
+    for field in (
+        "title", "description", "responsibilities", "education_criteria",
+        "employment_type", "work_mode", "city", "state", "country",
+        "experience_min_months", "experience_max_months", "salary_min",
+        "salary_max", "graduation_years", "eligibility_rules",
+        "application_channel", "external_url",
+    ):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(job, field, val.strip() if isinstance(val, str) else val)
+
+    if payload.required_skills is not None or payload.preferred_skills is not None:
+        db.query(JobSkill).filter_by(job_id=job.id).delete()
+        for s in (payload.required_skills or []):
+            if s.strip():
+                db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=True))
+        for s in (payload.preferred_skills or []):
+            if s.strip():
+                db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=False))
+
+    # Editing an approved/published or rejected job requires re-verification; recruiter cannot self-publish.
+    if job.status == "published" or job.verification_status in {"verified", "rejected", "changes_requested"}:
+        prev = job.status
+        job.status = "pending_review"
+        job.verification_status = "pending"
+        db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status="pending_review", changed_by=user.id, note="Edited; re-queued for verification"))
+
+    db.add(AuditLog(actor_user_id=user.id, action="recruiter_job_updated", resource_type="job", resource_id=job.id))
+    db.commit()
+    return {"id": job.id, "title": job.title, "status": job.status, "verification_status": job.verification_status}
+
+
+@router.post("/jobs/{job_id}/submit-verification", status_code=201)
+async def submit_job_verification(
+    job_id: str,
+    verification_method: str = Form("native_submission"),
+    note: str = Form(""),
+    evidence: UploadFile | None = File(None),
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+
+    evidence_path: str | None = None
+    if evidence is not None and evidence.filename:
+        ext = Path(evidence.filename).suffix.lower()
+        if ext not in {".pdf", ".png", ".jpg", ".jpeg", ".webp"}:
+            raise HTTPException(422, "Only PDF, PNG, JPG, and WEBP evidence files are allowed.")
+        raw = await evidence.read()
+        if len(raw) > settings.max_upload_mb * 1024 * 1024:
+            raise HTTPException(413, f"File exceeds {settings.max_upload_mb}MB limit.")
+        evidence_path = f"{job.id}/{uuid4().hex}{ext}"
+        upload_private_object(
+            "job-verification-private",
+            evidence_path,
+            raw,
+            evidence.content_type or "application/octet-stream",
+        )
+
+    prev = job.status
+    job.status = "pending_review"
+    job.verification_status = "pending"
+    jv = JobVerification(
+        job_id=job.id,
+        submitted_by=user.id,
+        status="pending",
+        verification_method=verification_method.strip() or "native_submission",
+        note=note.strip() or None,
+        evidence_object_path=evidence_path,
+    )
+    db.add(jv)
+    db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status="pending_review", changed_by=user.id, note="Submitted for job verification"))
+    db.add(AuditLog(actor_user_id=user.id, action="job_verification_submitted", resource_type="job", resource_id=job.id))
+    db.commit()
+    return {"id": jv.id, "job_id": job.id, "status": jv.status, "job_status": job.status, "verification_status": job.verification_status}
 
 
 @router.get("/applicants")
@@ -280,6 +393,12 @@ def get_recruiter_job(job_id: str, user: Profile = Depends(require_roles("recrui
     if not job or job.organization_id != org.id:
         raise HTTPException(404, "Job not found in your organization.")
     skills = db.query(JobSkill).filter_by(job_id=job.id).all()
+    verifications = (
+        db.query(JobVerification)
+        .filter_by(job_id=job.id)
+        .order_by(JobVerification.submitted_at.desc())
+        .all()
+    )
     return {
         "id": job.id,
         "title": job.title,
@@ -305,6 +424,17 @@ def get_recruiter_job(job_id: str, user: Profile = Depends(require_roles("recrui
         "required_skills": [s.skill_name for s in skills if s.is_required],
         "preferred_skills": [s.skill_name for s in skills if not s.is_required],
         "applicants_count": db.query(Application).filter_by(job_id=job.id).count(),
+        "verifications": [
+            {
+                "id": v.id,
+                "status": v.status,
+                "note": v.note,
+                "verification_method": v.verification_method,
+                "submitted_at": v.submitted_at.isoformat() if v.submitted_at else None,
+                "reviewed_at": v.reviewed_at.isoformat() if v.reviewed_at else None,
+            }
+            for v in verifications
+        ],
         "created_at": job.created_at.isoformat(),
     }
 

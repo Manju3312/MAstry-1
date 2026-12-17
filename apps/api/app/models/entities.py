@@ -34,7 +34,7 @@ class Profile(Base):
     __tablename__ = "profiles"
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
-    password_hash: Mapped[str] = mapped_column(String(300), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
     full_name: Mapped[str] = mapped_column(String(180), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(30))
     avatar_url: Mapped[str | None] = mapped_column(Text)
@@ -63,6 +63,37 @@ class UserRole(Base):
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     role: Mapped["Role"] = relationship()
+
+
+class AccountRoleRequest(Base):
+    __tablename__ = "account_role_requests"
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(UUIDStr, index=True, nullable=False)
+    requested_role: Mapped[str] = mapped_column(String(40), nullable=False)
+    organization_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    applicant_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[str | None] = mapped_column(UUIDStr)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ProfileVerification(Base):
+    __tablename__ = "profile_verifications"
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(UUIDStr, index=True, nullable=False)
+    verification_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    verification_method: Mapped[str] = mapped_column(String(40), nullable=False)
+    institution_id: Mapped[str | None] = mapped_column(ForeignKey("institutions.id", ondelete="SET NULL"))
+    evidence_object_path: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(30), default="pending", nullable=False)
+    reviewed_by: Mapped[str | None] = mapped_column(UUIDStr)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_notes: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class UserConsent(Base):
@@ -227,6 +258,7 @@ class OrganizationVerification(Base):
     submitted_by: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
     registration_ref: Mapped[str | None] = mapped_column(String(120))
     document_notes: Mapped[str | None] = mapped_column(Text)
+    evidence_object_path: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
     reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
     review_note: Mapped[str | None] = mapped_column(Text)
@@ -298,6 +330,20 @@ class JobStatusHistory(Base):
     changed_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JobVerification(Base):
+    __tablename__ = "job_verifications"
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
+    reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
+    status: Mapped[str] = mapped_column(String(30), default="pending", nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submitted_by: Mapped[str | None] = mapped_column(UUIDStr)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    verification_method: Mapped[str | None] = mapped_column(String(60))
+    evidence_object_path: Mapped[str | None] = mapped_column(Text)
 
 
 class SavedJob(Base):

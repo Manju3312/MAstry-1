@@ -23,7 +23,7 @@ export default function LoginPage() {
     try {
       const res = await apiFetch<{
         access_token: string;
-        user: { account_type: string };
+        user: { account_type: string; pending_role_requests?: Array<{ status: string }> };
         supabase_session?: { access_token: string; refresh_token: string } | null;
       }>("/api/v1/auth/login", {
         method: "POST",
@@ -51,9 +51,12 @@ export default function LoginPage() {
         return;
       }
       const acct = res.user.account_type;
+      const hasPendingRole = (res.user.pending_role_requests || []).some((r) => r.status === "pending");
       if (acct === "admin") router.replace("/admin");
       else if (acct === "institution") router.replace("/campus/dashboard");
-      else if (acct === "recruiter" || acct === "employer") router.replace("/recruiter/dashboard");
+      else if (acct === "employer") router.replace("/recruiter/company");
+      else if (acct === "recruiter") router.replace("/recruiter/dashboard");
+      else if (hasPendingRole) router.replace("/pending-approval");
       else router.replace("/dashboard");
     } catch (e: any) {
       setErr(e.message || "Unable to sign in.");

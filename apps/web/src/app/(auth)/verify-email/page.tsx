@@ -44,13 +44,17 @@ export default function VerifyEmailPage() {
     setErr("");
     setBusy(true);
     try {
-      const r = await apiFetch<{ user: { account_type: string } }>("/api/v1/auth/otp/verify", {
+      const r = await apiFetch<{ user: { account_type: string; pending_role_requests?: Array<{ status: string }> } }>("/api/v1/auth/otp/verify", {
         method: "POST",
         body: JSON.stringify({ code: code.trim() }),
       });
-      if (r.user.account_type === "student") router.replace("/onboarding");
-      else if (r.user.account_type === "institution") router.replace("/campus/dashboard");
-      else router.replace("/recruiter/onboarding");
+      const sp = new URLSearchParams(window.location.search);
+      const hasPending = (r.user.pending_role_requests || []).some((req) => req.status === "pending") || sp.has("requested");
+      if (r.user.account_type === "institution") router.replace("/campus/dashboard");
+      else if (r.user.account_type === "employer") router.replace("/recruiter/company");
+      else if (r.user.account_type === "recruiter") router.replace("/recruiter/dashboard");
+      else if (hasPending) router.replace("/pending-approval");
+      else router.replace("/onboarding");
     } catch (e: any) {
       setErr(e.message);
       setBusy(false);

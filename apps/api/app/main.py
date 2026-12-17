@@ -16,7 +16,22 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from sqlalchemy import text
-from app.api.v1 import admin, agent, applications, auth, billing, campus, community, jobs, profiles, recruiter, resumes
+from app.api.v1 import (
+    admin,
+    agent,
+    applications,
+    auth,
+    billing,
+    campus,
+    community,
+    jobs,
+    organizations,
+    profiles,
+    recruiter,
+    resumes,
+    users,
+    verification,
+)
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine, is_sqlite
 from app.services.seed import bootstrap_system_catalog, seed_platform_data
@@ -82,6 +97,9 @@ app.add_middleware(
 
 for router in (
     auth.router,
+    users.router,
+    verification.router,
+    organizations.router,
     jobs.router,
     profiles.router,
     resumes.router,

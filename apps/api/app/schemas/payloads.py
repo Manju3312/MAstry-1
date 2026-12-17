@@ -179,3 +179,61 @@ class ChannelCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     channel_type: str = "text"
     description: str | None = None
+
+
+class RoleRequestCreate(BaseModel):
+    requested_role: str
+    organization_id: str | None = None
+    applicant_note: str | None = None
+
+
+class OrganizationCreateRequest(BaseModel):
+    kind: str = "employer"  # employer | institution
+    name: str = Field(min_length=2, max_length=220)
+    legal_name: str | None = None
+    website: str | None = None
+    official_email: EmailStr | None = None
+    industry: str | None = None
+    company_size: str | None = None
+    city: str | None = None
+    state: str | None = None
+    description: str | None = None
+    registration_ref: str | None = None
+
+
+class MemberInviteRequest(BaseModel):
+    email: EmailStr
+    role: str = "recruiter"
+
+
+class MemberUpdateRequest(BaseModel):
+    role: str | None = None
+    status: str | None = None
+
+
+class VerificationDecisionRequest(BaseModel):
+    decision: str  # approve | reject | changes_requested | needs_resubmission | revoke | expire
+    note: str = ""
+    expires_days: int | None = None
+
+
+class JobUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=220)
+    description: str | None = Field(default=None, min_length=20)
+    responsibilities: str | None = None
+    education_criteria: str | None = None
+    required_skills: list[str] | None = None
+    preferred_skills: list[str] | None = None
+    employment_type: str | None = None
+    work_mode: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
+    experience_min_months: int | None = None
+    experience_max_months: int | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    graduation_years: list[int] | None = None
+    eligibility_rules: dict[str, Any] | None = None
+    application_channel: str | None = None
+    external_url: str | None = None

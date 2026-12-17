@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
-import { Card, LoadingBlock, StatusBadge } from "@/components/ui/Primitives";
+import { Card, LoadingBlock, StatusBadge, VerificationBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 interface RecruiterJobDetail {
@@ -50,12 +50,18 @@ export default function RecruiterJobDetailPage() {
           ← Back to My Jobs
         </Link>
         {job && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link
               href={`/recruiter/jobs/${job.id}/applicants`}
               className="rounded-xl bg-[#075BCC] px-4 py-2 text-xs font-semibold text-white"
             >
               Review Applicants ({job.applicants_count})
+            </Link>
+            <Link
+              href={`/recruiter/jobs/${job.id}/verification`}
+              className="rounded-xl border border-[#075BCC]/40 bg-[#EFF8FF] px-4 py-2 text-xs font-semibold text-[#075BCC]"
+            >
+              Verification & Publish
             </Link>
             <Link
               href={`/recruiter/jobs/${job.id}/edit`}
@@ -79,7 +85,15 @@ export default function RecruiterJobDetailPage() {
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={job.status} />
-            <StatusBadge status={job.verification_status} />
+            <VerificationBadge
+              status={
+                job.verification_status === "verified"
+                  ? "verified_job"
+                  : job.verification_status === "pending"
+                  ? "pending_review"
+                  : job.verification_status
+              }
+            />
             <span className="text-xs text-[var(--mastry-muted)]">{job.employment_type.replaceAll("_", " ")}</span>
           </div>
           <div>

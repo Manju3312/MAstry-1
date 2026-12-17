@@ -51,15 +51,25 @@ def create_supabase_auth_user(
     account_type: str,
     email_confirm: bool = False,
     user_id: str | None = None,
+    requested_role: str | None = None,
 ) -> str | None:
     client = get_supabase_admin()
     if not client:
         return None
+    meta: dict[str, Any] = {"full_name": full_name, "account_type": "student"}
+    if requested_role and requested_role in {"recruiter", "employer_admin", "institution_admin"}:
+        meta["requested_role"] = requested_role
+    elif account_type in {"recruiter", "employer", "institution"}:
+        meta["requested_role"] = {
+            "recruiter": "recruiter",
+            "employer": "employer_admin",
+            "institution": "institution_admin",
+        }[account_type]
     payload: dict[str, Any] = {
         "email": email,
         "password": password,
         "email_confirm": email_confirm,
-        "user_metadata": {"full_name": full_name, "account_type": account_type},
+        "user_metadata": meta,
     }
     if user_id:
         payload["id"] = user_id
@@ -153,33 +163,51 @@ def delete_supabase_auth_user(user_id: str) -> None:
         logger.warning("Supabase Auth cleanup skipped: %s", exc)
 
 
-def upload_resume_object(object_path: str, content: bytes, content_type: str) -> dict:
+def upload_private_object(bucket: str, object_path: str, content: bytes, content_type: str) -> dict:
     client = get_supabase_admin()
-    bucket = (settings.supabase_storage_bucket or "resumes").strip()
+    clean_bucket = bucket.strip()
     if not client:
-        return {"uploaded": False, "provider": "local"}
+        return {"uploaded": False, "provider": "local", "bucket": clean_bucket, "path": object_path}
     try:
-        client.storage.from_(bucket).upload(
+        client.storage.from_(clean_bucket).upload(
             path=object_path,
             file=content,
             file_options={"content-type": content_type or "application/octet-stream", "upsert": "true"},
         )
-        return {"uploaded": True, "provider": "supabase", "bucket": bucket, "path": object_path}
+        return {"uploaded": True, "provider": "supabase", "bucket": clean_bucket, "path": object_path}
     except Exception as exc:
-        logger.warning("Supabase Storage upload failed (falling back to local copy): %s", exc)
-        return {"uploaded": False, "provider": "local", "error": str(exc)}
+        logger.warning("Supabase Storage upload failed for bucket %s: %s", clean_bucket, exc)
+        return {"uploaded": False, "provider": "local", "bucket": clean_bucket, "path": object_path, "error": str(exc)}
 
 
-def create_signed_resume_url(object_path: str, expires_in: int = 3600) -> str | None:
+def create_signed_private_url(bucket: str, object_path: str, expires_in: int = 300) -> str | None:
     client = get_supabase_admin()
-    bucket = (settings.supabase_storage_bucket or "resumes").strip()
-    if not client:
+    if not client or not object_path:
         return None
     try:
-        res = client.storage.from_(bucket).create_signed_url(object_path, expires_in)
+        res = client.storage.from_(bucket.strip()).create_signed_url(object_path, expires_in)
         if isinstance(res, dict):
             return res.get("signedURL") or res.get("signedUrl")
         return None
     except Exception as exc:
-        logger.warning("Failed to sign Supabase Storage URL: %s", exc)
+        logger.warning("Failed to sign URL for %s/%s: %s", bucket, object_path, exc)
         return None
+
+
+def sync_supabase_trusted_role(user_id: str, account_type: str) -> None:
+    """Persist server-verified role claim into app_metadata (never user_metadata)."""
+    client = get_supabase_admin()
+    if not client:
+        return
+    try:
+        client.auth.admin.update_user_by_id(user_id, {"app_metadata": {"account_type": account_type}})
+    except Exception as exc:
+        logger.warning("Supabase app_metadata sync skipped: %s", exc)
+
+
+def upload_resume_object(object_path: str, content: bytes, content_type: str) -> dict:
+    return upload_private_object(settings.supabase_storage_bucket or "resumes", object_path, content, content_type)
+
+
+def create_signed_resume_url(object_path: str, expires_in: int = 3600) -> str | None:
+    return create_signed_private_url(settings.supabase_storage_bucket or "resumes", object_path, expires_in)

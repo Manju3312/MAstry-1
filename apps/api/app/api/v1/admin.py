@@ -1,45 +1,501 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.auth.dependencies import require_roles
 from app.core.database import get_db
+from app.integrations.supabase_client import create_signed_private_url, sync_supabase_trusted_role
 from app.models.entities import (
+    AccountRoleRequest,
     Application,
     AuditLog,
     Community,
     CommunityMember,
+    Institution,
     Job,
     JobStatusHistory,
+    JobVerification,
     ModerationReport,
+    Notification,
     Organization,
     OrganizationMember,
     OrganizationVerification,
     Payment,
     Plan,
     Profile,
+    ProfileVerification,
     Role,
     Subscription,
     UserRole,
 )
-from app.schemas.payloads import ReportResolveRequest, StatusDecisionRequest, UserStatusRequest
+from app.schemas.payloads import (
+    ReportResolveRequest,
+    StatusDecisionRequest,
+    UserStatusRequest,
+    VerificationDecisionRequest,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
+def _activate_role_assignment(db: Session, user_id: str, role_name: str, organization_id: str | None = None) -> None:
+    role_row = db.query(Role).filter_by(name=role_name).first()
+    if role_row:
+        ur = db.query(UserRole).filter_by(user_id=user_id, role_id=role_row.id).first()
+        if ur:
+            ur.status = "active"
+        else:
+            db.add(UserRole(user_id=user_id, role_id=role_row.id, status="active"))
+
+    if organization_id:
+        om = db.query(OrganizationMember).filter_by(organization_id=organization_id, user_id=user_id).first()
+        if om:
+            om.role = role_name
+            om.status = "active"
+        else:
+            db.add(OrganizationMember(organization_id=organization_id, user_id=user_id, role=role_name, status="active"))
+
+    profile = db.get(Profile, user_id)
+    if profile:
+        if role_name == "institution_admin":
+            profile.account_type = "institution"
+            sync_supabase_trusted_role(user_id, "institution")
+        elif role_name == "employer_admin":
+            profile.account_type = "employer"
+            sync_supabase_trusted_role(user_id, "employer")
+        elif role_name == "recruiter":
+            profile.account_type = "recruiter"
+            sync_supabase_trusted_role(user_id, "recruiter")
+
+
+def _apply_org_decision(
+    db: Session,
+    org: Organization,
+    approved: bool,
+    reviewer_id: str,
+    note: str = "",
+) -> None:
+    org.verification_status = "verified" if approved else "rejected"
+    members = db.query(OrganizationMember).filter_by(organization_id=org.id).all()
+    for om in members:
+        om.status = "active" if approved else "rejected"
+        if approved:
+            target_role = om.role if om.role != "tpo" else "institution_admin"
+            _activate_role_assignment(db, om.user_id, target_role, None)
+            pending_reqs = (
+                db.query(AccountRoleRequest)
+                .filter_by(user_id=om.user_id, organization_id=org.id, status="pending")
+                .all()
+            )
+            for req in pending_reqs:
+                req.status = "approved"
+                req.reviewed_by = reviewer_id
+                req.reviewed_at = datetime.now(timezone.utc)
+                req.review_note = note or "Approved with organization verification"
+        else:
+            org_role_ids = [
+                r.id for r in db.query(Role).filter(Role.name.in_(["recruiter", "employer_admin", "institution_admin"])).all()
+            ]
+            if org_role_ids:
+                db.query(UserRole).filter(
+                    UserRole.user_id == om.user_id,
+                    UserRole.role_id.in_(org_role_ids),
+                ).update({"status": "rejected"}, synchronize_session=False)
+
+    if org.kind == "institution":
+        inst = db.query(Institution).filter((Institution.slug == org.slug) | (Institution.name == org.name)).first()
+        if inst:
+            inst.verified = approved
+
+    for ov in db.query(OrganizationVerification).filter_by(organization_id=org.id, status="pending").all():
+        ov.status = "approved" if approved else "rejected"
+        ov.reviewed_by = reviewer_id
+        ov.review_note = note
+        ov.reviewed_at = datetime.now(timezone.utc)
+
+
 @router.get("/overview")
 def admin_overview(user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    role_counts: dict[str, int] = {}
+    for r in db.query(Role).all():
+        role_counts[r.name] = db.query(UserRole).filter_by(role_id=r.id, status="active").count()
+
     return {
         "users": db.query(Profile).count(),
+        "students": role_counts.get("student", 0),
+        "recruiters": role_counts.get("recruiter", 0),
+        "company_admins": role_counts.get("employer_admin", 0),
+        "institution_admins": role_counts.get("institution_admin", 0),
         "organizations": db.query(Organization).count(),
         "pending_verifications": db.query(Organization).filter_by(verification_status="pending").count(),
+        "pending_company_verifications": db.query(Organization).filter_by(kind="employer", verification_status="pending").count(),
+        "pending_institution_verifications": db.query(Organization).filter_by(kind="institution", verification_status="pending").count(),
+        "pending_role_requests": db.query(AccountRoleRequest).filter_by(status="pending").count(),
+        "pending_profile_verifications": db.query(ProfileVerification).filter_by(status="pending").count(),
         "pending_jobs": db.query(Job).filter_by(status="pending_review").count(),
         "published_jobs": db.query(Job).filter_by(status="published").count(),
+        "suspended_accounts": db.query(Profile).filter_by(status="suspended").count(),
         "applications": db.query(Application).count(),
         "communities": db.query(Community).count(),
         "open_reports": db.query(ModerationReport).filter_by(status="open").count(),
     }
+
+
+@router.get("/role-requests")
+def admin_list_role_requests(status: str = "", user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    q = db.query(AccountRoleRequest)
+    if status.strip():
+        q = q.filter_by(status=status.strip())
+    rows = q.order_by(AccountRoleRequest.created_at.desc()).limit(200).all()
+    out = []
+    for r in rows:
+        applicant = db.get(Profile, r.user_id)
+        org = db.get(Organization, r.organization_id) if r.organization_id else None
+        out.append({
+            "id": r.id,
+            "user_id": r.user_id,
+            "user_name": applicant.full_name if applicant else "User",
+            "user_email": applicant.email if applicant else "",
+            "email_verified": applicant.email_verified if applicant else False,
+            "requested_role": r.requested_role,
+            "organization_id": r.organization_id,
+            "organization_name": org.name if org else None,
+            "organization_status": org.verification_status if org else None,
+            "status": r.status,
+            "applicant_note": r.applicant_note,
+            "review_note": r.review_note,
+            "reviewed_by": r.reviewed_by,
+            "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+            "created_at": r.created_at.isoformat(),
+        })
+    return out
+
+
+@router.post("/role-requests/{req_id}/approve")
+def admin_approve_role_request(
+    req_id: str,
+    payload: VerificationDecisionRequest | None = None,
+    user: Profile = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    req = db.get(AccountRoleRequest, req_id)
+    if not req:
+        raise HTTPException(404, "Role request not found.")
+    if req.status != "pending":
+        raise HTTPException(409, f"Role request has already been processed (status: {req.status}).")
+
+    note = (payload.note if payload else "").strip()
+    if req.organization_id:
+        org = db.get(Organization, req.organization_id)
+        if not org:
+            raise HTTPException(404, "Associated organization not found.")
+
+    _activate_role_assignment(db, req.user_id, req.requested_role, req.organization_id)
+    req.status = "approved"
+    req.reviewed_by = user.id
+    req.reviewed_at = datetime.now(timezone.utc)
+    req.review_note = note or "Approved by MAstry Super Admin"
+
+    db.add(
+        Notification(
+            user_id=req.user_id,
+            title="Role request approved",
+            body=f"Your request for {req.requested_role.replace('_', ' ')} access has been approved.",
+            kind="role",
+            action_url="/recruiter/company" if req.requested_role == "employer_admin" else ("/campus/dashboard" if req.requested_role == "institution_admin" else "/recruiter/dashboard"),
+        )
+    )
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="role_request_approved",
+            resource_type="account_role_request",
+            resource_id=req.id,
+            detail={"target_user_id": req.user_id, "requested_role": req.requested_role, "note": note},
+        )
+    )
+    db.commit()
+    return {"id": req.id, "status": req.status, "requested_role": req.requested_role}
+
+
+@router.post("/role-requests/{req_id}/reject")
+def admin_reject_role_request(
+    req_id: str,
+    payload: VerificationDecisionRequest,
+    user: Profile = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    req = db.get(AccountRoleRequest, req_id)
+    if not req:
+        raise HTTPException(404, "Role request not found.")
+    if req.status != "pending":
+        raise HTTPException(409, f"Role request has already been processed (status: {req.status}).")
+
+    note = payload.note.strip()
+    if not note:
+        raise HTTPException(422, "Provide a review reason when rejecting a role request.")
+
+    req.status = "rejected"
+    req.reviewed_by = user.id
+    req.reviewed_at = datetime.now(timezone.utc)
+    req.review_note = note
+
+    if req.organization_id:
+        om = db.query(OrganizationMember).filter_by(organization_id=req.organization_id, user_id=req.user_id).first()
+        if om:
+            om.status = "rejected"
+
+    db.add(
+        Notification(
+            user_id=req.user_id,
+            title="Role request rejected",
+            body=f"Your {req.requested_role.replace('_', ' ')} request was not approved: {note}",
+            kind="role",
+            action_url="/pending-approval",
+        )
+    )
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="role_request_rejected",
+            resource_type="account_role_request",
+            resource_id=req.id,
+            detail={"target_user_id": req.user_id, "requested_role": req.requested_role, "note": note},
+        )
+    )
+    db.commit()
+    return {"id": req.id, "status": req.status}
+
+
+@router.get("/profile-verifications")
+def admin_list_profile_verifications(status: str = "", user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    q = db.query(ProfileVerification)
+    if status.strip():
+        q = q.filter_by(status=status.strip())
+    rows = q.order_by(ProfileVerification.created_at.desc()).limit(200).all()
+    out = []
+    for r in rows:
+        prof = db.get(Profile, r.user_id)
+        out.append({
+            "id": r.id,
+            "user_id": r.user_id,
+            "user_name": prof.full_name if prof else "Student",
+            "user_email": prof.email if prof else "",
+            "email_verified": prof.email_verified if prof else False,
+            "verification_kind": r.verification_kind,
+            "verification_method": r.verification_method,
+            "institution_id": r.institution_id,
+            "status": r.status,
+            "review_notes": r.review_notes,
+            "reviewed_by": r.reviewed_by,
+            "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+            "expires_at": r.expires_at.isoformat() if r.expires_at else None,
+            "evidence_url": create_signed_private_url("profile-verification-private", r.evidence_object_path, 300)
+            if r.evidence_object_path
+            else None,
+            "created_at": r.created_at.isoformat(),
+        })
+    return out
+
+
+@router.post("/profile-verifications/{ver_id}/approve")
+def admin_approve_profile_verification(
+    ver_id: str,
+    payload: VerificationDecisionRequest | None = None,
+    user: Profile = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProfileVerification, ver_id)
+    if not row:
+        raise HTTPException(404, "Profile verification submission not found.")
+
+    note = (payload.note if payload else "").strip()
+    expires_days = payload.expires_days if payload and payload.expires_days else 365
+    now = datetime.now(timezone.utc)
+    row.status = "verified"
+    row.reviewed_by = user.id
+    row.reviewed_at = now
+    row.review_notes = note or "Verified by MAstry team"
+    row.expires_at = now + timedelta(days=expires_days)
+
+    db.add(
+        Notification(
+            user_id=row.user_id,
+            title="Student profile verified",
+            body="Your MAstry student verification has been approved.",
+            kind="verification",
+            action_url="/dashboard/verification",
+        )
+    )
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="profile_verification_approved",
+            resource_type="profile_verification",
+            resource_id=row.id,
+            detail={"target_user_id": row.user_id, "note": note},
+        )
+    )
+    db.commit()
+    return {"id": row.id, "status": row.status}
+
+
+@router.post("/profile-verifications/{ver_id}/reject")
+def admin_reject_profile_verification(
+    ver_id: str,
+    payload: VerificationDecisionRequest,
+    user: Profile = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProfileVerification, ver_id)
+    if not row:
+        raise HTTPException(404, "Profile verification submission not found.")
+
+    status_map = {
+        "reject": "rejected",
+        "rejected": "rejected",
+        "needs_resubmission": "needs_resubmission",
+        "changes_requested": "needs_resubmission",
+        "expire": "expired",
+        "expired": "expired",
+        "revoke": "rejected",
+    }
+    target_status = status_map.get(payload.decision.lower(), "rejected")
+    note = payload.note.strip()
+    if not note:
+        raise HTTPException(422, "Provide review notes when rejecting or requesting resubmission.")
+
+    row.status = target_status
+    row.reviewed_by = user.id
+    row.reviewed_at = datetime.now(timezone.utc)
+    row.review_notes = note
+
+    db.add(
+        Notification(
+            user_id=row.user_id,
+            title=f"Profile verification: {target_status.replace('_', ' ')}",
+            body=note,
+            kind="verification",
+            action_url="/dashboard/verification",
+        )
+    )
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action=f"profile_verification_{target_status}",
+            resource_type="profile_verification",
+            resource_id=row.id,
+            detail={"target_user_id": row.user_id, "note": note},
+        )
+    )
+    db.commit()
+    return {"id": row.id, "status": row.status}
+
+
+@router.get("/organization-verifications")
+def admin_list_org_verifications(kind: str = "", user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    rows = db.query(OrganizationVerification).order_by(OrganizationVerification.created_at.desc()).limit(200).all()
+    out = []
+    for ov in rows:
+        org = db.get(Organization, ov.organization_id)
+        if not org:
+            continue
+        if kind.strip() and org.kind != kind.strip():
+            continue
+        sub_prof = db.get(Profile, ov.submitted_by)
+        out.append({
+            "id": ov.id,
+            "organization_id": org.id,
+            "kind": org.kind,
+            "organization_name": org.name,
+            "official_email": org.official_email,
+            "website": org.website,
+            "organization_status": org.verification_status,
+            "submitted_by_email": sub_prof.email if sub_prof else "",
+            "registration_ref": ov.registration_ref,
+            "document_notes": ov.document_notes,
+            "status": ov.status,
+            "review_note": ov.review_note,
+            "reviewed_by": ov.reviewed_by,
+            "reviewed_at": ov.reviewed_at.isoformat() if ov.reviewed_at else None,
+            "evidence_url": create_signed_private_url("organization-verification-private", ov.evidence_object_path, 300)
+            if ov.evidence_object_path
+            else None,
+            "created_at": ov.created_at.isoformat(),
+        })
+    return out
+
+
+@router.post("/organization-verifications/{ver_id}/approve")
+def admin_approve_org_verification(
+    ver_id: str,
+    payload: VerificationDecisionRequest | None = None,
+    user: Profile = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    ov = db.get(OrganizationVerification, ver_id)
+    if not ov:
+        raise HTTPException(404, "Organization verification submission not found.")
+    org = db.get(Organization, ov.organization_id)
+    if not org:
+        raise HTTPException(404, "Organization not found.")
+
+    note = (payload.note if payload else "").strip()
+    _apply_org_decision(db, org, True, user.id, note or "Verified organization")
+    ov.status = "approved"
+    ov.reviewed_by = user.id
+    ov.reviewed_at = datetime.now(timezone.utc)
+    ov.review_note = note or "Verified organization"
+
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="organization_verification_approved",
+            resource_type="organization_verification",
+            resource_id=ov.id,
+            detail={"organization_id": org.id, "note": note},
+        )
+    )
+    db.commit()
+    return {"id": ov.id, "status": ov.status, "organization_status": org.verification_status}
+
+
+@router.post("/organization-verifications/{ver_id}/reject")
+def admin_reject_org_verification(
+    ver_id: str,
+    payload: VerificationDecisionRequest,
+    user: Profile = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    ov = db.get(OrganizationVerification, ver_id)
+    if not ov:
+        raise HTTPException(404, "Organization verification submission not found.")
+    org = db.get(Organization, ov.organization_id)
+    if not org:
+        raise HTTPException(404, "Organization not found.")
+
+    note = payload.note.strip()
+    if not note:
+        raise HTTPException(422, "Provide review notes when rejecting organization verification.")
+
+    _apply_org_decision(db, org, False, user.id, note)
+    ov.status = "rejected"
+    ov.reviewed_by = user.id
+    ov.reviewed_at = datetime.now(timezone.utc)
+    ov.review_note = note
+
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="organization_verification_rejected",
+            resource_type="organization_verification",
+            resource_id=ov.id,
+            detail={"organization_id": org.id, "note": note},
+        )
+    )
+    db.commit()
+    return {"id": ov.id, "status": ov.status, "organization_status": org.verification_status}
 
 
 @router.get("/organizations")
@@ -66,26 +522,115 @@ def decide_organization(org_id: str, payload: StatusDecisionRequest, user: Profi
     if not org:
         raise HTTPException(404, "Organization not found.")
     approved = payload.decision == "approve"
-    org.verification_status = "verified" if approved else "rejected"
-    db.query(OrganizationMember).filter_by(organization_id=org.id).update({"status": "active" if approved else "rejected"})
-    org_role_ids = [
-        r.id for r in db.query(Role).filter(Role.name.in_(["recruiter", "employer_admin", "institution_admin"])).all()
-    ]
-    for om in db.query(OrganizationMember).filter_by(organization_id=org.id).all():
-        if org_role_ids:
-            db.query(UserRole).filter(
-                UserRole.user_id == om.user_id,
-                UserRole.role_id.in_(org_role_ids),
-            ).update({"status": "active" if approved else "rejected"}, synchronize_session=False)
-    ov = db.query(OrganizationVerification).filter_by(organization_id=org.id).first()
-    if ov:
-        ov.status = "approved" if approved else "rejected"
-        ov.reviewed_by = user.id
-        ov.review_note = payload.note
-        ov.reviewed_at = datetime.now(timezone.utc)
+    _apply_org_decision(db, org, approved, user.id, payload.note)
     db.add(AuditLog(actor_user_id=user.id, action=f"organization_{payload.decision}", resource_type="organization", resource_id=org.id, detail={"note": payload.note}))
     db.commit()
     return {"id": org.id, "verification_status": org.verification_status}
+
+
+@router.get("/job-verifications")
+def admin_list_job_verifications(user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    rows = db.query(JobVerification).order_by(JobVerification.submitted_at.desc()).limit(200).all()
+    out = []
+    for jv in rows:
+        job = db.get(Job, jv.job_id)
+        if not job:
+            continue
+        org = db.get(Organization, job.organization_id)
+        out.append({
+            "id": jv.id,
+            "job_id": job.id,
+            "job_title": job.title,
+            "job_status": job.status,
+            "job_verification_status": job.verification_status,
+            "company_name": org.name if org else "Company",
+            "organization_verification_status": org.verification_status if org else "pending",
+            "city": job.city,
+            "work_mode": job.work_mode,
+            "verification_method": jv.verification_method,
+            "status": jv.status,
+            "note": jv.note,
+            "evidence_url": create_signed_private_url("job-verification-private", jv.evidence_object_path, 300)
+            if jv.evidence_object_path
+            else None,
+            "submitted_at": jv.submitted_at.isoformat() if jv.submitted_at else None,
+            "reviewed_at": jv.reviewed_at.isoformat() if jv.reviewed_at else None,
+        })
+    return out
+
+
+@router.post("/job-verifications/{ver_id}/approve")
+def admin_approve_job_verification(
+    ver_id: str,
+    payload: VerificationDecisionRequest | None = None,
+    user: Profile = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    jv = db.get(JobVerification, ver_id)
+    if not jv:
+        raise HTTPException(404, "Job verification record not found.")
+    job = db.get(Job, jv.job_id)
+    if not job:
+        raise HTTPException(404, "Job not found.")
+    org = db.get(Organization, job.organization_id)
+    if not org or org.verification_status != "verified":
+        raise HTTPException(409, "Parent employer organization must be verified before approving this job.")
+
+    note = (payload.note if payload else "").strip()
+    prev = job.status
+    now = datetime.now(timezone.utc)
+    jv.status = "verified"
+    jv.reviewed_by = user.id
+    jv.reviewed_at = now
+    jv.note = note or jv.note or "Approved & published"
+    job.status = "published"
+    job.verification_status = "verified"
+
+    db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status="published", changed_by=user.id, note=jv.note))
+    db.add(AuditLog(actor_user_id=user.id, action="job_verification_approved", resource_type="job_verification", resource_id=jv.id, detail={"job_id": job.id, "note": note}))
+    db.commit()
+    return {"id": jv.id, "status": jv.status, "job_status": job.status}
+
+
+@router.post("/job-verifications/{ver_id}/reject")
+def admin_reject_job_verification(
+    ver_id: str,
+    payload: VerificationDecisionRequest,
+    user: Profile = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    jv = db.get(JobVerification, ver_id)
+    if not jv:
+        raise HTTPException(404, "Job verification record not found.")
+    job = db.get(Job, jv.job_id)
+    if not job:
+        raise HTTPException(404, "Job not found.")
+
+    status_map = {
+        "reject": "rejected",
+        "rejected": "rejected",
+        "changes_requested": "changes_requested",
+        "revoke": "revoked",
+        "revoked": "revoked",
+    }
+    target = status_map.get(payload.decision.lower(), "rejected")
+    note = payload.note.strip()
+    if not note:
+        raise HTTPException(422, "Provide review notes for job rejection or requested changes.")
+
+    prev = job.status
+    now = datetime.now(timezone.utc)
+    jv.status = target
+    jv.reviewed_by = user.id
+    jv.reviewed_at = now
+    jv.note = note
+    job.verification_status = target
+    job.status = "rejected" if target in {"rejected", "revoked"} else "draft"
+
+    db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status=job.status, changed_by=user.id, note=note))
+    db.add(AuditLog(actor_user_id=user.id, action=f"job_verification_{target}", resource_type="job_verification", resource_id=jv.id, detail={"job_id": job.id, "note": note}))
+    db.commit()
+    return {"id": jv.id, "status": jv.status, "job_status": job.status}
 
 
 @router.get("/jobs")
@@ -96,6 +641,7 @@ def admin_jobs(user: Profile = Depends(require_roles("admin")), db: Session = De
             "id": j.id,
             "title": j.title,
             "company_name": j.organization.name if j.organization else "Company",
+            "organization_verification_status": j.organization.verification_status if j.organization else "pending",
             "status": j.status,
             "verification_status": j.verification_status,
             "city": j.city,
@@ -110,13 +656,26 @@ def decide_job(job_id: str, payload: StatusDecisionRequest, user: Profile = Depe
     job = db.get(Job, job_id)
     if not job:
         raise HTTPException(404, "Job not found.")
+    org = db.get(Organization, job.organization_id)
+    if payload.decision == "approve" and (not org or org.verification_status != "verified"):
+        raise HTTPException(409, "Organization must be verified before approving jobs.")
     prev = job.status
     if payload.decision == "approve":
         job.status = "published"
         job.verification_status = "verified"
+    elif payload.decision == "changes_requested":
+        job.status = "draft"
+        job.verification_status = "changes_requested"
     else:
         job.status = "rejected"
         job.verification_status = "rejected"
+
+    for jv in db.query(JobVerification).filter_by(job_id=job.id, status="pending").all():
+        jv.status = job.verification_status
+        jv.reviewed_by = user.id
+        jv.reviewed_at = datetime.now(timezone.utc)
+        jv.note = payload.note
+
     db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status=job.status, changed_by=user.id, note=payload.note))
     db.add(AuditLog(actor_user_id=user.id, action=f"job_{payload.decision}", resource_type="job", resource_id=job.id, detail={"note": payload.note}))
     db.commit()
@@ -126,7 +685,17 @@ def decide_job(job_id: str, payload: StatusDecisionRequest, user: Profile = Depe
 @router.get("/users")
 def admin_users(user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
     rows = db.query(Profile).order_by(Profile.created_at.desc()).limit(200).all()
-    return [{"id": u.id, "email": u.email, "full_name": u.full_name, "account_type": u.account_type, "email_verified": u.email_verified, "status": u.status} for u in rows]
+    return [
+        {
+            "id": u.id,
+            "email": u.email,
+            "full_name": u.full_name,
+            "account_type": u.account_type,
+            "email_verified": u.email_verified,
+            "status": u.status,
+        }
+        for u in rows
+    ]
 
 
 @router.get("/audit-logs")

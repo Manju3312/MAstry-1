@@ -23,6 +23,7 @@ import {
   LoadingBlock,
   RoleHeroBanner,
   StatusBadge,
+  VerificationBadge,
 } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
@@ -113,10 +114,14 @@ export default function StudentDashboardPage() {
       href: "/dashboard/profile/edit",
     },
     {
-      label: "Verify College",
-      done: Boolean(profile?.email_verified && profile?.college_name),
-      pct: profile?.email_verified && profile?.college_name ? 100 : 50,
-      href: "/dashboard/profile/edit",
+      label: "Verify Student Status",
+      done: Boolean(profile?.profile_verification?.student_verified),
+      pct: profile?.profile_verification?.student_verified
+        ? 100
+        : profile?.profile_verification?.status === "pending"
+        ? 65
+        : 20,
+      href: "/dashboard/verification",
     },
   ];
 
@@ -141,6 +146,32 @@ export default function StudentDashboardPage() {
               <p className="mt-1 text-sm text-[var(--mastry-muted)]">
                 Let&apos;s take the next step in your career journey.
               </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <VerificationBadge status={profile?.email_verified ? "email_verified" : "not_verified"} />
+                <Link href="/dashboard/verification" className="inline-flex items-center gap-1.5">
+                  <VerificationBadge
+                    status={
+                      profile?.profile_verification?.student_verified
+                        ? "student_verified"
+                        : profile?.profile_verification?.status &&
+                          profile.profile_verification.status !== "unverified"
+                        ? profile.profile_verification.status
+                        : "not_verified"
+                    }
+                    label={
+                      profile?.profile_verification?.student_verified
+                        ? "Student Verified"
+                        : profile?.profile_verification?.status === "pending"
+                        ? "Student Verification Pending"
+                        : profile?.profile_verification?.status === "needs_resubmission"
+                        ? "Verification Resubmission Needed"
+                        : profile?.profile_verification?.status === "rejected"
+                        ? "Verification Rejected"
+                        : "Student Verification Required"
+                    }
+                  />
+                </Link>
+              </div>
             </div>
             {notice && (
               <span className="rounded-full bg-[#138A62]/12 px-3 py-1 text-xs font-bold text-[#138A62]">

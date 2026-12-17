@@ -73,7 +73,7 @@ export default function OAuthCallbackPage() {
         const res = await apiFetch<{
           access_token: string;
           is_new_user: boolean;
-          user: { account_type: string };
+          user: { account_type: string; active_roles?: string[]; pending_role_requests?: Array<{ status: string }> };
         }>("/api/v1/auth/oauth/exchange", {
           method: "POST",
           body: JSON.stringify({
@@ -94,11 +94,19 @@ export default function OAuthCallbackPage() {
           router.replace(next);
           return;
         }
+        const roles = res.user.active_roles || [];
         const acct = res.user.account_type;
-        if (acct === "admin") router.replace("/admin");
-        else if (acct === "institution") router.replace("/campus/dashboard");
-        else if (acct === "recruiter" || acct === "employer") {
+        const hasPendingRole = (res.user.pending_role_requests || []).some((r) => r.status === "pending");
+        if (roles.includes("admin") || roles.includes("platform_admin") || acct === "admin") {
+          router.replace("/admin");
+        } else if (roles.includes("institution_admin") || acct === "institution") {
+          router.replace("/campus/dashboard");
+        } else if (roles.includes("employer_admin") || acct === "employer") {
+          router.replace(res.is_new_user ? "/recruiter/onboarding" : "/recruiter/company");
+        } else if (roles.includes("recruiter") || acct === "recruiter") {
           router.replace(res.is_new_user ? "/recruiter/onboarding" : "/recruiter/dashboard");
+        } else if (hasPendingRole) {
+          router.replace("/pending-approval");
         } else {
           router.replace(res.is_new_user ? "/onboarding" : "/dashboard");
         }

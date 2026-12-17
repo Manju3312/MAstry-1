@@ -7,7 +7,7 @@ from ai.prompts.education_domain import (
     MASTRY_GROWTH_ROADMAP_PROMPT,
     detect_education_stream,
 )
-from app.auth.dependencies import get_current_user, require_roles
+from app.auth.dependencies import get_current_user, require_roles, serialize_profile_verification_summary
 from app.core.database import get_db
 from app.integrations.llm import chat_json
 from app.models.entities import (
@@ -77,6 +77,7 @@ def _serialize_student_profile(user: Profile, db: Session) -> dict:
         "projects": [{"id": p.id, "title": p.title, "description": p.description, "tech_stack": p.tech_stack, "repo_url": p.repo_url} for p in projs],
         "certifications": [{"id": c.id, "name": c.name, "issuer": c.issuer, "issued_at": c.issued_at} for c in certs],
         "default_resume": {"id": resumes[0].id, "file_name": resumes[0].file_name} if resumes else None,
+        "profile_verification": serialize_profile_verification_summary(db, user.id),
         "completion_percent": int((completed / total) * 100),
     }
 

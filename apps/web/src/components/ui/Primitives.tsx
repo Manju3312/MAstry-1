@@ -32,6 +32,51 @@ export function StatusBadge({ status }: { status: string }) {
   );
 }
 
+const BADGE_PRESETS: Record<string, { label: string; style: string }> = {
+  email_verified: { label: "Email Verified", style: "bg-[#EBF2FF] text-[#0056C8]" },
+  student_verified: { label: "Student Verified", style: "bg-[#138A62]/15 text-[#138A62]" },
+  identity_verified: { label: "Identity Verified", style: "bg-[#138A62]/15 text-[#138A62]" },
+  verified_company: { label: "Verified Company", style: "bg-[#138A62]/15 text-[#138A62]" },
+  verified_recruiter: { label: "Verified Recruiter", style: "bg-[#138A62]/15 text-[#138A62]" },
+  company_affiliated: { label: "Company Affiliated", style: "bg-[#EBF2FF] text-[#0056C8]" },
+  verified_institution: { label: "Verified Institution", style: "bg-[#138A62]/15 text-[#138A62]" },
+  verified_job: { label: "Verified Job", style: "bg-[#138A62]/15 text-[#138A62]" },
+  pending_verification: { label: "Pending Verification", style: "bg-[#C47A13]/15 text-[#C47A13]" },
+  pending_approval: { label: "Pending Approval", style: "bg-[#C47A13]/15 text-[#C47A13]" },
+  pending_review: { label: "Pending Review", style: "bg-[#C47A13]/15 text-[#C47A13]" },
+  changes_requested: { label: "Changes Requested", style: "bg-[#C47A13]/15 text-[#C47A13]" },
+  needs_resubmission: { label: "Resubmission Needed", style: "bg-[#C47A13]/15 text-[#C47A13]" },
+  not_verified: { label: "Not Verified", style: "bg-slate-200/80 text-slate-600" },
+  verified: { label: "Verified", style: "bg-[#138A62]/15 text-[#138A62]" },
+  approved: { label: "Approved", style: "bg-[#138A62]/15 text-[#138A62]" },
+  pending: { label: "Pending Verification", style: "bg-[#C47A13]/15 text-[#C47A13]" },
+  unverified: { label: "Not Verified", style: "bg-slate-200/80 text-slate-600" },
+  rejected: { label: "Rejected", style: "bg-[#D34E5B]/15 text-[#D34E5B]" },
+  expired: { label: "Expired", style: "bg-[#D34E5B]/15 text-[#D34E5B]" },
+  suspended: { label: "Suspended", style: "bg-[#D34E5B]/15 text-[#D34E5B]" },
+};
+
+export function VerificationBadge({
+  variant,
+  status,
+  label,
+}: {
+  variant?: keyof typeof BADGE_PRESETS | string;
+  status?: keyof typeof BADGE_PRESETS | string;
+  label?: string;
+}) {
+  const key = (variant || status || "not_verified").toLowerCase();
+  const preset = BADGE_PRESETS[key] || {
+    label: key.replaceAll("_", " "),
+    style: "bg-[#EBF2FF] text-[#0056C8]",
+  };
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${preset.style}`}>
+      {label || preset.label}
+    </span>
+  );
+}
+
 export function CircularProgress({
   percent,
   size = 54,

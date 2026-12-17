@@ -5,7 +5,13 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
-from app.auth.dependencies import get_current_user, serialize_user_roles
+from app.auth.dependencies import (
+    get_active_role_names,
+    get_current_user,
+    resolve_primary_account_type,
+    serialize_profile_verification_summary,
+    serialize_user_roles,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password, validate_role_email, verify_password
@@ -20,6 +26,7 @@ from app.integrations.supabase_client import (
     verify_supabase_access_token,
 )
 from app.models.entities import (
+    AccountRoleRequest,
     AuditLog,
     EmailVerification,
     Organization,
@@ -41,6 +48,15 @@ from app.schemas.payloads import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+REQUESTED_ROLE_MAP = {
+    "recruiter": "recruiter",
+    "employer": "employer_admin",
+    "employer_admin": "employer_admin",
+    "company_admin": "employer_admin",
+    "institution": "institution_admin",
+    "institution_admin": "institution_admin",
+}
 
 
 def _set_auth_cookie(response: Response, token: str) -> None:
@@ -76,14 +92,44 @@ def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> tup
 
 
 def _serialize_user(db: Session, user: Profile) -> dict:
+    roles = serialize_user_roles(db, user.id)
+    active_roles = get_active_role_names(db, user.id)
+    primary_type = resolve_primary_account_type(db, user)
+    pending_reqs = (
+        db.query(AccountRoleRequest)
+        .filter_by(user_id=user.id)
+        .order_by(AccountRoleRequest.created_at.desc())
+        .all()
+    )
     return {
         "id": user.id,
         "email": user.email,
         "full_name": user.full_name,
-        "account_type": user.account_type,
+        "account_type": primary_type,
         "email_verified": user.email_verified,
-        "roles": serialize_user_roles(db, user.id),
+        "active_roles": active_roles,
+        "roles": roles,
+        "pending_role_requests": [
+            {
+                "id": r.id,
+                "requested_role": r.requested_role,
+                "status": r.status,
+                "organization_id": r.organization_id,
+                "review_note": r.review_note,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in pending_reqs
+        ],
+        "profile_verification": serialize_profile_verification_summary(db, user.id),
     }
+
+
+def _ensure_student_baseline(db: Session, user: Profile) -> None:
+    student_role = db.query(Role).filter_by(name="student").first()
+    if student_role and not db.query(UserRole).filter_by(user_id=user.id, role_id=student_role.id).first():
+        db.add(UserRole(user_id=user.id, role_id=student_role.id, status="active"))
+    if not db.get(StudentProfile, user.id):
+        db.add(StudentProfile(user_id=user.id, onboarding_completed=False, onboarding_step=1))
 
 
 @router.post("/signup", status_code=201)
@@ -91,49 +137,57 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
     email = payload.email.lower().strip()
     if db.query(Profile).filter_by(email=email).first():
         raise HTTPException(409, "An account with this email already exists.")
-    if payload.account_type == "admin":
+    if payload.account_type in {"admin", "super_admin", "platform_admin"}:
         raise HTTPException(403, "Admin accounts cannot be self-registered.")
-    if payload.account_type not in {"student", "recruiter", "employer", "institution"}:
+    if payload.account_type not in {"student", "recruiter", "employer", "employer_admin", "company_admin", "institution", "institution_admin"}:
         raise HTTPException(422, "Invalid account type.")
-    if domain_err := validate_role_email(email, payload.account_type):
+
+    normalized_domain_role = {
+        "employer_admin": "employer",
+        "company_admin": "employer",
+        "institution_admin": "institution",
+    }.get(payload.account_type, payload.account_type)
+    if domain_err := validate_role_email(email, normalized_domain_role):
         raise HTTPException(422, domain_err)
     if not payload.accepted_terms:
         raise HTTPException(422, "You must accept the Privacy Policy and Terms of Service.")
     if payload.is_minor and not payload.guardian_email:
         raise HTTPException(422, "Guardian email is required for parental consent under DPDP rules.")
 
+    requested_role = REQUESTED_ROLE_MAP.get(payload.account_type)
+    supa_managed = supabase_admin_configured()
     supa_uid = create_supabase_auth_user(
         email=email,
         password=payload.password,
         full_name=payload.full_name.strip(),
-        account_type=payload.account_type,
+        account_type="student",
         email_confirm=False,
+        requested_role=requested_role,
     )
-    # When Supabase Auth is configured, do not silently create a MAstry-only
-    # profile if Auth user creation or its database trigger failed. That would
-    # leave a profile that cannot be linked to auth.users.
-    if supabase_admin_configured() and not supa_uid:
+    if supa_managed and not supa_uid:
         raise HTTPException(
             status_code=502,
-            detail="Supabase could not create this account. No standalone profile was saved. Check the Auth/database trigger error and retry.",
+            detail="Supabase could not create this account. No standalone profile was saved.",
         )
 
     user = db.get(Profile, supa_uid) if supa_uid else None
+    stored_hash = None if supa_managed else hash_password(payload.password)
     if user:
-        user.password_hash = hash_password(payload.password)
+        if stored_hash is not None:
+            user.password_hash = stored_hash
         user.full_name = payload.full_name.strip()
         user.phone = payload.phone
-        user.account_type = payload.account_type
+        user.account_type = "student"
         user.email_verified = False
         user.is_minor = payload.is_minor
         user.guardian_email = payload.guardian_email
     else:
-        user_kwargs = dict(
+        user_kwargs: dict = dict(
             email=email,
-            password_hash=hash_password(payload.password),
+            password_hash=stored_hash,
             full_name=payload.full_name.strip(),
             phone=payload.phone,
-            account_type=payload.account_type,
+            account_type="student",
             email_verified=False,
             is_minor=payload.is_minor,
             guardian_email=payload.guardian_email,
@@ -144,19 +198,8 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
         db.add(user)
     db.flush()
 
-    role_name = {
-        "student": "student",
-        "recruiter": "recruiter",
-        "employer": "employer_admin",
-        "institution": "institution_admin",
-    }.get(payload.account_type, "student")
-    role = db.query(Role).filter_by(name=role_name).first()
-    if role and not db.query(UserRole).filter_by(user_id=user.id, role_id=role.id).first():
-        db.add(UserRole(
-            user_id=user.id,
-            role_id=role.id,
-            status="active" if role_name == "student" else "pending",
-        ))
+    # Security invariant: every new user initially gets only active 'student' role.
+    _ensure_student_baseline(db, user)
 
     ip = request.client.host if request.client else None
     db.add(UserConsent(user_id=user.id, consent_type="privacy_policy", granted=True, ip_address=ip))
@@ -164,59 +207,83 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
     if payload.is_minor:
         db.add(UserConsent(user_id=user.id, consent_type="parental_consent", granted=True, ip_address=ip))
 
-    if role_name == "student":
-        db.add(StudentProfile(user_id=user.id, onboarding_completed=False, onboarding_step=1))
-    else:
-        org_name = (payload.organization_name or f"{payload.full_name}'s Organization").strip()
-        slug = f"{org_name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(3)}"
-        org = Organization(
-            kind="institution" if role_name == "institution_admin" else "employer",
-            name=org_name,
-            legal_name=org_name,
-            slug=slug,
-            website=payload.organization_website,
-            official_email=email,
-            verification_status="pending",
-            created_by=user.id,
-        )
-        db.add(org)
-        db.flush()
-        # The PostgreSQL owner trigger may already have inserted this creator's
-        # membership. Reuse that row instead of violating the unique
-        # (organization_id, user_id) constraint; SQLite tests have no DB trigger.
-        org_membership = db.query(OrganizationMember).filter_by(
-            organization_id=org.id,
-            user_id=user.id,
-        ).first()
-        if org_membership:
-            org_membership.role = role_name
-            org_membership.status = "pending"
-        else:
-            db.add(OrganizationMember(
+    if requested_role:
+        org_id: str | None = None
+        if payload.organization_name and payload.organization_name.strip():
+            org_name = payload.organization_name.strip()
+            slug = f"{org_name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(3)}"
+            org = Organization(
+                kind="institution" if requested_role == "institution_admin" else "employer",
+                name=org_name,
+                legal_name=org_name,
+                slug=slug,
+                website=payload.organization_website,
+                official_email=email,
+                verification_status="pending",
+                created_by=user.id,
+            )
+            db.add(org)
+            db.flush()
+            org_id = org.id
+            org_membership = db.query(OrganizationMember).filter_by(
                 organization_id=org.id,
                 user_id=user.id,
-                role=role_name,
+            ).first()
+            if org_membership:
+                org_membership.role = requested_role
+                org_membership.status = "pending"
+            else:
+                db.add(OrganizationMember(
+                    organization_id=org.id,
+                    user_id=user.id,
+                    role=requested_role,
+                    status="pending",
+                ))
+            db.add(OrganizationVerification(
+                organization_id=org.id,
+                submitted_by=user.id,
+                registration_ref=payload.registration_ref,
                 status="pending",
             ))
-        db.add(OrganizationVerification(
-            organization_id=org.id,
-            submitted_by=user.id,
-            registration_ref=payload.registration_ref,
-            status="pending",
-        ))
+
+        existing_req = (
+            db.query(AccountRoleRequest)
+            .filter_by(user_id=user.id, requested_role=requested_role, status="pending")
+            .first()
+        )
+        if existing_req:
+            if org_id and not existing_req.organization_id:
+                existing_req.organization_id = org_id
+        else:
+            db.add(
+                AccountRoleRequest(
+                    user_id=user.id,
+                    requested_role=requested_role,
+                    organization_id=org_id,
+                    status="pending",
+                )
+            )
 
     dev_code, delivery = _issue_otp(db, user, "verify_email")
-    db.add(AuditLog(actor_user_id=user.id, action="user_signup", resource_type="profile", resource_id=user.id, detail={"account_type": payload.account_type}))
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="user_signup",
+            resource_type="profile",
+            resource_id=user.id,
+            detail={"initial_role": "student", "requested_role": requested_role},
+        )
+    )
     db.commit()
 
-    token = create_access_token(user.id, user.account_type)
+    token = create_access_token(user.id, "student")
     _set_auth_cookie(response, token)
     return {
         "access_token": token,
         "user": _serialize_user(db, user),
         "email_sent": bool(delivery.get("sent")),
         "development_code": dev_code if (settings.app_env == "development" and not delivery.get("sent")) else None,
-        "message": "Account created. Check your inbox to verify your email." if delivery.get("sent") else "Account created. Verify your email address.",
+        "message": "Account created. Verify your email address to continue.",
     }
 
 
@@ -226,50 +293,53 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     user = db.query(Profile).filter_by(email=email).first()
     supa_sess: dict[str, str] | None = None
 
-    if user and verify_password(payload.password, user.password_hash):
-        if user.status != "active":
-            raise HTTPException(403, "Account is suspended or deleted.")
-    else:
-        # Support accounts whose password is managed directly in Supabase Auth
+    if supabase_admin_configured():
         supa_sess = sign_in_supabase_with_password(email, payload.password)
         if not supa_sess:
-            raise HTTPException(401, "Invalid email or password.")
-        if not user and supa_sess.get("user_id"):
+            # Support legacy accounts synced before password migration
+            if user and user.password_hash and verify_password(payload.password, user.password_hash):
+                create_supabase_auth_user(
+                    email=user.email,
+                    password=payload.password,
+                    full_name=user.full_name,
+                    account_type="student",
+                    email_confirm=user.email_verified,
+                    user_id=user.id,
+                )
+                if user.email_verified:
+                    confirm_supabase_auth_email(user.id)
+                    update_supabase_auth_password(user.id, payload.password)
+                    supa_sess = sign_in_supabase_with_password(user.email, payload.password)
+            elif user and not user.email_verified:
+                # Allow login check only when OTP confirmation hasn't cleared Supabase confirm gate? Reject invalid passwords strictly.
+                raise HTTPException(401, "Invalid email or password (verify your email if newly registered).")
+            else:
+                raise HTTPException(401, "Invalid email or password.")
+        if not user and supa_sess and supa_sess.get("user_id"):
             user = db.get(Profile, supa_sess["user_id"]) or db.query(Profile).filter_by(email=email).first()
         if not user:
+            raise HTTPException(401, "Account profile not found.")
+    else:
+        if not user or not user.password_hash or not verify_password(payload.password, user.password_hash):
             raise HTTPException(401, "Invalid email or password.")
-        if user.status != "active":
-            raise HTTPException(403, "Account is suspended or deleted.")
-        user.password_hash = hash_password(payload.password)
 
-    # Ensure profile exists in Supabase Auth (auth.users) and log a live Supabase Auth session
-    if not supa_sess:
-        create_supabase_auth_user(
-            email=user.email,
-            password=payload.password,
-            full_name=user.full_name,
-            account_type=user.account_type,
-            email_confirm=user.email_verified,
-            user_id=user.id,
-        )
-        supa_sess = sign_in_supabase_with_password(user.email, payload.password)
-        if not supa_sess and user.email_verified:
-            confirm_supabase_auth_email(user.id)
-            update_supabase_auth_password(user.id, payload.password)
-            supa_sess = sign_in_supabase_with_password(user.email, payload.password)
+    if user.status != "active":
+        raise HTTPException(403, "Account is suspended or deleted.")
 
+    _ensure_student_baseline(db, user)
+    primary_type = resolve_primary_account_type(db, user)
     db.add(
         AuditLog(
             actor_user_id=user.id,
             action="user_login",
             resource_type="profile",
             resource_id=user.id,
-            detail={"supabase_session": bool(supa_sess)},
+            detail={"supabase_session": bool(supa_sess), "active_role": primary_type},
         )
     )
     db.commit()
 
-    token = create_access_token(user.id, user.account_type)
+    token = create_access_token(user.id, primary_type)
     _set_auth_cookie(response, token)
     return {
         "access_token": token,
@@ -296,21 +366,25 @@ def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Re
     if user and user.status != "active":
         raise HTTPException(403, "Account is suspended or deleted.")
 
-    has_role_setup = bool(
+    has_profile_setup = bool(
         user
         and (
             db.query(StudentProfile).filter_by(user_id=user.id).first() is not None
             or db.query(OrganizationMember).filter_by(user_id=user.id).first() is not None
-            or user.account_type == "admin"
+            or "admin" in get_active_role_names(db, user.id)
         )
     )
 
-    is_new_user = not has_role_setup
+    is_new_user = not has_profile_setup
     if is_new_user:
-        if payload.account_type == "admin":
+        if payload.account_type in {"admin", "super_admin", "platform_admin"}:
             raise HTTPException(403, "Admin accounts cannot be self-registered via OAuth.")
-        target_type = payload.account_type if payload.account_type in {"student", "recruiter", "employer", "institution"} else "student"
-        if domain_err := validate_role_email(email, target_type):
+        requested_role = REQUESTED_ROLE_MAP.get(payload.account_type)
+        domain_role = {
+            "employer_admin": "employer",
+            "institution_admin": "institution",
+        }.get(requested_role or "student", requested_role or "student")
+        if domain_err := validate_role_email(email, domain_role):
             if user:
                 db.query(UserRole).filter_by(user_id=user.id).delete()
                 db.delete(user)
@@ -322,59 +396,50 @@ def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Re
             user = Profile(
                 id=supa_uid,
                 email=email,
-                password_hash=hash_password(secrets.token_urlsafe(24)),
+                password_hash=None,
                 full_name=full_name,
-                account_type=target_type,
+                account_type="student",
                 email_verified=verified["email_confirmed"] or True,
             )
             db.add(user)
         else:
-            user.account_type = target_type
+            user.account_type = "student"
             user.full_name = user.full_name or full_name
             user.email_verified = True
         db.flush()
 
-        role_name = {
-            "student": "student",
-            "recruiter": "recruiter",
-            "employer": "employer_admin",
-            "institution": "institution_admin",
-        }.get(target_type, "student")
-        role = db.query(Role).filter_by(name=role_name).first()
-        if role:
-            db.query(UserRole).filter_by(user_id=user.id).delete()
-            db.add(UserRole(
-                user_id=user.id,
-                role_id=role.id,
-                status="active" if role_name == "student" else "pending",
-            ))
+        _ensure_student_baseline(db, user)
 
         ip = request.client.host if request.client else None
         if not db.query(UserConsent).filter_by(user_id=user.id, consent_type="privacy_policy").first():
             db.add(UserConsent(user_id=user.id, consent_type="privacy_policy", granted=payload.accepted_terms, ip_address=ip))
             db.add(UserConsent(user_id=user.id, consent_type="terms_of_service", granted=payload.accepted_terms, ip_address=ip))
 
-        if role_name == "student":
-            db.add(StudentProfile(user_id=user.id, onboarding_completed=False, onboarding_step=1))
-        else:
-            org_name = (payload.organization_name or f"{full_name}'s Organization").strip()
-            slug = f"{org_name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(3)}"
-            org = Organization(
-                kind="institution" if role_name == "institution_admin" else "employer",
-                name=org_name,
-                legal_name=org_name,
-                slug=slug,
-                website=payload.organization_website,
-                official_email=email,
-                verification_status="pending",
-                created_by=user.id,
-            )
-            db.add(org)
-            db.flush()
-            db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role=role_name, status="pending"))
-            db.add(OrganizationVerification(organization_id=org.id, submitted_by=user.id, status="pending"))
+        if requested_role:
+            org_id: str | None = None
+            if payload.organization_name and payload.organization_name.strip():
+                org_name = payload.organization_name.strip()
+                slug = f"{org_name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(3)}"
+                org = Organization(
+                    kind="institution" if requested_role == "institution_admin" else "employer",
+                    name=org_name,
+                    legal_name=org_name,
+                    slug=slug,
+                    website=payload.organization_website,
+                    official_email=email,
+                    verification_status="pending",
+                    created_by=user.id,
+                )
+                db.add(org)
+                db.flush()
+                org_id = org.id
+                db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role=requested_role, status="pending"))
+                db.add(OrganizationVerification(organization_id=org.id, submitted_by=user.id, status="pending"))
 
-        db.add(AuditLog(actor_user_id=user.id, action="user_oauth_signup", resource_type="profile", resource_id=user.id, detail={"account_type": target_type}))
+            if not db.query(AccountRoleRequest).filter_by(user_id=user.id, requested_role=requested_role, status="pending").first():
+                db.add(AccountRoleRequest(user_id=user.id, requested_role=requested_role, organization_id=org_id, status="pending"))
+
+        db.add(AuditLog(actor_user_id=user.id, action="user_oauth_signup", resource_type="profile", resource_id=user.id, detail={"requested_role": requested_role}))
         db.commit()
     else:
         assert user is not None
@@ -383,7 +448,8 @@ def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Re
             db.commit()
 
     assert user is not None
-    token = create_access_token(user.id, user.account_type)
+    primary_type = resolve_primary_account_type(db, user)
+    token = create_access_token(user.id, primary_type)
     _set_auth_cookie(response, token)
     return {"access_token": token, "user": _serialize_user(db, user), "is_new_user": is_new_user}
 
@@ -405,7 +471,7 @@ def send_otp(user: Profile = Depends(get_current_user), db: Session = Depends(ge
     code, delivery = _issue_otp(db, user, "verify_email")
     db.commit()
     return {
-        "message": "Verification code sent to your email." if delivery.get("sent") else "Verification code generated (configure RESEND_API_KEY or SMTP for live email).",
+        "message": "Verification code sent to your email." if delivery.get("sent") else "Verification code generated.",
         "email_sent": bool(delivery.get("sent")),
         "development_code": code if (settings.app_env == "development" and not delivery.get("sent")) else None,
     }
@@ -461,7 +527,8 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     if not rec or rec.code_hash != code_hash:
         raise HTTPException(400, "Invalid or expired reset code.")
     rec.consumed_at = datetime.now(timezone.utc)
-    user.password_hash = hash_password(payload.new_password)
+    if not supabase_admin_configured():
+        user.password_hash = hash_password(payload.new_password)
     db.commit()
     update_supabase_auth_password(user.id, payload.new_password)
     return {"message": "Password reset successfully."}

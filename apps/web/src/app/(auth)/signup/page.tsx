@@ -11,8 +11,8 @@ import { validateRoleEmail } from "@/lib/emailPolicy";
 const ROLE_OPTIONS = [
   { k: "student", l: "Student", hint: "Any email" },
   { k: "recruiter", l: "Recruiter", hint: "Work domain" },
-  { k: "employer", l: "Employer Org", hint: "Company domain" },
-  { k: "institution", l: "Institution", hint: "School/College domain" },
+  { k: "employer", l: "Company Admin", hint: "Company domain" },
+  { k: "institution", l: "Institution Admin", hint: "College/School domain" },
 ];
 
 export default function SignupPage() {
@@ -21,6 +21,7 @@ export default function SignupPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [orgName, setOrgName] = useState("");
   const [orgWebsite, setOrgWebsite] = useState("");
@@ -38,6 +39,10 @@ export default function SignupPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (password !== confirmPassword) {
+      setErr("Passwords do not match.");
+      return;
+    }
     const domainError = validateRoleEmail(email, accountType);
     if (domainError) {
       setErr(domainError);
@@ -60,7 +65,11 @@ export default function SignupPage() {
         }),
       });
       setSessionToken(res.access_token);
-      router.replace(`/verify-email${res.development_code ? `?code=${res.development_code}` : ""}`);
+      const sp = new URLSearchParams();
+      if (res.development_code) sp.set("code", res.development_code);
+      if (accountType !== "student") sp.set("requested", accountType);
+      const qs = sp.toString();
+      router.replace(`/verify-email${qs ? `?${qs}` : ""}`);
     } catch (e: any) {
       setErr(e.message || "Signup failed.");
     } finally {
@@ -71,7 +80,9 @@ export default function SignupPage() {
   return (
     <div>
       <h1 className="text-2xl font-extrabold tracking-tight">Create MAstry™ Account</h1>
-      <p className="mt-1 text-pretty text-sm text-[var(--mastry-muted)]">Select your role to start verified onboarding.</p>
+      <p className="mt-1 text-pretty text-sm text-[var(--mastry-muted)]">
+        Every account receives Student access immediately; elevated roles undergo admin verification.
+      </p>
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         {ROLE_OPTIONS.map((t) => (
@@ -82,10 +93,10 @@ export default function SignupPage() {
               setAccountType(t.k);
               setErr("");
             }}
-            className={`rounded-xl border px-3 py-2 text-left transition-colors duration-150 ${
+            className={`rounded-xl border px-3 py-2 text-left transition ${
               accountType === t.k
-                ? "border-[#075BCC] bg-[var(--mastry-light-blue)] text-[#075BCC] dark:text-[#7CC4FF]"
-                : "border-[var(--mastry-border)] bg-[var(--mastry-bg)] hover:border-[#075BCC]/50"
+                ? "border-[#0056C8] bg-[#EBF2FF] text-[#0056C8] dark:bg-[#132852] dark:text-[#7AD9FF]"
+                : "border-[var(--mastry-border)] bg-[var(--mastry-bg)] hover:border-[#0056C8]/50"
             }`}
           >
             <div className="text-xs font-bold">{t.l}</div>
@@ -102,8 +113,8 @@ export default function SignupPage() {
         }`}
       >
         {isOrgRole
-          ? "Dedicated organization or school/college domain email required. Personal @gmail.com / @yahoo.com addresses are blocked."
-          : "Students can sign up or sign in with any valid email address (Gmail, Outlook, college email, etc.)."}
+          ? "Official organization or college domain required. Creates a pending role request reviewed by MAstry Admin."
+          : "Students can register with any email address (Gmail, Outlook, or college email)."}
       </div>
 
       <form onSubmit={submit} className="mt-4 space-y-3">
@@ -115,7 +126,7 @@ export default function SignupPage() {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Your full name"
-            className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#075BCC]"
+            className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#0056C8]"
           />
         </div>
         <div>
@@ -129,30 +140,45 @@ export default function SignupPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder={emailPlaceholder}
-            className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#075BCC]"
+            className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#0056C8]"
           />
         </div>
-        <div>
-          <label htmlFor="signup-password" className="mb-1 block text-xs font-semibold">Password (min 8 chars)</label>
-          <div className="relative">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="signup-password" className="mb-1 block text-xs font-semibold">Password (min 8 chars)</label>
+            <div className="relative">
+              <input
+                id="signup-password"
+                type={showPw ? "text" : "password"}
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Create password"
+                className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 pr-9 text-sm outline-none focus:border-[#0056C8]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((v) => !v)}
+                aria-label={showPw ? "Hide password" : "Show password"}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--mastry-muted)]"
+              >
+                {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="signup-confirm" className="mb-1 block text-xs font-semibold">Confirm password</label>
             <input
-              id="signup-password"
+              id="signup-confirm"
               type={showPw ? "text" : "password"}
               required
               minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Create a strong password"
-              className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 pr-10 text-sm outline-none focus:border-[#075BCC]"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Repeat password"
+              className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#0056C8]"
             />
-            <button
-              type="button"
-              onClick={() => setShowPw((v) => !v)}
-              aria-label={showPw ? "Hide password" : "Show password"}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--mastry-muted)]"
-            >
-              {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
-            </button>
           </div>
         </div>
         {isOrgRole && (
@@ -165,7 +191,7 @@ export default function SignupPage() {
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
                 placeholder="Official name"
-                className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#075BCC]"
+                className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#0056C8]"
               />
             </div>
             <div>
@@ -175,7 +201,7 @@ export default function SignupPage() {
                 value={orgWebsite}
                 onChange={(e) => setOrgWebsite(e.target.value)}
                 placeholder="https://..."
-                className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#075BCC]"
+                className="w-full rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-bg)] px-3.5 py-2 text-sm outline-none focus:border-[#0056C8]"
               />
             </div>
           </div>
@@ -183,15 +209,15 @@ export default function SignupPage() {
         <label className="flex items-start gap-2 pt-0.5 text-xs text-[var(--mastry-muted)]">
           <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-0.5" />
           <span>
-            I accept the <Link href="/privacy" className="text-[#075BCC] underline">Privacy Policy (DPDP)</Link> and{" "}
-            <Link href="/terms" className="text-[#075BCC] underline">Terms</Link>.
+            I accept the <Link href="/privacy" className="text-[#0056C8] underline">Privacy Policy (DPDP)</Link> and{" "}
+            <Link href="/terms" className="text-[#0056C8] underline">Terms</Link>.
           </span>
         </label>
         {err && <p className="rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 px-3 py-2 text-xs text-[#D34E5B]">{err}</p>}
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-xl bg-[#075BCC] py-2.5 text-sm font-bold text-white transition-colors duration-150 hover:bg-[#071B4B] active:scale-[0.99] disabled:opacity-50"
+          className="w-full rounded-xl bg-[#0056C8] py-2.5 text-sm font-bold text-white transition hover:bg-[#031B4E] disabled:opacity-50"
         >
           {busy ? "Creating account..." : "Create Account"}
         </button>
@@ -205,7 +231,7 @@ export default function SignupPage() {
         onError={setErr}
       />
       <p className="mt-4 text-center text-xs text-[var(--mastry-muted)]">
-        Already registered? <Link href="/login" className="font-semibold text-[#075BCC] hover:underline">Sign in</Link>
+        Already registered? <Link href="/login" className="font-semibold text-[#0056C8] hover:underline">Sign in</Link>
       </p>
     </div>
   );

@@ -24,10 +24,19 @@ import { apiFetch } from "@/lib/api";
 
 interface AdminOverview {
   users: number;
+  students?: number;
+  recruiters?: number;
+  company_admins?: number;
+  institution_admins?: number;
   organizations: number;
   pending_verifications: number;
+  pending_company_verifications?: number;
+  pending_institution_verifications?: number;
+  pending_role_requests?: number;
+  pending_profile_verifications?: number;
   pending_jobs: number;
   published_jobs: number;
+  suspended_accounts?: number;
   applications: number;
   communities: number;
   open_reports: number;
@@ -135,15 +144,15 @@ export default function AdminOverviewPage() {
             eyebrow="MAstry Admin"
             title="Trust, Verification & Platform Safety"
             description="Every employer, institution, and job posting passes through privileged review and audit logging before reaching students."
-            primaryCta={{ label: "Review Verifications", href: "/admin/verification" }}
+            primaryCta={{ label: "Role Requests", href: "/admin/role-requests" }}
             secondaryCta={{ label: "Inspect Audit Logs", href: "/admin/audit-logs" }}
             badgeIcon={<ShieldCheck size={38} strokeWidth={1.8} />}
             badgeLabel="TRUST"
             quickActions={[
-              { label: "Verifications", href: "/admin/verification", icon: <ShieldCheck size={14} /> },
-              { label: "Moderate Jobs", href: "/admin/jobs", icon: <BriefcaseBusiness size={14} /> },
-              { label: "Safety Reports", href: "/admin/reports", icon: <AlertTriangle size={14} /> },
-              { label: "Subscriptions", href: "/admin/subscriptions", icon: <Sparkles size={14} /> },
+              { label: "Role Requests", href: "/admin/role-requests", icon: <Users size={14} /> },
+              { label: "Profile Proofs", href: "/admin/profile-verifications", icon: <ShieldCheck size={14} /> },
+              { label: "Company Proofs", href: "/admin/verification", icon: <Building2 size={14} /> },
+              { label: "Job Approvals", href: "/admin/jobs", icon: <BriefcaseBusiness size={14} /> },
             ]}
           />
 
@@ -196,6 +205,60 @@ export default function AdminOverviewPage() {
                 </div>
               </Card>
             </Link>
+          </div>
+
+          {/* Role & Verification Queue Breakdown */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {[
+              {
+                label: "Pending Role Requests",
+                value: data.pending_role_requests ?? 0,
+                href: "/admin/role-requests",
+              },
+              {
+                label: "Pending Student Proofs",
+                value: data.pending_profile_verifications ?? 0,
+                href: "/admin/profile-verifications",
+              },
+              {
+                label: "Pending Companies",
+                value: data.pending_company_verifications ?? data.pending_verifications,
+                href: "/admin/verification",
+              },
+              {
+                label: "Pending Institutions",
+                value: data.pending_institution_verifications ?? 0,
+                href: "/admin/institution-verifications",
+              },
+              {
+                label: "Suspended Accounts",
+                value: data.suspended_accounts ?? 0,
+                href: "/admin/users",
+              },
+            ].map((item) => (
+              <Link key={item.label} href={item.href}>
+                <Card className="transition hover:border-[#0056C8]">
+                  <p className="text-xs font-semibold text-[var(--mastry-muted)]">{item.label}</p>
+                  <p className="tabular-nums mt-1.5 text-xl font-extrabold">{item.value}</p>
+                </Card>
+              </Link>
+            ))}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-4">
+            {[
+              { label: "Active Students", value: data.students ?? 0, href: "/admin/users" },
+              { label: "Active Recruiters", value: data.recruiters ?? 0, href: "/admin/users" },
+              { label: "Company Admins", value: data.company_admins ?? 0, href: "/admin/organizations" },
+              { label: "Institution Admins", value: data.institution_admins ?? 0, href: "/admin/institution-verifications" },
+            ].map((item) => (
+              <Link key={item.label} href={item.href}>
+                <Card className="transition hover:border-[#0056C8]">
+                  <p className="text-xs font-semibold text-[var(--mastry-muted)]">{item.label}</p>
+                  <p className="tabular-nums mt-1.5 text-xl font-extrabold">{item.value}</p>
+                </Card>
+              </Link>
+            ))}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-4">

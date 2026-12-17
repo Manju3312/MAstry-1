@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
-import { Card, LoadingBlock, StatusBadge } from "@/components/ui/Primitives";
+import { Card, LoadingBlock, VerificationBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 interface CompanyData {
@@ -63,9 +63,9 @@ export default function RecruiterCompanyPage() {
 
   return (
     <WorkspaceShell
-      area="recruiter"
+      area="company_admin"
       title="Company Profile"
-      subtitle="Keep your employer brand accurate and review verification status."
+      subtitle="Manage legal employer identity, verification documents, and recruiting team permissions."
     >
       <div className="mb-4 flex flex-wrap gap-3">
         <Link
@@ -90,7 +90,15 @@ export default function RecruiterCompanyPage() {
         <Card className="max-w-3xl">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-base font-bold">{form.name}</h2>
-            <StatusBadge status={form.verification_status} />
+            <VerificationBadge
+              status={
+                form.verification_status === "verified"
+                  ? "verified_company"
+                  : form.verification_status === "pending"
+                  ? "pending_verification"
+                  : form.verification_status
+              }
+            />
           </div>
           {message && <p className="mb-3 rounded-xl bg-[#138A62]/10 p-3 text-sm text-[#138A62]">{message}</p>}
           {error && <p className="mb-3 rounded-xl bg-[#D34E5B]/10 p-3 text-sm text-[#D34E5B]">{error}</p>}
