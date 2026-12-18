@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch, setSessionToken } from "@/lib/api";
-import { homeHrefForUser, type WorkspaceUser } from "@/lib/roles";
+import { areaHomeHref, canAccessArea, homeHrefForUser, type WorkspaceArea, type WorkspaceUser } from "@/lib/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 interface OAuthIntent {
@@ -14,6 +14,7 @@ interface OAuthIntent {
   organizationWebsite?: string;
   acceptedTerms?: boolean;
   nextPath?: string;
+  workspace?: string;
 }
 
 export default function OAuthCallbackPage() {
@@ -95,7 +96,12 @@ export default function OAuthCallbackPage() {
           router.replace(next);
           return;
         }
-        router.replace(homeHrefForUser(res.user, { isNewUser: res.is_new_user }));
+        const wanted = intent.workspace as WorkspaceArea | undefined;
+        if (!res.is_new_user && wanted && canAccessArea(res.user, wanted)) {
+          router.replace(areaHomeHref(wanted));
+        } else {
+          router.replace(homeHrefForUser(res.user, { isNewUser: res.is_new_user }));
+        }
       } catch (err: unknown) {
         await supabase.auth.signOut().catch(() => undefined);
         if (active) {

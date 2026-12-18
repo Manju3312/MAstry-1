@@ -10,6 +10,7 @@ export function OAuthButtons({
   organizationWebsite = "",
   acceptedTerms = true,
   nextPath = "",
+  workspace = "",
   onError,
 }: {
   mode: "login" | "signup";
@@ -18,6 +19,7 @@ export function OAuthButtons({
   organizationWebsite?: string;
   acceptedTerms?: boolean;
   nextPath?: string;
+  workspace?: string;
   onError?: (msg: string) => void;
 }) {
   const [busyProvider, setBusyProvider] = useState<"google" | "github" | null>(null);
@@ -45,6 +47,7 @@ export function OAuthButtons({
           organizationWebsite: organizationWebsite.trim(),
           acceptedTerms,
           nextPath,
+          workspace,
         }),
       );
 

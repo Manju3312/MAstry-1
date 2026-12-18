@@ -79,6 +79,72 @@ const CAMPUS_NAV: NavItem[] = [
   { label: "Settings", href: "/campus/settings", icon: Settings },
 ];
 
+export type LoginPersonaKey = "student" | "recruiter" | "institution";
+
+export interface PersonaCard {
+  key: LoginPersonaKey;
+  label: string;
+  description: string;
+  badge: string;
+  icon: any;
+  accountType: string;
+  workspaceArea: WorkspaceArea;
+  requiresOfficialEmail: boolean;
+  emailNotice: string;
+  emailPlaceholder: string;
+  roleParamAliases: string[];
+}
+
+export const PERSONAS: PersonaCard[] = [
+  {
+    key: "student",
+    label: "Student",
+    description: "Find jobs, internships & grow your career",
+    badge: "Any email",
+    icon: GraduationCap,
+    accountType: "student",
+    workspaceArea: "student",
+    requiresOfficialEmail: false,
+    emailNotice: "",
+    emailPlaceholder: "you@gmail.com or college email",
+    roleParamAliases: ["student"],
+  },
+  {
+    key: "recruiter",
+    label: "Recruiter",
+    description: "Post jobs, review applicants & hire talent",
+    badge: "Work email required",
+    icon: BriefcaseBusiness,
+    accountType: "recruiter",
+    workspaceArea: "recruiter",
+    requiresOfficialEmail: true,
+    emailNotice: "Recruiter accounts require an official work email — personal webmail like @gmail.com or @yahoo.com is not accepted.",
+    emailPlaceholder: "you@company.com",
+    roleParamAliases: ["recruiter", "employer", "employer_admin", "company_admin"],
+  },
+  {
+    key: "institution",
+    label: "Institution",
+    description: "Manage placements, drives & campus recruiting",
+    badge: "College email required",
+    icon: Building2,
+    accountType: "institution",
+    workspaceArea: "institution_admin",
+    requiresOfficialEmail: true,
+    emailNotice: "Institution accounts require an official college/school email — personal webmail like @gmail.com or @yahoo.com is not accepted.",
+    emailPlaceholder: "tpo@college.edu",
+    roleParamAliases: ["institution", "institution_admin", "campus"],
+  },
+];
+
+export function personaByKey(key: LoginPersonaKey): PersonaCard {
+  return PERSONAS.find((p) => p.key === key) ?? PERSONAS[0];
+}
+
+export function personaByAccountType(accountType: string): PersonaCard {
+  return PERSONAS.find((p) => p.accountType === accountType) ?? PERSONAS[0];
+}
+
 export const NAV_MAP: Record<WorkspaceArea, NavItem[]> = {
   student: [
     { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },

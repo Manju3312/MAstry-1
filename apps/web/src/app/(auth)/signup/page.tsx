@@ -7,13 +7,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { OAuthButtons } from "@/components/OAuthButtons";
 import { apiFetch, setSessionToken } from "@/lib/api";
 import { validateRoleEmail } from "@/lib/emailPolicy";
-
-const ROLE_OPTIONS = [
-  { k: "student", l: "Student", hint: "Any email" },
-  { k: "recruiter", l: "Recruiter", hint: "Work domain" },
-  { k: "employer", l: "Company Admin", hint: "Company domain" },
-  { k: "institution", l: "Institution Admin", hint: "College/School domain" },
-];
+import { PERSONAS, personaByAccountType } from "@/lib/roles";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -29,13 +23,9 @@ export default function SignupPage() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const persona = personaByAccountType(accountType);
   const isOrgRole = accountType !== "student";
-  const emailPlaceholder =
-    accountType === "student"
-      ? "you@gmail.com or college email"
-      : accountType === "institution"
-        ? "tpo@college.ac.in"
-        : "hr@company.com";
+  const emailPlaceholder = persona.emailPlaceholder;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -84,25 +74,52 @@ export default function SignupPage() {
         Every account receives Student access immediately; elevated roles undergo admin verification.
       </p>
 
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        {ROLE_OPTIONS.map((t) => (
-          <button
-            key={t.k}
-            type="button"
-            onClick={() => {
-              setAccountType(t.k);
-              setErr("");
-            }}
-            className={`rounded-xl border px-3 py-2 text-left transition ${
-              accountType === t.k
-                ? "border-[#0056C8] bg-[#EBF2FF] text-[#0056C8] dark:bg-[#132852] dark:text-[#7AD9FF]"
-                : "border-[var(--mastry-border)] bg-[var(--mastry-bg)] hover:border-[#0056C8]/50"
-            }`}
-          >
-            <div className="text-xs font-bold">{t.l}</div>
-            <div className="text-[10px] font-medium opacity-80">{t.hint}</div>
-          </button>
-        ))}
+      <div className="mt-5 grid gap-2.5">
+        {PERSONAS.map((p) => {
+          const Icon = p.icon;
+          const selected = persona.key === p.key || accountType === p.accountType;
+          return (
+            <button
+              key={p.key}
+              type="button"
+              onClick={() => {
+                setAccountType(p.accountType);
+                setErr("");
+              }}
+              aria-pressed={selected}
+              className={`flex items-center gap-3 rounded-2xl border px-4 py-3.5 text-left transition ${
+                selected
+                  ? "border-[#0056C8] bg-[#EBF2FF] dark:bg-[#132852]"
+                  : "border-[var(--mastry-border)] bg-[var(--mastry-bg)] hover:border-[#0056C8]/50"
+              }`}
+            >
+              <span
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  selected
+                    ? "bg-[#0056C8] text-white"
+                    : "bg-[var(--mastry-light-blue)] text-[#075BCC] dark:text-[#7AD9FF]"
+                }`}
+              >
+                <Icon size={20} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`block text-sm font-bold ${selected ? "text-[#0056C8] dark:text-[#7AD9FF]" : "text-[var(--mastry-text)]"}`}>
+                  {p.label}
+                </span>
+                <span className="block truncate text-[11px] font-medium text-[var(--mastry-muted)]">{p.description}</span>
+              </span>
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  p.requiresOfficialEmail
+                    ? "bg-[#C47A13]/10 text-[#C47A13] dark:bg-amber-500/15 dark:text-amber-300"
+                    : "bg-[#138A62]/10 text-[#138A62] dark:bg-emerald-500/15 dark:text-emerald-300"
+                }`}
+              >
+                {p.badge}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       <div
@@ -113,7 +130,7 @@ export default function SignupPage() {
         }`}
       >
         {isOrgRole
-          ? "Official organization or college domain required. Creates a pending role request reviewed by MAstry Admin."
+          ? `${persona.emailNotice} Creates a pending role request reviewed by MAstry Admin.`
           : "Students can register with any email address (Gmail, Outlook, or college email)."}
       </div>
 
