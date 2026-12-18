@@ -9,12 +9,13 @@ import {
   Check,
   ClipboardList,
   ShieldCheck,
-  Sparkles,
   Users,
   X,
 } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
+import { ReviewActionModal, type ReviewActionState } from "@/components/admin/ReviewActionModal";
 import {
+  AlertBanner,
   Card,
   LoadingBlock,
   RoleHeroBanner,
@@ -67,14 +68,15 @@ export default function AdminOverviewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [modal, setModal] = useState<ReviewActionState | null>(null);
 
-  async function loadAll() {
+  async function refresh() {
     setLoading(true);
     try {
       const [ov, o, j] = await Promise.all([
-        apiFetch<AdminOverview>("/admin/overview"),
-        apiFetch<AdminOrg[]>("/admin/organizations").catch(() => []),
-        apiFetch<AdminJob[]>("/admin/jobs").catch(() => []),
+        apiFetch<AdminOverview>("/api/v1/admin/overview"),
+        apiFetch<AdminOrg[]>("/api/v1/admin/organizations").catch(() => []),
+        apiFetch<AdminJob[]>("/api/v1/admin/jobs").catch(() => []),
       ]);
       setData(ov);
       setOrgs(o || []);
@@ -87,34 +89,28 @@ export default function AdminOverviewPage() {
   }
 
   useEffect(() => {
-    void loadAll();
+    let alive = true;
+    Promise.all([
+      apiFetch<AdminOverview>("/api/v1/admin/overview"),
+      apiFetch<AdminOrg[]>("/api/v1/admin/organizations").catch(() => []),
+      apiFetch<AdminJob[]>("/api/v1/admin/jobs").catch(() => []),
+    ])
+      .then(([ov, o, j]) => {
+        if (!alive) return;
+        setData(ov);
+        setOrgs(o || []);
+        setJobs(j || []);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(e instanceof Error ? e.message : "Failed to load admin telemetry.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
-
-  async function decideOrg(id: string, decision: "approve" | "reject") {
-    try {
-      await apiFetch(`/admin/organizations/${id}/decision`, {
-        method: "POST",
-        body: JSON.stringify({ decision, note: `Reviewed via Admin Overview` }),
-      });
-      setNotice(`Organization ${decision === "approve" ? "verified" : "rejected"}.`);
-      await loadAll();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Action failed.");
-    }
-  }
-
-  async function decideJob(id: string, decision: "approve" | "reject") {
-    try {
-      await apiFetch(`/admin/jobs/${id}/decision`, {
-        method: "POST",
-        body: JSON.stringify({ decision, note: `Reviewed via Admin Overview` }),
-      });
-      setNotice(`Job ${decision === "approve" ? "approved and published" : "rejected"}.`);
-      await loadAll();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Action failed.");
-    }
-  }
 
   const pendingOrgs = orgs.filter((o) => o.verification_status === "pending");
   const pendingJobs = jobs.filter((j) => j.status === "pending_review");
@@ -126,14 +122,14 @@ export default function AdminOverviewPage() {
       subtitle="Privileged moderation, organization verification, billing plans, and immutable audit trails."
     >
       {error && (
-        <div className="mb-4 rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-sm text-[#D34E5B]">
+        <AlertBanner tone="error" className="mb-4">
           {error}
-        </div>
+        </AlertBanner>
       )}
       {notice && (
-        <div className="mb-4 rounded-xl border border-[#138A62]/30 bg-[#138A62]/10 p-3 text-xs font-semibold text-[#138A62]">
+        <AlertBanner tone="success" className="mb-4">
           {notice}
-        </div>
+        </AlertBanner>
       )}
 
       {loading ? (
@@ -307,14 +303,45 @@ export default function AdminOverviewPage() {
                       <div className="flex gap-2">
                         <button
                           type="button"
-                          onClick={() => void decideOrg(org.id, "approve")}
+                          onClick={() =>
+                            setModal({
+                              title: `Verify ${org.name}?`,
+                              description: "Approves organization verification and logs an audit entry.",
+                              actionLabel: "Verify",
+                              tone: "approve",
+                              onConfirm: async (note) => {
+                                await apiFetch(`/api/v1/admin/organizations/${org.id}/decision`, {
+                                  method: "POST",
+                                  body: JSON.stringify({ decision: "approve", note: note || "Verified via Admin Overview" }),
+                                });
+                                setNotice(`Verified ${org.name}.`);
+                                await refresh();
+                              },
+                            })
+                          }
                           className="inline-flex items-center gap-1 rounded-xl bg-[#138A62] px-3 py-1.5 text-xs font-bold text-white"
                         >
                           <Check size={13} /> Verify
                         </button>
                         <button
                           type="button"
-                          onClick={() => void decideOrg(org.id, "reject")}
+                          onClick={() =>
+                            setModal({
+                              title: `Reject ${org.name}?`,
+                              description: "Provide review reason for rejecting this organization.",
+                              actionLabel: "Confirm Reject",
+                              tone: "reject",
+                              requireNote: true,
+                              onConfirm: async (note) => {
+                                await apiFetch(`/api/v1/admin/organizations/${org.id}/decision`, {
+                                  method: "POST",
+                                  body: JSON.stringify({ decision: "reject", note }),
+                                });
+                                setNotice(`Rejected ${org.name}.`);
+                                await refresh();
+                              },
+                            })
+                          }
                           className="inline-flex items-center gap-1 rounded-xl border border-[#D34E5B] px-3 py-1.5 text-xs font-bold text-[#D34E5B]"
                         >
                           <X size={13} /> Reject
@@ -353,14 +380,45 @@ export default function AdminOverviewPage() {
                       <div className="flex gap-2">
                         <button
                           type="button"
-                          onClick={() => void decideJob(job.id, "approve")}
+                          onClick={() =>
+                            setModal({
+                              title: `Approve & Publish "${job.title}"?`,
+                              description: `Publishes "${job.title}" to the verified student marketplace.`,
+                              actionLabel: "Publish Job",
+                              tone: "approve",
+                              onConfirm: async (note) => {
+                                await apiFetch(`/api/v1/admin/jobs/${job.id}/decision`, {
+                                  method: "POST",
+                                  body: JSON.stringify({ decision: "approve", note: note || "Approved via Admin Overview" }),
+                                });
+                                setNotice(`Published "${job.title}".`);
+                                await refresh();
+                              },
+                            })
+                          }
                           className="inline-flex items-center gap-1 rounded-xl bg-[#138A62] px-3 py-1.5 text-xs font-bold text-white"
                         >
                           <Check size={13} /> Publish
                         </button>
                         <button
                           type="button"
-                          onClick={() => void decideJob(job.id, "reject")}
+                          onClick={() =>
+                            setModal({
+                              title: `Reject "${job.title}"?`,
+                              description: "Record moderation reason before rejecting this posting.",
+                              actionLabel: "Confirm Reject",
+                              tone: "reject",
+                              requireNote: true,
+                              onConfirm: async (note) => {
+                                await apiFetch(`/api/v1/admin/jobs/${job.id}/decision`, {
+                                  method: "POST",
+                                  body: JSON.stringify({ decision: "reject", note }),
+                                });
+                                setNotice(`Rejected "${job.title}".`);
+                                await refresh();
+                              },
+                            })
+                          }
                           className="inline-flex items-center gap-1 rounded-xl border border-[#D34E5B] px-3 py-1.5 text-xs font-bold text-[#D34E5B]"
                         >
                           <X size={13} /> Reject
@@ -374,6 +432,7 @@ export default function AdminOverviewPage() {
           </div>
         </div>
       )}
+      <ReviewActionModal action={modal} onClose={() => setModal(null)} />
     </WorkspaceShell>
   );
 }

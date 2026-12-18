@@ -14,6 +14,10 @@ interface KnowledgeDoc {
   source: string | null;
   content_preview: string;
   content_length: number;
+  filename: string | null;
+  chunk_count: number;
+  processing_status: string;
+  processing_error: string | null;
   processed_at: string | null;
   updated_at: string | null;
 }
@@ -44,6 +48,7 @@ export default function AIKnowledgePage() {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("product");
   const [content, setContent] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [testQ, setTestQ] = useState("");
   const [testResult, setTestResult] = useState<{ sources: { title: string }[]; preview: string } | null>(null);
@@ -69,6 +74,10 @@ export default function AIKnowledgePage() {
 
   async function createDoc(e: React.FormEvent) {
     e.preventDefault();
+    if (!file && content.trim().length < 20) {
+      setError("Add knowledge content (min 20 chars) or choose a supported file.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -76,11 +85,13 @@ export default function AIKnowledgePage() {
       fd.append("title", title);
       fd.append("category", category);
       fd.append("content", content);
+      if (file) fd.append("file", file);
       await apiFetch("/admin/ai/knowledge", { method: "POST", body: fd });
-      setNotice("Document created as draft. Publish it to make it available to the assistant.");
+      setNotice("Document created as draft and queued for indexing. Publish it to make it available to the assistant.");
       setShowForm(false);
       setTitle("");
       setContent("");
+      setFile(null);
       void load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create document.");
@@ -170,8 +181,15 @@ export default function AIKnowledgePage() {
             <select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] bg-transparent px-3 py-2 text-sm">
               {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Paste knowledge content (Markdown/text). For file upload support use the API directly." required rows={8} className="w-full rounded-xl border border-[var(--mastry-border)] bg-transparent px-3 py-2 text-sm" />
-            <button disabled={busy || content.trim().length < 20} className="rounded-xl bg-[#075BCC] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Paste knowledge content (Markdown/text). Optional when uploading a file." rows={8} className="w-full rounded-xl border border-[var(--mastry-border)] bg-transparent px-3 py-2 text-sm" />
+            <input
+              type="file"
+              accept=".txt,.md,.markdown,.csv,.json,.pdf,.docx,.html,.htm"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              className="w-full rounded-xl border border-[var(--mastry-border)] bg-transparent px-3 py-2 text-xs"
+            />
+            <p className="text-[11px] text-[var(--mastry-muted)]">Supported files: TXT, MD, CSV, JSON, PDF, DOCX, HTML — max 5 MB.</p>
+            <button disabled={busy || (!file && content.trim().length < 20)} className="rounded-xl bg-[#075BCC] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
               {busy ? "Saving…" : "Create draft"}
             </button>
           </form>
@@ -190,11 +208,13 @@ export default function AIKnowledgePage() {
                     <h3 className="font-bold">{d.title}</h3>
                     <StatusBadge status={d.status} />
                     <span className="rounded-full bg-[var(--mastry-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--mastry-muted)]">v{d.version} · {d.category}</span>
+                    <span className="rounded-full bg-[var(--mastry-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--mastry-muted)]">{d.processing_status} · {d.chunk_count} chunks</span>
                   </div>
                   <p className="mt-1 line-clamp-2 text-xs text-[var(--mastry-muted)]">{d.content_preview}</p>
                   <p className="mt-1 text-[10px] text-[var(--mastry-muted)]">
-                    {d.content_length} chars{d.source ? ` · ${d.source}` : ""}{d.updated_at ? ` · updated ${new Date(d.updated_at).toLocaleDateString()}` : ""}
+                    {d.filename || d.source || "inline content"} · {d.content_length} chars{d.updated_at ? ` · updated ${new Date(d.updated_at).toLocaleDateString()}` : ""}
                   </p>
+                  {d.processing_error && <p className="mt-1 text-[10px] text-[#D34E5B]">{d.processing_error}</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {d.status !== "published" && <button onClick={() => void act(d.id, "publish")} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white">Publish</button>}

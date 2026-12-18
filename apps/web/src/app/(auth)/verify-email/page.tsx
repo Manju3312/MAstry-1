@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
+import { homeHrefForUser, type WorkspaceUser } from "@/lib/roles";
 
 export default function VerifyEmailPage() {
   const router = useRouter();
@@ -14,10 +15,11 @@ export default function VerifyEmailPage() {
 
   useEffect(() => {
     const c = new URLSearchParams(window.location.search).get("code");
-    if (c) {
+    if (!c) return;
+    queueMicrotask(() => {
       setDevCode(c);
       setCode(c);
-    }
+    });
   }, []);
 
   async function resend() {
@@ -44,17 +46,15 @@ export default function VerifyEmailPage() {
     setErr("");
     setBusy(true);
     try {
-      const r = await apiFetch<{ user: { account_type: string; pending_role_requests?: Array<{ status: string }> } }>("/api/v1/auth/otp/verify", {
+      const r = await apiFetch<{ user: WorkspaceUser }>("/api/v1/auth/otp/verify", {
         method: "POST",
         body: JSON.stringify({ code: code.trim() }),
       });
       const sp = new URLSearchParams(window.location.search);
-      const hasPending = (r.user.pending_role_requests || []).some((req) => req.status === "pending") || sp.has("requested");
-      if (r.user.account_type === "institution") router.replace("/campus/dashboard");
-      else if (r.user.account_type === "employer") router.replace("/recruiter/company");
-      else if (r.user.account_type === "recruiter") router.replace("/recruiter/dashboard");
-      else if (hasPending) router.replace("/pending-approval");
-      else router.replace("/onboarding");
+      const hasPending =
+        (r.user.pending_role_requests || []).some((req) => req.status === "pending") || sp.has("requested");
+      const target = homeHrefForUser(r.user, { isNewUser: true, respectPending: false });
+      router.replace(target === "/onboarding" && hasPending ? "/pending-approval" : target);
     } catch (e: any) {
       setErr(e.message);
       setBusy(false);

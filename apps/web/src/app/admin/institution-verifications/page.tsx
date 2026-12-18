@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, ExternalLink, X } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { ReviewActionModal, type ReviewActionState } from "@/components/admin/ReviewActionModal";
-import { Card, EmptyState, LoadingBlock, VerificationBadge } from "@/components/ui/Primitives";
+import { AlertBanner, Card, EmptyState, FilterTabs, LoadingBlock, VerificationBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 interface OrgVerificationRow {
@@ -25,19 +25,27 @@ interface OrgVerificationRow {
   created_at: string;
 }
 
+const INST_TABS = [
+  { value: "pending", label: "Pending" },
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Rejected" },
+  { value: "", label: "All Dossiers" },
+];
+
 export default function AdminInstitutionVerificationsPage() {
   const [rows, setRows] = useState<OrgVerificationRow[]>([]);
+  const [filter, setFilter] = useState("pending");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [modal, setModal] = useState<ReviewActionState | null>(null);
 
-  async function load() {
+  async function refresh(targetFilter = filter) {
     setLoading(true);
     try {
       const data = await apiFetch<OrgVerificationRow[]>(
         "/api/v1/admin/organization-verifications?kind=institution"
       );
-      setRows(data);
+      setRows(targetFilter ? data.filter((d) => d.status === targetFilter) : data);
     } catch {
       setRows([]);
     } finally {
@@ -46,8 +54,21 @@ export default function AdminInstitutionVerificationsPage() {
   }
 
   useEffect(() => {
-    void load();
-  }, []);
+    let alive = true;
+    apiFetch<OrgVerificationRow[]>("/api/v1/admin/organization-verifications?kind=institution")
+      .then((data) => {
+        if (alive) setRows(filter ? data.filter((d) => d.status === filter) : data);
+      })
+      .catch(() => {
+        if (alive) setRows([]);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [filter]);
 
   return (
     <WorkspaceShell
@@ -55,9 +76,17 @@ export default function AdminInstitutionVerificationsPage() {
       title="Institution Verification Reviews"
       subtitle="Verify colleges, universities, and placement cells after inspecting official domain & accreditation proof."
     >
-      {notice && (
-        <div className="mb-4 rounded-xl bg-[#138A62]/10 p-3 text-xs font-semibold text-[#138A62]">{notice}</div>
-      )}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <FilterTabs
+          tabs={INST_TABS}
+          value={filter}
+          onChange={(next) => {
+            setLoading(true);
+            setFilter(next);
+          }}
+        />
+        {notice && <AlertBanner tone="success">{notice}</AlertBanner>}
+      </div>
 
       {loading ? (
         <LoadingBlock label="Loading institution verification dossiers..." />
@@ -85,9 +114,9 @@ export default function AdminInstitutionVerificationsPage() {
                 </div>
                 <p className="text-xs text-[var(--mastry-muted)]">
                   {row.official_email} {row.website ? `· ${row.website}` : ""} · Ref:{" "}
-                  <strong className="text-[var(--mastry-text)]">{row.registration_ref}</strong>
+                  <strong className="text-[var(--mastry-text)]">{row.registration_ref || "—"}</strong>
                 </p>
-                <p className="text-xs">{row.document_notes}</p>
+                {row.document_notes && <p className="text-xs">{row.document_notes}</p>}
                 <p className="text-[11px] text-[var(--mastry-muted)]">
                   Submitted by {row.submitted_by_email} on {new Date(row.created_at).toLocaleString()}
                 </p>
@@ -124,7 +153,7 @@ export default function AdminInstitutionVerificationsPage() {
                             body: JSON.stringify({ decision: "approve", note }),
                           });
                           setNotice(`Verified institution ${row.organization_name}.`);
-                          await load();
+                          await refresh();
                         },
                       })
                     }
@@ -147,7 +176,7 @@ export default function AdminInstitutionVerificationsPage() {
                             body: JSON.stringify({ decision: "reject", note }),
                           });
                           setNotice(`Rejected verification for ${row.organization_name}.`);
-                          await load();
+                          await refresh();
                         },
                       })
                     }

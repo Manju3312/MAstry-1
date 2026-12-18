@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, ExternalLink, RotateCcw, X } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { ReviewActionModal, type ReviewActionState } from "@/components/admin/ReviewActionModal";
-import { Card, EmptyState, LoadingBlock, StatusBadge, VerificationBadge } from "@/components/ui/Primitives";
+import { AlertBanner, Card, EmptyState, FilterTabs, LoadingBlock, StatusBadge, VerificationBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 interface JobVerificationRow {
@@ -25,6 +25,15 @@ interface JobVerificationRow {
   reviewed_at?: string | null;
 }
 
+const JOB_TABS = [
+  { value: "pending", label: "Pending" },
+  { value: "verified", label: "Verified" },
+  { value: "changes_requested", label: "Changes Requested" },
+  { value: "rejected", label: "Rejected" },
+  { value: "revoked", label: "Revoked" },
+  { value: "", label: "All Job Reviews" },
+];
+
 export default function AdminJobsPage() {
   const [rows, setRows] = useState<JobVerificationRow[]>([]);
   const [filter, setFilter] = useState("pending");
@@ -32,11 +41,11 @@ export default function AdminJobsPage() {
   const [notice, setNotice] = useState("");
   const [modal, setModal] = useState<ReviewActionState | null>(null);
 
-  async function load() {
+  async function refresh(targetFilter = filter) {
     setLoading(true);
     try {
       const data = await apiFetch<JobVerificationRow[]>(
-        `/api/v1/admin/job-verifications${filter ? `?status=${encodeURIComponent(filter)}` : ""}`
+        `/api/v1/admin/job-verifications${targetFilter ? `?status=${encodeURIComponent(targetFilter)}` : ""}`
       );
       setRows(data);
     } catch {
@@ -47,8 +56,22 @@ export default function AdminJobsPage() {
   }
 
   useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let alive = true;
+    apiFetch<JobVerificationRow[]>(
+      `/api/v1/admin/job-verifications${filter ? `?status=${encodeURIComponent(filter)}` : ""}`
+    )
+      .then((data) => {
+        if (alive) setRows(data);
+      })
+      .catch(() => {
+        if (alive) setRows([]);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [filter]);
 
   return (
@@ -58,25 +81,15 @@ export default function AdminJobsPage() {
       subtitle="Verify employer status, requisition authenticity, and deadlines before publishing any job to students."
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {["pending", "verified", "changes_requested", "rejected", "revoked", ""].map((tab) => (
-            <button
-              key={tab || "all"}
-              type="button"
-              onClick={() => setFilter(tab)}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold capitalize ${
-                filter === tab
-                  ? "bg-[#075BCC] text-white"
-                  : "border border-[var(--mastry-border)] bg-[var(--mastry-card)] text-[var(--mastry-muted)]"
-              }`}
-            >
-              {tab ? tab.replace(/_/g, " ") : "All Job Reviews"}
-            </button>
-          ))}
-        </div>
-        {notice && (
-          <span className="rounded-xl bg-[#138A62]/10 px-3 py-1.5 text-xs font-semibold text-[#138A62]">{notice}</span>
-        )}
+        <FilterTabs
+          tabs={JOB_TABS}
+          value={filter}
+          onChange={(next) => {
+            setLoading(true);
+            setFilter(next);
+          }}
+        />
+        {notice && <AlertBanner tone="success">{notice}</AlertBanner>}
       </div>
 
       {loading ? (
@@ -141,7 +154,7 @@ export default function AdminJobsPage() {
                 )}
               </div>
 
-              <div className="flex flex-wrap shrink-0 gap-2">
+              <div className="flex shrink-0 flex-wrap gap-2">
                 {j.status !== "verified" && (
                   <button
                     type="button"
@@ -163,7 +176,7 @@ export default function AdminJobsPage() {
                             body: JSON.stringify({ decision: "approve", note }),
                           });
                           setNotice(`Approved & published "${j.job_title}".`);
-                          await load();
+                          await refresh();
                         },
                       })
                     }
@@ -188,7 +201,7 @@ export default function AdminJobsPage() {
                           body: JSON.stringify({ decision: "changes_requested", note }),
                         });
                         setNotice(`Requested changes on "${j.job_title}".`);
-                        await load();
+                        await refresh();
                       },
                     })
                   }
@@ -218,7 +231,7 @@ export default function AdminJobsPage() {
                           }),
                         });
                         setNotice(`Updated job verification status for "${j.job_title}".`);
-                        await load();
+                        await refresh();
                       },
                     })
                   }

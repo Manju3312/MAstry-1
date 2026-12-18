@@ -7,6 +7,7 @@ from pathlib import Path
 
 _TEST_DB = Path(tempfile.gettempdir()) / f"mastry-pytest-{os.getpid()}.db"
 os.environ["APP_ENV"] = "development"
+os.environ["EXPOSE_DEV_OTP"] = "true"
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB.as_posix()}"
 os.environ["DIRECT_URL"] = ""
 os.environ["JWT_SECRET"] = "test-secret-for-mastry-platform-32-chars-minimum"

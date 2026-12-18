@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
@@ -19,6 +20,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "mastry-local-development-secret-change-in-production-32chars"
     jwt_issuer: str = "mastry-platform"
     jwt_expire_minutes: int = 720
+    expose_dev_otp: bool = False
 
     supabase_url: str = ""
     supabase_publishable_key: str = ""
@@ -57,6 +59,25 @@ class Settings(BaseSettings):
     demo_seed: bool = False
     enable_background_reminders: bool = True
     reminder_interval_seconds: int = 900
+
+    @model_validator(mode="after")
+    def _production_guards(self) -> "Settings":
+        if self.app_env.lower() != "production":
+            return self
+        if (
+            self.jwt_secret == "mastry-local-development-secret-change-in-production-32chars"
+            or len(self.jwt_secret) < 32
+        ):
+            raise ValueError("JWT_SECRET must be a strong random secret (>=32 chars) when APP_ENV=production")
+        if self.expose_dev_otp:
+            raise ValueError("EXPOSE_DEV_OTP must be false when APP_ENV=production")
+        if self.demo_seed:
+            raise ValueError("DEMO_SEED must be false when APP_ENV=production")
+        if "localhost" in self.web_origin or "127.0.0.1" in self.web_origin:
+            raise ValueError("WEB_ORIGIN must be the public app URL when APP_ENV=production")
+        if not (self.resend_api_key or (self.smtp_host and self.smtp_user and self.smtp_password)):
+            raise ValueError("Email delivery (RESEND_API_KEY or SMTP_*) is required when APP_ENV=production")
+        return self
 
 
 settings = Settings()

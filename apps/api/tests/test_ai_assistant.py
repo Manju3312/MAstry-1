@@ -76,6 +76,27 @@ def test_knowledge_document_lifecycle():
         assert arch.json()["status"] == "archived"
 
 
+def test_knowledge_file_upload_ingests_chunks():
+    with TestClient(app) as client:
+        admin = _login(client, "admin@mastry.in")
+        created = client.post(
+            "/api/v1/admin/ai/knowledge",
+            headers=admin,
+            data={"title": "Uploaded Guide", "category": "product"},
+            files={"file": ("guide.txt", b"MAstry supports PDF and DOCX knowledge uploads for the assistant.", "text/plain")},
+        )
+        assert created.status_code == 201, created.text
+        doc = created.json()
+        assert doc["filename"] == "guide.txt"
+        assert doc["chunk_count"] >= 1
+        assert doc["processing_status"] in {"partial", "ready"}
+
+        reindexed = client.post(f"/api/v1/admin/ai/knowledge/{doc['id']}/reindex", headers=admin)
+        assert reindexed.status_code == 200, reindexed.text
+        assert reindexed.json()["ingest"]["chunks"] >= 1
+        client.delete(f"/api/v1/admin/ai/knowledge/{doc['id']}", headers=admin)
+
+
 def test_knowledge_rejects_bad_category_and_short_content():
     with TestClient(app) as client:
         admin = _login(client, "admin@mastry.in")

@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Clock, ShieldAlert } from "lucide-react";
+import { VerificationBadge } from "@/components/ui/Primitives";
 import { apiFetch, clearSessionToken } from "@/lib/api";
+import { homeHrefForUser, type WorkspaceUser } from "@/lib/roles";
 
 interface RoleReqItem {
   id: string;
@@ -16,13 +19,14 @@ interface RoleReqItem {
 }
 
 export default function PendingApprovalPage() {
-  const [user, setUser] = useState<{ full_name: string; email: string; account_type: string; active_roles?: string[] } | null>(null);
+  const router = useRouter();
+  const [user, setUser] = useState<WorkspaceUser | null>(null);
   const [requests, setRequests] = useState<RoleReqItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([
-      apiFetch<any>("/api/v1/users/me").catch(() => null),
+      apiFetch<WorkspaceUser>("/api/v1/users/me").catch(() => null),
       apiFetch<RoleReqItem[]>("/api/v1/roles/requests/me").catch(() => []),
     ])
       .then(([u, reqs]) => {
@@ -32,14 +36,7 @@ export default function PendingApprovalPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  function workspaceForUser(): string {
-    if (!user) return "/login";
-    if (user.account_type === "admin") return "/admin";
-    if (user.account_type === "institution") return "/campus/dashboard";
-    if (user.account_type === "employer") return "/recruiter/company";
-    if (user.account_type === "recruiter") return "/recruiter/dashboard";
-    return "/dashboard";
-  }
+  const workspaceHref = homeHrefForUser(user, { respectPending: false });
 
   return (
     <div className="space-y-4">
@@ -78,17 +75,7 @@ export default function PendingApprovalPage() {
                 <div key={r.id} className="rounded-xl border border-[var(--mastry-border)] p-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-extrabold capitalize">{r.requested_role.replaceAll("_", " ")}</span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
-                        r.status === "approved"
-                          ? "bg-[#138A62]/15 text-[#138A62]"
-                          : r.status === "rejected"
-                            ? "bg-[#D34E5B]/15 text-[#D34E5B]"
-                            : "bg-[#C47A13]/15 text-[#C47A13]"
-                      }`}
-                    >
-                      {r.status}
-                    </span>
+                    <VerificationBadge status={r.status === "pending" ? "pending_approval" : r.status} />
                   </div>
                   {r.organization_name && (
                     <div className="mt-1 text-[var(--mastry-muted)]">Organization: {r.organization_name}</div>
@@ -106,7 +93,7 @@ export default function PendingApprovalPage() {
 
           <div className="flex flex-wrap gap-2 pt-2">
             <Link
-              href={workspaceForUser()}
+              href={workspaceHref}
               className="flex-1 rounded-xl bg-[#0056C8] py-2.5 text-center text-xs font-extrabold text-white hover:bg-[#031B4E]"
             >
               Open Active Workspace
@@ -115,7 +102,7 @@ export default function PendingApprovalPage() {
               type="button"
               onClick={() => {
                 clearSessionToken();
-                window.location.href = "/login";
+                router.replace("/login");
               }}
               className="rounded-xl border border-[var(--mastry-border)] px-4 py-2.5 text-xs font-bold text-[var(--mastry-muted)]"
             >

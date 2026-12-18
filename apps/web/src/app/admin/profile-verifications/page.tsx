@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, ExternalLink, RotateCcw, X } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { ReviewActionModal, type ReviewActionState } from "@/components/admin/ReviewActionModal";
-import { Card, EmptyState, LoadingBlock, VerificationBadge } from "@/components/ui/Primitives";
+import { AlertBanner, Card, EmptyState, FilterTabs, LoadingBlock, VerificationBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 interface ProfileVerificationRow {
@@ -23,6 +23,15 @@ interface ProfileVerificationRow {
   created_at: string;
 }
 
+const PROFILE_TABS = [
+  { value: "pending", label: "Pending" },
+  { value: "verified", label: "Verified" },
+  { value: "needs_resubmission", label: "Needs Resubmission" },
+  { value: "rejected", label: "Rejected" },
+  { value: "expired", label: "Expired" },
+  { value: "", label: "All Submissions" },
+];
+
 export default function AdminProfileVerificationsPage() {
   const [rows, setRows] = useState<ProfileVerificationRow[]>([]);
   const [filter, setFilter] = useState("pending");
@@ -30,11 +39,11 @@ export default function AdminProfileVerificationsPage() {
   const [notice, setNotice] = useState("");
   const [modal, setModal] = useState<ReviewActionState | null>(null);
 
-  async function load() {
+  async function refresh(targetFilter = filter) {
     setLoading(true);
     try {
       const data = await apiFetch<ProfileVerificationRow[]>(
-        `/api/v1/admin/profile-verifications${filter ? `?status=${encodeURIComponent(filter)}` : ""}`
+        `/api/v1/admin/profile-verifications${targetFilter ? `?status=${encodeURIComponent(targetFilter)}` : ""}`
       );
       setRows(data);
     } catch {
@@ -45,8 +54,22 @@ export default function AdminProfileVerificationsPage() {
   }
 
   useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let alive = true;
+    apiFetch<ProfileVerificationRow[]>(
+      `/api/v1/admin/profile-verifications${filter ? `?status=${encodeURIComponent(filter)}` : ""}`
+    )
+      .then((data) => {
+        if (alive) setRows(data);
+      })
+      .catch(() => {
+        if (alive) setRows([]);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [filter]);
 
   return (
@@ -56,25 +79,15 @@ export default function AdminProfileVerificationsPage() {
       subtitle="Inspect private student enrollment documents via signed URLs and issue Student Verified / Identity Verified badges."
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {["pending", "verified", "needs_resubmission", "rejected", "expired", ""].map((tab) => (
-            <button
-              key={tab || "all"}
-              type="button"
-              onClick={() => setFilter(tab)}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold capitalize ${
-                filter === tab
-                  ? "bg-[#075BCC] text-white"
-                  : "border border-[var(--mastry-border)] bg-[var(--mastry-card)] text-[var(--mastry-muted)]"
-              }`}
-            >
-              {tab ? tab.replace(/_/g, " ") : "All Submissions"}
-            </button>
-          ))}
-        </div>
-        {notice && (
-          <span className="rounded-xl bg-[#138A62]/10 px-3 py-1.5 text-xs font-semibold text-[#138A62]">{notice}</span>
-        )}
+        <FilterTabs
+          tabs={PROFILE_TABS}
+          value={filter}
+          onChange={(next) => {
+            setLoading(true);
+            setFilter(next);
+          }}
+        />
+        {notice && <AlertBanner tone="success">{notice}</AlertBanner>}
       </div>
 
       {loading ? (
@@ -130,7 +143,7 @@ export default function AdminProfileVerificationsPage() {
                 )}
               </div>
 
-              <div className="flex flex-wrap shrink-0 gap-2">
+              <div className="flex shrink-0 flex-wrap gap-2">
                 {r.status !== "verified" && (
                   <button
                     type="button"
@@ -146,7 +159,7 @@ export default function AdminProfileVerificationsPage() {
                             body: JSON.stringify({ decision: "approve", note }),
                           });
                           setNotice(`Verified ${r.user_email}.`);
-                          await load();
+                          await refresh();
                         },
                       })
                     }
@@ -170,7 +183,7 @@ export default function AdminProfileVerificationsPage() {
                           body: JSON.stringify({ decision: "needs_resubmission", note }),
                         });
                         setNotice(`Requested resubmission from ${r.user_email}.`);
-                        await load();
+                        await refresh();
                       },
                     })
                   }
@@ -196,7 +209,7 @@ export default function AdminProfileVerificationsPage() {
                           }),
                         });
                         setNotice(`Updated verification status for ${r.user_email}.`);
-                        await load();
+                        await refresh();
                       },
                     })
                   }

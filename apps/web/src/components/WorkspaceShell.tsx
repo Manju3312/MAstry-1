@@ -5,230 +5,39 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Bell,
-  BookOpen,
-  Bot,
-  BriefcaseBusiness,
-  Building2,
-  CalendarDays,
-  ClipboardList,
-  FileText,
   GraduationCap,
-  LayoutDashboard,
   LogOut,
   Menu,
-  MessageSquare,
   Moon,
   Plus,
   Search,
   Settings,
   ShieldCheck,
-  Sparkles,
   Sun,
-  TrendingUp,
-  UserRound,
-  Users,
+  Bot,
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useTheme } from "@/components/Providers";
 import { VerificationBadge } from "@/components/ui/Primitives";
 import { apiFetch, clearSessionToken } from "@/lib/api";
+import {
+  allowedAreasForUser,
+  areaHomeHref,
+  areaTitle,
+  canAccessArea,
+  NAV_MAP,
+  normalizeArea,
+  resolvePrimaryArea,
+  roleLabel,
+  searchConfigForArea,
+  subBrandForArea,
+  type WorkspaceArea,
+  type WorkspaceUser,
+} from "@/lib/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
-export type WorkspaceArea = "student" | "recruiter" | "company_admin" | "institution_admin" | "campus" | "admin";
-
-interface NavItem {
-  label: string;
-  href: string;
-  icon: any;
-  secondary?: boolean;
-}
-
-interface WorkspaceUser {
-  id: string;
-  full_name: string;
-  email: string;
-  account_type?: string;
-  email_verified?: boolean;
-  active_roles?: string[];
-  pending_role_requests?: Array<{
-    id: string;
-    requested_role: string;
-    status: string;
-    review_note?: string | null;
-  }>;
-  profile_verification?: {
-    student_verified?: boolean;
-    status?: string;
-  };
-}
-
-const RECRUITER_SHARED_NAV: NavItem[] = [
-  { label: "Dashboard", href: "/recruiter/dashboard", icon: LayoutDashboard },
-  { label: "My Jobs", href: "/recruiter/jobs", icon: BriefcaseBusiness },
-  { label: "Create Job", href: "/recruiter/jobs/create", icon: Plus },
-  { label: "Applicants", href: "/recruiter/applicants", icon: Users },
-  { label: "Hiring Pipeline", href: "/recruiter/pipeline", icon: TrendingUp },
-  { label: "Interviews", href: "/recruiter/interviews", icon: CalendarDays },
-  { label: "Analytics", href: "/recruiter/analytics", icon: BookOpen },
-  { label: "Company", href: "/recruiter/company", icon: Building2 },
-  { label: "Verification", href: "/recruiter/company/verification", icon: ShieldCheck },
-  { label: "Messages", href: "/messages", icon: MessageSquare, secondary: true },
-  { label: "AI Assistant", href: "/ai-assistant", icon: Bot, secondary: true },
-  { label: "Settings", href: "/recruiter/settings", icon: Settings },
-];
-
-const CAMPUS_NAV: NavItem[] = [
-  { label: "Dashboard", href: "/campus/dashboard", icon: LayoutDashboard },
-  { label: "Students", href: "/campus/students", icon: Users },
-  { label: "Opportunities", href: "/campus/opportunities", icon: BriefcaseBusiness },
-  { label: "Placements", href: "/campus/placements", icon: GraduationCap },
-  { label: "Reports", href: "/campus/reports", icon: FileText },
-  { label: "Community", href: "/campus/community", icon: MessageSquare },
-  { label: "AI Assistant", href: "/ai-assistant", icon: Bot, secondary: true },
-  { label: "Settings", href: "/campus/settings", icon: Settings },
-];
-
-const NAV_MAP: Record<WorkspaceArea, NavItem[]> = {
-  student: [
-    { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-    { label: "Find Jobs", href: "/dashboard/jobs", icon: Search },
-    { label: "Opportunities", href: "/dashboard/opportunities", icon: Sparkles },
-    { label: "AI Career Agent", href: "/dashboard/ai-agent", icon: Bot },
-    { label: "Resume Center", href: "/dashboard/resume", icon: FileText },
-    { label: "Applications", href: "/dashboard/applications", icon: ClipboardList },
-    { label: "Verification", href: "/dashboard/verification", icon: ShieldCheck },
-    { label: "Community", href: "/community", icon: Users },
-    { label: "Messages", href: "/messages", icon: MessageSquare },
-    { label: "Career Growth", href: "/dashboard/growth", icon: TrendingUp },
-    { label: "Mock Interviews", href: "/dashboard/interviews", icon: CalendarDays, secondary: true },
-    { label: "Saved Jobs", href: "/dashboard/saved-jobs", icon: BriefcaseBusiness, secondary: true },
-    { label: "Profile", href: "/dashboard/profile", icon: UserRound, secondary: true },
-    { label: "AI Assistant", href: "/ai-assistant", icon: Bot, secondary: true },
-    { label: "Settings", href: "/dashboard/settings", icon: Settings },
-  ],
-  recruiter: RECRUITER_SHARED_NAV,
-  company_admin: [
-    { label: "Company Overview", href: "/recruiter/company", icon: Building2 },
-    { label: "Company Verification", href: "/recruiter/company/verification", icon: ShieldCheck },
-    { label: "Team Management", href: "/recruiter/team", icon: UserRound },
-    { label: "Job Management", href: "/recruiter/jobs", icon: BriefcaseBusiness },
-    { label: "Create Job", href: "/recruiter/jobs/create", icon: Plus },
-    { label: "Applicants", href: "/recruiter/applicants", icon: Users },
-    { label: "Hiring Pipeline", href: "/recruiter/pipeline", icon: TrendingUp },
-    { label: "Hiring Analytics", href: "/recruiter/analytics", icon: BookOpen },
-    { label: "Recruiter Home", href: "/recruiter/dashboard", icon: LayoutDashboard, secondary: true },
-    { label: "Settings", href: "/recruiter/settings", icon: Settings },
-  ],
-  institution_admin: CAMPUS_NAV,
-  campus: CAMPUS_NAV,
-  admin: [
-    { label: "Overview", href: "/admin", icon: LayoutDashboard },
-    { label: "Role Requests", href: "/admin/role-requests", icon: UserRound },
-    { label: "Profile Verifications", href: "/admin/profile-verifications", icon: GraduationCap },
-    { label: "Company Verifications", href: "/admin/verification", icon: ShieldCheck },
-    { label: "Institution Verifications", href: "/admin/institution-verifications", icon: Building2 },
-    { label: "Job Approvals", href: "/admin/jobs", icon: BriefcaseBusiness },
-    { label: "Organizations", href: "/admin/organizations", icon: Building2, secondary: true },
-    { label: "Users", href: "/admin/users", icon: Users, secondary: true },
-    { label: "Communities", href: "/admin/communities", icon: MessageSquare, secondary: true },
-    { label: "Moderation Queue", href: "/admin/moderation", icon: ClipboardList, secondary: true },
-    { label: "Reports", href: "/admin/reports", icon: FileText, secondary: true },
-    { label: "Subscriptions", href: "/admin/subscriptions", icon: Sparkles, secondary: true },
-    { label: "Audit Logs", href: "/admin/audit-logs", icon: BookOpen, secondary: true },
-    { label: "AI Knowledge", href: "/admin/ai-knowledge", icon: Bot, secondary: true },
-    { label: "AI Assistant", href: "/ai-assistant", icon: Bot, secondary: true },
-    { label: "Settings", href: "/admin/settings", icon: Settings },
-  ],
-};
-
-function normalizeArea(area: WorkspaceArea): WorkspaceArea {
-  return area === "campus" ? "institution_admin" : area;
-}
-
-function resolvePrimaryArea(user: WorkspaceUser): WorkspaceArea {
-  const roles = user.active_roles || [];
-  if (roles.includes("admin") || roles.includes("platform_admin") || user.account_type === "admin") return "admin";
-  if (roles.includes("institution_admin") || user.account_type === "institution") return "institution_admin";
-  if (roles.includes("employer_admin") || user.account_type === "employer") return "company_admin";
-  if (roles.includes("recruiter") || user.account_type === "recruiter") return "recruiter";
-  return "student";
-}
-
-function allowedAreasForUser(user: WorkspaceUser): WorkspaceArea[] {
-  const roles = new Set(user.active_roles || []);
-  if (roles.size === 0 && user.account_type) {
-    if (user.account_type === "admin") roles.add("admin");
-    else if (user.account_type === "institution") roles.add("institution_admin");
-    else if (user.account_type === "employer") roles.add("employer_admin");
-    else if (user.account_type === "recruiter") roles.add("recruiter");
-    else roles.add("student");
-  }
-  const areas: WorkspaceArea[] = [];
-  if (roles.has("student")) areas.push("student");
-  if (roles.has("recruiter")) areas.push("recruiter");
-  if (roles.has("employer_admin") || roles.has("employer")) {
-    if (!areas.includes("recruiter")) areas.push("recruiter");
-    areas.push("company_admin");
-  }
-  if (roles.has("institution_admin") || roles.has("institution")) areas.push("institution_admin");
-  if (roles.has("admin") || roles.has("platform_admin")) areas.push("admin");
-  return areas.length > 0 ? areas : ["student"];
-}
-
-function canAccessArea(user: WorkspaceUser, area: WorkspaceArea): boolean {
-  const normalized = normalizeArea(area);
-  const allowed = allowedAreasForUser(user);
-  if (normalized === "company_admin") {
-    return allowed.includes("company_admin") || allowed.includes("recruiter");
-  }
-  return allowed.includes(normalized);
-}
-
-function areaHomeHref(area: WorkspaceArea): string {
-  const norm = normalizeArea(area);
-  if (norm === "admin") return "/admin";
-  if (norm === "institution_admin") return "/campus/dashboard";
-  if (norm === "company_admin") return "/recruiter/company";
-  if (norm === "recruiter") return "/recruiter/dashboard";
-  return "/dashboard";
-}
-
-function areaTitle(area: WorkspaceArea): string {
-  const norm = normalizeArea(area);
-  if (norm === "admin") return "Super Admin";
-  if (norm === "institution_admin") return "Institution Admin";
-  if (norm === "company_admin") return "Company Admin";
-  if (norm === "recruiter") return "Recruiter";
-  return "Student";
-}
-
-function subBrandForArea(area: WorkspaceArea): string | undefined {
-  const norm = normalizeArea(area);
-  if (norm === "recruiter" || norm === "company_admin") return "Recruit";
-  if (norm === "institution_admin") return "Campus";
-  if (norm === "admin") return "Admin";
-  return undefined;
-}
-
-function searchConfigForArea(area: WorkspaceArea): { placeholder: string; route: string } {
-  const norm = normalizeArea(area);
-  if (norm === "recruiter" || norm === "company_admin") {
-    return { placeholder: "Search applicants, jobs, skills...", route: "/recruiter/applicants" };
-  }
-  if (norm === "institution_admin") return { placeholder: "Search consented students or drives...", route: "/campus/students" };
-  if (norm === "admin") return { placeholder: "Search users, orgs, or reports...", route: "/admin/users" };
-  return { placeholder: "Search jobs, internships, companies...", route: "/dashboard/jobs" };
-}
-
-function roleLabel(area: WorkspaceArea): string {
-  const norm = normalizeArea(area);
-  if (norm === "admin") return "Super Admin";
-  if (norm === "institution_admin") return "Institution Admin";
-  if (norm === "company_admin") return "Company Admin";
-  if (norm === "recruiter") return "Recruiter Portal";
-  return "Student Account";
-}
+export type { WorkspaceArea };
 
 function initialsFromName(name: string): string {
   const parts = (name || "M").trim().split(/\s+/);
@@ -259,25 +68,21 @@ export function WorkspaceShell({
 
   useEffect(() => {
     let alive = true;
-    apiFetch<WorkspaceUser>("/api/v1/users/me")
-      .then((u) => {
+    async function hydrateShell() {
+      try {
+        const u = await apiFetch<WorkspaceUser>("/api/v1/users/me").catch(() =>
+          apiFetch<WorkspaceUser>("/api/v1/auth/me")
+        );
         if (alive) setUser(u);
-      })
-      .catch(() => {
-        apiFetch<WorkspaceUser>("/api/v1/auth/me")
-          .then((u) => {
-            if (alive) setUser(u);
-          })
-          .catch(() => router.replace("/login"));
-      })
-      .finally(() => {
+      } catch {
+        if (alive) router.replace("/login");
+      } finally {
         if (alive) setChecking(false);
-      });
-    apiFetch<Array<{ read: boolean }>>("/api/v1/notifications")
-      .then((rows) => {
-        if (alive) setUnread(rows.filter((n) => !n.read).length);
-      })
-      .catch(() => undefined);
+      }
+      const rows = await apiFetch<Array<{ read: boolean }>>("/api/v1/notifications").catch(() => null);
+      if (alive && rows) setUnread(rows.filter((n) => !n.read).length);
+    }
+    void hydrateShell();
     return () => {
       alive = false;
     };
@@ -312,7 +117,10 @@ export function WorkspaceShell({
 
   const userArea = resolvePrimaryArea(user);
   const normalizedArea = normalizeArea(area);
-  const isSharedRoute = pathname.startsWith("/community") || pathname.startsWith("/messages") || pathname.startsWith("/ai-assistant");
+  const isSharedRoute =
+    pathname.startsWith("/community") ||
+    pathname.startsWith("/messages") ||
+    pathname.startsWith("/dashboard/notifications");
   const effectiveArea = isSharedRoute ? userArea : normalizedArea;
   const roleMismatch = !isSharedRoute && !canAccessArea(user, normalizedArea);
   const switchableAreas = allowedAreasForUser(user);
@@ -322,8 +130,6 @@ export function WorkspaceShell({
   const secondaryNav = navItems.filter((item) => item.secondary);
   const settingsNav = navItems.find((item) => item.label === "Settings");
   const searchCfg = searchConfigForArea(effectiveArea);
-  const notificationsHref =
-    effectiveArea === "student" ? "/dashboard/notifications" : areaHomeHref(effectiveArea);
 
   function isActive(href: string): boolean {
     return (
@@ -340,11 +146,7 @@ export function WorkspaceShell({
   function submitSearch(e: FormEvent) {
     e.preventDefault();
     const q = searchTerm.trim();
-    if (!q) {
-      router.push(searchCfg.route);
-      return;
-    }
-    router.push(`${searchCfg.route}?q=${encodeURIComponent(q)}`);
+    router.push(q ? `${searchCfg.route}?q=${encodeURIComponent(q)}` : searchCfg.route);
   }
 
   return (
@@ -370,6 +172,7 @@ export function WorkspaceShell({
           <button
             type="button"
             onClick={() => setOpen(false)}
+            aria-label="Close sidebar"
             className="rounded-lg p-1 text-[var(--mastry-muted)] lg:hidden"
           >
             <X size={18} />
@@ -388,7 +191,7 @@ export function WorkspaceShell({
                 className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-[13.5px] font-medium transition ${
                   active
                     ? "bg-[#0056C8] font-semibold text-white shadow-sm"
-                    : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
+                    : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8] dark:hover:bg-[#132852] dark:hover:text-[#7AD9FF]"
                 }`}
               >
                 <span className="flex items-center gap-3">
@@ -421,7 +224,7 @@ export function WorkspaceShell({
                     className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-[13px] font-medium transition ${
                       active
                         ? "bg-[#0056C8] font-semibold text-white shadow-sm"
-                        : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
+                        : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8] dark:hover:bg-[#132852] dark:hover:text-[#7AD9FF]"
                     }`}
                   >
                     <Icon size={16} />
@@ -441,7 +244,7 @@ export function WorkspaceShell({
               className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-[13.5px] font-medium transition ${
                 pathname === settingsNav.href
                   ? "bg-[#0056C8] font-semibold text-white"
-                  : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
+                  : "text-[var(--mastry-muted)] hover:bg-[#EBF2FF] hover:text-[#0056C8] dark:hover:bg-[#132852] dark:hover:text-[#7AD9FF]"
               }`}
             >
               <Settings size={16} />
@@ -457,10 +260,10 @@ export function WorkspaceShell({
               <select
                 value={effectiveArea}
                 onChange={(e) => router.push(areaHomeHref(e.target.value as WorkspaceArea))}
-                className="mt-0.5 w-full bg-transparent text-xs font-bold text-[var(--mastry-text)] outline-none"
+                className="mt-0.5 w-full rounded-md bg-[var(--mastry-card)] px-1.5 py-1 text-xs font-bold text-[var(--mastry-text)] outline-none"
               >
                 {switchableAreas.map((a) => (
-                  <option key={a} value={a}>
+                  <option key={a} value={a} className="bg-[var(--mastry-card)] text-[var(--mastry-text)]">
                     {areaTitle(a)}
                   </option>
                 ))}
@@ -581,7 +384,7 @@ export function WorkspaceShell({
             )}
 
             <Link
-              href={notificationsHref}
+              href="/dashboard/notifications"
               className="relative shrink-0 rounded-full border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-2 text-[var(--mastry-text)] transition hover:border-[#0056C8] hover:bg-[#EBF2FF] hover:text-[#0056C8]"
               aria-label="Notifications"
             >

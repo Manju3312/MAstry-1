@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch, setSessionToken } from "@/lib/api";
+import { homeHrefForUser, type WorkspaceUser } from "@/lib/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 interface OAuthIntent {
@@ -73,7 +74,7 @@ export default function OAuthCallbackPage() {
         const res = await apiFetch<{
           access_token: string;
           is_new_user: boolean;
-          user: { account_type: string; active_roles?: string[]; pending_role_requests?: Array<{ status: string }> };
+          user: WorkspaceUser;
         }>("/api/v1/auth/oauth/exchange", {
           method: "POST",
           body: JSON.stringify({
@@ -94,22 +95,7 @@ export default function OAuthCallbackPage() {
           router.replace(next);
           return;
         }
-        const roles = res.user.active_roles || [];
-        const acct = res.user.account_type;
-        const hasPendingRole = (res.user.pending_role_requests || []).some((r) => r.status === "pending");
-        if (roles.includes("admin") || roles.includes("platform_admin") || acct === "admin") {
-          router.replace("/admin");
-        } else if (roles.includes("institution_admin") || acct === "institution") {
-          router.replace("/campus/dashboard");
-        } else if (roles.includes("employer_admin") || acct === "employer") {
-          router.replace(res.is_new_user ? "/recruiter/onboarding" : "/recruiter/company");
-        } else if (roles.includes("recruiter") || acct === "recruiter") {
-          router.replace(res.is_new_user ? "/recruiter/onboarding" : "/recruiter/dashboard");
-        } else if (hasPendingRole) {
-          router.replace("/pending-approval");
-        } else {
-          router.replace(res.is_new_user ? "/onboarding" : "/dashboard");
-        }
+        router.replace(homeHrefForUser(res.user, { isNewUser: res.is_new_user }));
       } catch (err: unknown) {
         await supabase.auth.signOut().catch(() => undefined);
         if (active) {

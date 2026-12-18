@@ -7,6 +7,7 @@ import { LayoutDashboard, LogOut, Menu, Moon, Sparkles, Sun, X } from "lucide-re
 import { BrandLogo } from "@/components/BrandLogo";
 import { useTheme } from "@/components/Providers";
 import { apiFetch, clearSessionToken, getToken } from "@/lib/api";
+import { homeHrefForUser, type WorkspaceUser } from "@/lib/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 const NAV_LINKS = [
@@ -18,25 +19,19 @@ const NAV_LINKS = [
   { href: "/for-colleges", label: "For Colleges" },
 ];
 
-function homeForAccountType(accountType?: string): string {
-  if (accountType === "admin") return "/admin";
-  if (accountType === "institution") return "/campus/dashboard";
-  if (accountType === "recruiter" || accountType === "employer") return "/recruiter/dashboard";
-  return "/dashboard";
-}
-
 export function SiteHeader() {
   const pathname = usePathname();
   const router = useRouter();
   const { dark, toggle } = useTheme();
   const [open, setOpen] = useState(false);
-  const [sessionUser, setSessionUser] = useState<{ full_name: string; account_type?: string } | null>(null);
+  const [sessionUser, setSessionUser] = useState<WorkspaceUser | null>(null);
 
   useEffect(() => {
     const token = getToken();
     if (!token) return;
     let alive = true;
-    apiFetch<{ full_name: string; account_type?: string }>("/api/v1/auth/me")
+    apiFetch<WorkspaceUser>("/api/v1/users/me")
+      .catch(() => apiFetch<WorkspaceUser>("/api/v1/auth/me"))
       .then((u) => {
         if (alive) setSessionUser(u);
       })
@@ -57,7 +52,7 @@ export function SiteHeader() {
     router.refresh();
   }
 
-  const workspaceHref = homeForAccountType(sessionUser?.account_type);
+  const workspaceHref = homeHrefForUser(sessionUser);
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--mastry-border)] bg-[var(--mastry-card)]/95 backdrop-blur-md">

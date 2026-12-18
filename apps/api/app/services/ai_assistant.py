@@ -22,7 +22,6 @@ from app.integrations.gemini import gemini_generate, gemini_generate_stream
 from app.integrations.llm import chat_json
 from app.models.entities import (
     AIConversation,
-    AIKnowledgeDocument,
     AIMessage,
     AIUsageLog,
     Application,
@@ -63,6 +62,30 @@ ROLE_ADDENDA = {
     "institution_admin": """The user is an institution/campus admin. Help with placement analytics, student employability, skill-gap analysis, placement drives and campus reporting.""",
     "campus": """The user is an institution/campus admin. Help with placement analytics, student employability, skill-gap analysis, placement drives and campus reporting.""",
     "admin": """The user is a platform administrator. You may discuss platform-wide statistics and operations. Keep answers operational and factual.""",
+}
+
+# Specialized assistant contexts for dedicated pages. Each context pins a
+# role scope, a focus prompt, and (optionally) a tool allowlist. The same
+# conversation model and endpoints are reused — no duplicate chat systems.
+ASSISTANT_CONTEXTS: dict[str, dict[str, Any]] = {
+    # Student pages
+    "resume-coach": {"roles": {"student"}, "label": "Resume Coach", "focus": "You are in Resume Coach mode. Help the student improve their resume: structure, bullet points, quantified achievements, ATS-friendly formatting, and missing sections. Ask for the resume text or job target when needed. Never claim an official ATS score."},
+    "job-matching": {"roles": {"student"}, "label": "Job Matching", "focus": "You are in Job Matching mode. Recommend and explain jobs using the student's skills and preferences. Use search_jobs and get_job_details tools. Always explain match reasons and never invent opportunities."},
+    "interview-coach": {"roles": {"student"}, "label": "Interview Coach", "focus": "You are in Interview Coach mode. Run mock interview practice: ask one question at a time, evaluate answers, and give structured feedback on content, clarity and confidence. Cover technical, HR and aptitude formats on request."},
+    "skills-mentor": {"roles": {"student"}, "label": "Skills Mentor", "focus": "You are in Skills Mentor mode. Analyze the student's skills against career goals, identify gaps, and recommend concrete learning paths and projects."},
+    "career-roadmap": {"roles": {"student"}, "label": "Career Roadmap", "focus": "You are in Career Roadmap mode. Build phased career roadmaps with milestones, skills to acquire, and timelines based on the student's degree and goals."},
+    # Recruiter pages
+    "job-description-assistant": {"roles": {"recruiter", "employer_admin"}, "label": "JD Assistant", "focus": "You are in Job Description Assistant mode. Draft, critique and optimize job descriptions: responsibilities, requirements, salary bands, and inclusive language. Use get_my_org_jobs for context when relevant."},
+    "candidate-assistant": {"roles": {"recruiter", "employer_admin"}, "label": "Candidate Assistant", "focus": "You are in Candidate Assistant mode. Summarize candidates from authorized application data, compare candidates on job-relevant criteria, and suggest interview questions. Never rank on protected characteristics and never make final hiring decisions."},
+    "hiring-insights": {"roles": {"recruiter", "employer_admin"}, "label": "Hiring Insights", "focus": "You are in Hiring Insights mode. Analyze the organization's pipeline, application volumes, stage conversion and time-to-hire using live tools. Present aggregated, actionable insights."},
+    "interview-planner": {"roles": {"recruiter", "employer_admin"}, "label": "Interview Planner", "focus": "You are in Interview Planner mode. Design interview plans: rounds, question sets per role/level, evaluation criteria, and scheduling guidance."},
+    # Company admin pages
+    "recruitment-insights": {"roles": {"employer_admin"}, "label": "Recruitment Insights", "focus": "You are in Recruitment Insights mode. Provide company-scoped hiring analytics: pipeline health, source quality, offer conversion. Aggregated data only."},
+    "team-assistant": {"roles": {"employer_admin"}, "label": "Team Assistant", "focus": "You are in Team Assistant mode. Help the company admin with team workflows, member management guidance, and recruitment process improvements within their organization."},
+    # Institution pages
+    "placement-assistant": {"roles": {"institution_admin", "campus"}, "label": "Placement Assistant", "focus": "You are in Placement Assistant mode. Help the institution admin coordinate placement drives, eligibility criteria, and student outreach. Respect consent and opt-out rules."},
+    "eligibility-assistant": {"roles": {"institution_admin", "campus"}, "label": "Eligibility Assistant", "focus": "You are in Eligibility Assistant mode. Help define and check eligibility criteria for placement campaigns: CGPA cutoffs, departments, graduation year, and opt-in status."},
+    "placement-analytics": {"roles": {"institution_admin", "campus"}, "label": "Placement Analytics", "focus": "You are in Placement Analytics mode. Produce placement reports with explicit cohort definitions, offer vs placement distinctions, and small-cohort privacy suppression."},
 }
 
 KNOWLEDGE_CATEGORIES = [
@@ -218,26 +241,37 @@ def _allowed_tools(roles: set[str]) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def _retrieve_knowledge(db: Session, query: str) -> tuple[str, list[dict]]:
-    docs = db.query(AIKnowledgeDocument).filter_by(status="published").all()
-    if not docs:
+    """pgvector retrieval over published knowledge chunks; keyword fallback inside."""
+    from app.services import ai_knowledge
+
+    hits = ai_knowledge.retrieve_chunks(db, query, limit=KNOWLEDGE_DOC_LIMIT * 2)
+    if not hits:
         return "", []
-    terms = {t for t in re.findall(r"[a-z0-9]{3,}", query.lower())}
-    stop = {"the", "and", "for", "with", "how", "what", "does", "can", "you", "are", "mastry"}
-    terms -= stop
-    scored: list[tuple[int, AIKnowledgeDocument]] = []
-    for d in docs:
-        hay = f"{d.title} {d.category} {d.content_text[:4000]}".lower()
-        score = sum(1 for t in terms if t in hay)
-        if score > 0:
-            scored.append((score, d))
-    scored.sort(key=lambda x: -x[0])
-    top = scored[:KNOWLEDGE_DOC_LIMIT]
-    if not top:
-        return "", []
-    snippets, sources = [], []
-    for score, d in top:
-        snippets.append(f"### {d.title} (category: {d.category}, v{d.version})\n{d.content_text[:KNOWLEDGE_CHARS]}")
-        sources.append({"title": d.title, "category": d.category, "document_id": d.id})
+    # Group hits by document, keep best chunks, cap total chars
+    by_doc: dict[str, list[dict]] = {}
+    for h in hits:
+        by_doc.setdefault(h["document_id"], []).append(h)
+    snippets, sources, used = [], [], 0
+    for doc_id, doc_hits in list(by_doc.items())[:KNOWLEDGE_DOC_LIMIT]:
+        first = doc_hits[0]
+        prov_parts = []
+        for h in doc_hits[:2]:
+            loc = f"p.{h['page_number']}" if h.get("page_number") else (h.get("section") or "")
+            prov_parts.append(f"[{loc}] {h['content'][:KNOWLEDGE_CHARS // 2]}" if loc else h["content"][:KNOWLEDGE_CHARS // 2])
+        body = "\n".join(prov_parts)
+        if used + len(body) > KNOWLEDGE_CHARS * KNOWLEDGE_DOC_LIMIT:
+            break
+        used += len(body)
+        snippets.append(f"### {first['doc_title']} (category: {first['doc_category']}, v{first['doc_version']})\n{body}")
+        sources.append({
+            "title": first["doc_title"],
+            "category": first["doc_category"],
+            "document_id": doc_id,
+            "version": first["doc_version"],
+            "page": first.get("page_number"),
+            "section": first.get("section"),
+            "similarity": round(float(first.get("similarity") or 0), 3),
+        })
     return "\n\n".join(snippets), sources
 
 
@@ -299,11 +333,20 @@ def _decide_tool(db: Session, system: str, history: list[dict], message: str, to
     return {"name": name, "args": raw.get("args") or {}, "spec": TOOLS_BY_NAME[name]}
 
 
-def _prepare_turn(db: Session, user: Profile, message: str, conversation_id: str | None) -> dict:
+def _prepare_turn(db: Session, user: Profile, message: str, conversation_id: str | None,
+                  assistant_context: str | None = None) -> dict:
     """Shared turn setup: rate limit, conversation, knowledge, system prompt, tool decision."""
     started = time.perf_counter()
     roles = get_active_role_names(db, user.id)
     role_set = set(roles)
+
+    ctx_spec = None
+    if assistant_context:
+        ctx_spec = ASSISTANT_CONTEXTS.get(assistant_context)
+        if ctx_spec is None:
+            raise ValueError(f"Unknown assistant context '{assistant_context}'.")
+        if not (role_set & ctx_spec["roles"]):
+            raise PermissionError(f"The '{ctx_spec['label']}' assistant is not available for your role.")
 
     today_start = datetime.now(timezone.utc) - timedelta(days=1)
     used_today = db.query(func.count(AIUsageLog.id)).filter(AIUsageLog.user_id == user.id, AIUsageLog.created_at >= today_start).scalar() or 0
@@ -329,6 +372,8 @@ def _prepare_turn(db: Session, user: Profile, message: str, conversation_id: str
     if not seen_addenda:
         seen_addenda = [ROLE_ADDENDA["student"]]
     addendum = "The user's platform roles: " + ", ".join(roles) + ".\n\n" + "\n".join(seen_addenda)
+    if ctx_spec:
+        addendum += f"\n\nSpecialized mode: {ctx_spec['focus']}"
     system = BASE_SYSTEM.format(today=datetime.now(timezone.utc).date().isoformat()) + "\n\n" + addendum
     if knowledge:
         system += f"\n\nVerified MAstry product knowledge (use when relevant, cite by title):\n{knowledge}"
@@ -388,9 +433,10 @@ def _finalize_turn(db: Session, ctx: dict, user: Profile, message: str, answer_t
     }
 
 
-def orchestrate_chat(db: Session, user: Profile, message: str, conversation_id: str | None = None) -> dict:
+def orchestrate_chat(db: Session, user: Profile, message: str, conversation_id: str | None = None,
+                     assistant_context: str | None = None) -> dict:
     """Run one assistant turn. Returns serialized conversation + assistant message."""
-    ctx = _prepare_turn(db, user, message, conversation_id)
+    ctx = _prepare_turn(db, user, message, conversation_id, assistant_context)
     result = gemini_generate(ctx["system"], ctx["answer_prompt"], history=ctx["history"], timeout=30.0)
     latency = result.latency_ms or int((time.perf_counter() - ctx["started"]) * 1000)
 
@@ -403,20 +449,36 @@ def orchestrate_chat(db: Session, user: Profile, message: str, conversation_id: 
     return _finalize_turn(db, ctx, user, message, result.text, result.model, result.prompt_tokens, result.completion_tokens, latency)
 
 
-def stream_chat(db: Session, user: Profile, message: str, conversation_id: str | None = None):
-    """Generator yielding SSE-ready events for a streamed assistant turn.
+def stream_chat(db: Session, user: Profile, message: str, conversation_id: str | None = None,
+                assistant_context: str | None = None, request_id: str | None = None):
+    """Generator yielding typed SSE events for a streamed assistant turn.
 
-    Yields dicts: {"delta": str} during generation, then a final
-    {"done": True, "result": {...}} or {"error": str}.
+    Event types: message_start, tool_started, tool_result, source,
+    text_delta, message_complete, error. Each event carries request_id and
+    conversation_id where relevant. The assistant message is persisted exactly
+    once on successful completion.
     """
+    import uuid as _uuid
+    request_id = request_id or str(_uuid.uuid4())
     try:
-        ctx = _prepare_turn(db, user, message, conversation_id)
+        ctx = _prepare_turn(db, user, message, conversation_id, assistant_context)
     except PermissionError as exc:
-        yield {"error": str(exc), "status": 429}
+        yield {"type": "error", "request_id": request_id, "error": str(exc), "status": 429}
         return
     except ValueError as exc:
-        yield {"error": str(exc), "status": 404}
+        yield {"type": "error", "request_id": request_id, "error": str(exc), "status": 404}
         return
+
+    conv = ctx["conv"]
+    yield {
+        "type": "message_start", "request_id": request_id,
+        "conversation_id": conv.id, "role_context": ctx["primary_role"],
+    }
+    if ctx["tool_name"]:
+        yield {"type": "tool_started", "request_id": request_id, "tool": ctx["tool_name"]}
+        yield {"type": "tool_result", "request_id": request_id, "tool": ctx["tool_name"], "ok": True}
+    if ctx["sources"]:
+        yield {"type": "source", "request_id": request_id, "sources": ctx["sources"]}
 
     chunks: list[str] = []
     model_used = ""
@@ -424,23 +486,23 @@ def stream_chat(db: Session, user: Profile, message: str, conversation_id: str |
         for delta, model in gemini_generate_stream(ctx["system"], ctx["answer_prompt"], history=ctx["history"], timeout=45.0):
             model_used = model or model_used
             chunks.append(delta)
-            yield {"delta": delta}
+            yield {"type": "text_delta", "request_id": request_id, "delta": delta}
     except RuntimeError as exc:
-        _log_usage(db, user, ctx["conv"], model_used or None, 0, 0, int((time.perf_counter() - ctx["started"]) * 1000), "error", str(exc))
+        _log_usage(db, user, conv, model_used or None, 0, 0, int((time.perf_counter() - ctx["started"]) * 1000), "error", str(exc))
         db.commit()
-        yield {"error": str(exc), "status": 503}
+        yield {"type": "error", "request_id": request_id, "error": str(exc), "status": 503}
         return
 
     answer_text = "".join(chunks).strip()
     latency = int((time.perf_counter() - ctx["started"]) * 1000)
     if not answer_text:
-        _log_usage(db, user, ctx["conv"], model_used or None, 0, 0, latency, "error", "empty stream")
+        _log_usage(db, user, conv, model_used or None, 0, 0, latency, "error", "empty stream")
         db.commit()
-        yield {"error": "AI provider returned an empty response.", "status": 503}
+        yield {"type": "error", "request_id": request_id, "error": "AI provider returned an empty response.", "status": 503}
         return
 
     result = _finalize_turn(db, ctx, user, message, answer_text, model_used or None, 0, 0, latency)
-    yield {"done": True, "result": result}
+    yield {"type": "message_complete", "request_id": request_id, "result": result}
 
 
 def _serialize_message(m: AIMessage) -> dict:

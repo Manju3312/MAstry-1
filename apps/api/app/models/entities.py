@@ -859,6 +859,12 @@ class AIKnowledgeDocument(Base):
     status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)  # draft|published|archived
     content_text: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str | None] = mapped_column(String(300))
+    filename: Mapped[str | None] = mapped_column(String(300))
+    storage_path: Mapped[str | None] = mapped_column(String(500))
+    content_hash: Mapped[str | None] = mapped_column(String(64))
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    processing_status: Mapped[str] = mapped_column(String(20), default="pending")
+    processing_error: Mapped[str | None] = mapped_column(Text)
     uploaded_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="SET NULL"))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -887,4 +893,23 @@ class AIUsageLog(Base):
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="ok")  # ok|error|rate_limited
     error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AIKnowledgeChunk(Base):
+    __tablename__ = "ai_knowledge_chunks"
+    __table_args__ = (
+        Index("ix_ai_chunks_doc", "document_id"),
+        Index("ix_ai_chunks_hash", "content_hash"),
+        UniqueConstraint("document_id", "chunk_index", name="uq_ai_chunk_doc_index"),
+    )
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    document_id: Mapped[str] = mapped_column(ForeignKey("ai_knowledge_documents.id", ondelete="CASCADE"), nullable=False)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding_model: Mapped[str | None] = mapped_column(String(80))
+    page_number: Mapped[int | None] = mapped_column(Integer)
+    section: Mapped[str | None] = mapped_column(String(200))
+    token_estimate: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

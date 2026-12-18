@@ -12,21 +12,18 @@ export interface ReviewActionState {
   onConfirm: (note: string) => Promise<void>;
 }
 
-export function ReviewActionModal({
+function ReviewActionDialog({
   action,
   onClose,
 }: {
-  action: ReviewActionState | null;
+  action: ReviewActionState;
   onClose: () => void;
 }) {
-  const [note, setNote] = useState(action?.defaultNote || "");
+  const [note, setNote] = useState(action.defaultNote || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  if (!action) return null;
-
   async function submit() {
-    if (!action) return;
     if (action.requireNote && !note.trim()) {
       setError("Please enter a review reason or feedback note before confirming.");
       return;
@@ -35,7 +32,6 @@ export function ReviewActionModal({
     setBusy(true);
     try {
       await action.onConfirm(note.trim());
-      setNote("");
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Action failed.");
@@ -97,4 +93,15 @@ export function ReviewActionModal({
       </div>
     </div>
   );
+}
+
+export function ReviewActionModal({
+  action,
+  onClose,
+}: {
+  action: ReviewActionState | null;
+  onClose: () => void;
+}) {
+  if (!action) return null;
+  return <ReviewActionDialog key={action.title + action.actionLabel} action={action} onClose={onClose} />;
 }

@@ -77,6 +77,57 @@ export function VerificationBadge({
   );
 }
 
+export function AlertBanner({
+  tone = "info",
+  children,
+  className = "",
+}: {
+  tone?: "success" | "error" | "warning" | "info";
+  children: ReactNode;
+  className?: string;
+}) {
+  const styles: Record<string, string> = {
+    success: "border-[#138A62]/30 bg-[#138A62]/10 text-[#138A62]",
+    error: "border-[#D34E5B]/30 bg-[#D34E5B]/10 text-[#D34E5B]",
+    warning: "border-[#C47A13]/35 bg-[#C47A13]/10 text-[#C47A13]",
+    info: "border-[#0056C8]/25 bg-[#EBF2FF] text-[#031B4E] dark:bg-[#132852] dark:text-[#EBF2FF]",
+  };
+  return (
+    <div className={`rounded-xl border p-3 text-xs font-semibold ${styles[tone]} ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+export function FilterTabs({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: Array<{ value: string; label: string }>;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {tabs.map((tab) => (
+        <button
+          key={tab.value || "__all__"}
+          type="button"
+          onClick={() => onChange(tab.value)}
+          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold capitalize transition ${
+            value === tab.value
+              ? "bg-[#0056C8] text-white shadow-xs"
+              : "border border-[var(--mastry-border)] bg-[var(--mastry-card)] text-[var(--mastry-muted)] hover:border-[#0056C8] hover:text-[var(--mastry-text)]"
+          }`}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function CircularProgress({
   percent,
   size = 54,

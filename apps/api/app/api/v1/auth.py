@@ -14,6 +14,7 @@ from app.auth.dependencies import (
 )
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.rate_limit import limit
 from app.core.security import create_access_token, hash_password, validate_role_email, verify_password
 from app.integrations.email import send_transactional_email
 from app.integrations.email_templates import verification_email, welcome_email
@@ -74,6 +75,11 @@ def _set_auth_cookie(response: Response, token: str) -> None:
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
+
+
+def _expose_dev_code(delivery: dict) -> bool:
+    """Return OTP in API responses only when explicitly enabled for local development."""
+    return settings.app_env == "development" and settings.expose_dev_otp
 
 
 def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> tuple[str, dict]:
@@ -186,6 +192,7 @@ def _ensure_student_baseline(db: Session, user: Profile) -> None:
 
 
 @router.post("/signup", status_code=201)
+@limit("5/minute")
 def signup(payload: SignupRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     email = payload.email.lower().strip()
     if db.query(Profile).filter_by(email=email).first():
@@ -335,13 +342,14 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
         "access_token": token,
         "user": _serialize_user(db, user),
         "email_sent": bool(delivery.get("sent")),
-        "development_code": dev_code if (settings.app_env == "development" and not delivery.get("sent")) else None,
+        "development_code": dev_code if _expose_dev_code(delivery) else None,
         "message": "Account created. Verify your email address to continue.",
     }
 
 
 @router.post("/login")
-def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+@limit("10/minute")
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     email = payload.email.lower().strip()
     user = db.query(Profile).filter_by(email=email).first()
     supa_sess: dict[str, str] | None = None
@@ -406,6 +414,7 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
 
 
 @router.post("/oauth/exchange")
+@limit("10/minute")
 def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     verified = verify_supabase_access_token(payload.access_token)
     if not verified:
@@ -520,18 +529,20 @@ def me(user: Profile = Depends(get_current_user), db: Session = Depends(get_db))
 
 
 @router.post("/otp/send")
-def send_otp(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+@limit("5/minute")
+def send_otp(request: Request, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     code, delivery = _issue_otp(db, user, "verify_email")
     db.commit()
     return {
         "message": "Verification code sent to your email." if delivery.get("sent") else "Verification code generated.",
         "email_sent": bool(delivery.get("sent")),
-        "development_code": code if (settings.app_env == "development" and not delivery.get("sent")) else None,
+        "development_code": code if _expose_dev_code(delivery) else None,
     }
 
 
 @router.post("/otp/verify")
-def verify_email(payload: VerifyEmailRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+@limit("10/minute")
+def verify_email(payload: VerifyEmailRequest, request: Request, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     if user.email_verified:
         return {"email_verified": True, "user": _serialize_user(db, user), "message": "Email already verified."}
     _check_otp(db, user, payload.code, "verify_email")
@@ -545,7 +556,8 @@ def verify_email(payload: VerifyEmailRequest, user: Profile = Depends(get_curren
 
 
 @router.post("/forgot-password")
-def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+@limit("5/minute")
+def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
     code, delivery = None, {"sent": False}
     if user:
@@ -557,12 +569,13 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
     return {
         "message": "If an account exists, a reset code was issued.",
         "email_sent": bool(delivery.get("sent")),
-        "development_code": code if (code and settings.app_env == "development" and not delivery.get("sent")) else None,
+        "development_code": code if (code and _expose_dev_code(delivery)) else None,
     }
 
 
 @router.post("/reset-password")
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+@limit("10/minute")
+def reset_password(payload: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
     user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
     if not user:
         raise HTTPException(404, "Account not found.")

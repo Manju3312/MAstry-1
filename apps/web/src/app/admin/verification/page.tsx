@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, ExternalLink, X } from "lucide-react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { ReviewActionModal, type ReviewActionState } from "@/components/admin/ReviewActionModal";
-import { Card, EmptyState, LoadingBlock, VerificationBadge } from "@/components/ui/Primitives";
+import { AlertBanner, Card, EmptyState, FilterTabs, LoadingBlock, VerificationBadge } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
 interface OrgVerificationRow {
@@ -25,6 +25,13 @@ interface OrgVerificationRow {
   created_at: string;
 }
 
+const ORG_TABS = [
+  { value: "pending", label: "Pending" },
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Rejected" },
+  { value: "", label: "All Dossiers" },
+];
+
 export default function AdminVerificationQueuePage() {
   const [rows, setRows] = useState<OrgVerificationRow[]>([]);
   const [filter, setFilter] = useState("pending");
@@ -32,13 +39,13 @@ export default function AdminVerificationQueuePage() {
   const [notice, setNotice] = useState("");
   const [modal, setModal] = useState<ReviewActionState | null>(null);
 
-  async function load() {
+  async function refresh(targetFilter = filter) {
     setLoading(true);
     try {
       const data = await apiFetch<OrgVerificationRow[]>(
         "/api/v1/admin/organization-verifications?kind=employer"
       );
-      setRows(filter ? data.filter((d) => d.status === filter) : data);
+      setRows(targetFilter ? data.filter((d) => d.status === targetFilter) : data);
     } catch {
       setRows([]);
     } finally {
@@ -47,8 +54,20 @@ export default function AdminVerificationQueuePage() {
   }
 
   useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let alive = true;
+    apiFetch<OrgVerificationRow[]>("/api/v1/admin/organization-verifications?kind=employer")
+      .then((data) => {
+        if (alive) setRows(filter ? data.filter((d) => d.status === filter) : data);
+      })
+      .catch(() => {
+        if (alive) setRows([]);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [filter]);
 
   return (
@@ -58,25 +77,15 @@ export default function AdminVerificationQueuePage() {
       subtitle="Review employer CIN/GSTIN references and private incorporation evidence before granting Verified Company badges."
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {["pending", "approved", "rejected", ""].map((tab) => (
-            <button
-              key={tab || "all"}
-              type="button"
-              onClick={() => setFilter(tab)}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold capitalize ${
-                filter === tab
-                  ? "bg-[#075BCC] text-white"
-                  : "border border-[var(--mastry-border)] bg-[var(--mastry-card)] text-[var(--mastry-muted)]"
-              }`}
-            >
-              {tab || "All Dossiers"}
-            </button>
-          ))}
-        </div>
-        {notice && (
-          <span className="rounded-xl bg-[#138A62]/10 px-3 py-1.5 text-xs font-semibold text-[#138A62]">{notice}</span>
-        )}
+        <FilterTabs
+          tabs={ORG_TABS}
+          value={filter}
+          onChange={(next) => {
+            setLoading(true);
+            setFilter(next);
+          }}
+        />
+        {notice && <AlertBanner tone="success">{notice}</AlertBanner>}
       </div>
 
       {loading ? (
@@ -105,9 +114,9 @@ export default function AdminVerificationQueuePage() {
                 </div>
                 <p className="text-xs text-[var(--mastry-muted)]">
                   {o.official_email} {o.website ? `· ${o.website}` : ""} · Ref:{" "}
-                  <strong className="text-[var(--mastry-text)]">{o.registration_ref}</strong>
+                  <strong className="text-[var(--mastry-text)]">{o.registration_ref || "—"}</strong>
                 </p>
-                <p className="text-xs">{o.document_notes}</p>
+                {o.document_notes && <p className="text-xs">{o.document_notes}</p>}
                 <p className="text-[11px] text-[var(--mastry-muted)]">
                   Submitted by {o.submitted_by_email} · {new Date(o.created_at).toLocaleString()}
                 </p>
@@ -144,7 +153,7 @@ export default function AdminVerificationQueuePage() {
                             body: JSON.stringify({ decision: "approve", note }),
                           });
                           setNotice(`Approved ${o.organization_name}.`);
-                          await load();
+                          await refresh();
                         },
                       })
                     }
@@ -167,7 +176,7 @@ export default function AdminVerificationQueuePage() {
                             body: JSON.stringify({ decision: "reject", note }),
                           });
                           setNotice(`Rejected ${o.organization_name}.`);
-                          await load();
+                          await refresh();
                         },
                       })
                     }

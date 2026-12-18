@@ -19,6 +19,7 @@ import {
   LoadingBlock,
   RoleHeroBanner,
   StatusBadge,
+  VerificationBadge,
 } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
@@ -136,11 +137,14 @@ export default function RecruiterDashboardPage() {
 
           {/* Crisp 4-Column Job Overview Card matching MAstry Recruit showcase */}
           <div>
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-extrabold tracking-tight">Job Overview</h2>
-              <span className="rounded-full bg-[#EBF2FF] px-3 py-1 text-xs font-bold text-[#0056C8]">
-                {data.organization.name}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-[#EBF2FF] px-3 py-1 text-xs font-bold text-[#0056C8] dark:bg-[#132852] dark:text-[#7AD9FF]">
+                  {data.organization.name}
+                </span>
+                <VerificationBadge status={isVerified ? "verified_company" : "pending_verification"} />
+              </div>
             </div>
             <Card className="grid grid-cols-2 divide-y divide-[var(--mastry-border)] p-0 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
               <Link href="/recruiter/jobs" className="p-5 text-center transition hover:bg-[#F5F8FF] dark:hover:bg-[#132852]">

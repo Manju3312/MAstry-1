@@ -194,3 +194,81 @@ def gemini_generate_stream(
             continue
 
     raise RuntimeError(f"AI provider error: {last_error}")
+
+
+_EMBED_MODEL = "gemini-embedding-001"
+_EMBED_DIMS = 768
+
+
+def gemini_embed(texts: list[str], *, timeout: float = 30.0) -> list[list[float]]:
+    """Embed texts with gemini-embedding-001 at 768 dims (matches ai_knowledge_chunks).
+
+    Returns one vector per input text, in order. Uses batchEmbedContents when
+    available and falls back to per-text embedContent calls. Raises RuntimeError
+    on failure.
+    """
+    if not gemini_configured():
+        raise RuntimeError("Gemini API key is not configured.")
+    if not texts:
+        return []
+
+    model = settings.gemini_embedding_model or _EMBED_MODEL
+    headers = {"x-goog-api-key": settings.gemini_api_key, "Content-Type": "application/json"}
+
+    def embed_one(text: str) -> list[float]:
+        resp = httpx.post(
+            f"{_BASE}/{model}:embedContent",
+            headers=headers,
+            json={
+                "model": f"models/{model}",
+                "content": {"parts": [{"text": text[:8000]}]},
+                "outputDimensionality": _EMBED_DIMS,
+            },
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        emb = resp.json().get("embedding", {}).get("values")
+        if not emb or len(emb) != _EMBED_DIMS:
+            raise RuntimeError(f"Unexpected embedding dimensions: {len(emb or [])}")
+        return [float(x) for x in emb]
+
+    try:
+        resp = httpx.post(
+            f"{_BASE}/{model}:batchEmbedContents",
+            headers=headers,
+            json={
+                "requests": [
+                    {
+                        "model": f"models/{model}",
+                        "content": {"parts": [{"text": text[:8000]}]},
+                        "outputDimensionality": _EMBED_DIMS,
+                    }
+                    for text in texts
+                ]
+            },
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        embeddings = resp.json().get("embeddings")
+        if not isinstance(embeddings, list) or len(embeddings) != len(texts):
+            raise RuntimeError("Batch embedding response did not match request count.")
+        vectors: list[list[float]] = []
+        for emb in embeddings:
+            values = emb.get("values") if isinstance(emb, dict) else None
+            if not values or len(values) != _EMBED_DIMS:
+                raise RuntimeError(f"Unexpected embedding dimensions: {len(values or [])}")
+            vectors.append([float(x) for x in values])
+        return vectors
+    except Exception as exc:
+        logger.warning("Gemini batch embedding failed; falling back to per-text: %s", exc)
+
+    return [embed_one(text) for text in texts]
+
+
+def gemini_embed_query(text: str) -> list[float] | None:
+    """Embed a single retrieval query; returns None on failure (caller falls back)."""
+    try:
+        return gemini_embed([text])[0]
+    except Exception as exc:
+        logger.warning("Query embedding failed: %s", exc)
+        return None

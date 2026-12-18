@@ -24,18 +24,24 @@ from app.models.entities import (
     AuditLog,
     Profile,
 )
-from app.services import ai_assistant
-from app.services.ai_assistant import KNOWLEDGE_CATEGORIES, orchestrate_chat, serialize_conversation
+from app.services import ai_assistant, ai_knowledge
+from app.services.ai_assistant import ASSISTANT_CONTEXTS, KNOWLEDGE_CATEGORIES, orchestrate_chat, serialize_conversation
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 admin_router = APIRouter(prefix="/admin/ai", tags=["admin-ai"])
 
 MAX_KNOWLEDGE_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
-ALLOWED_KNOWLEDGE_EXT = {".txt", ".md", ".markdown", ".csv", ".json", ".pdf", ".docx"}
+ALLOWED_KNOWLEDGE_EXT = {".txt", ".md", ".markdown", ".csv", ".json", ".pdf", ".docx", ".html", ".htm"}
+KNOWLEDGE_BUCKET = "ai-knowledge"
+_CONTENT_TYPES = {
+    ".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": "text/plain", ".md": "text/markdown", ".markdown": "text/markdown",
+    ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".htm": "text/html",
+}
 
 
 def _extract_document_text(filename: str, raw: bytes) -> str:
-    """Extract plain text from supported document types."""
+    """Extract plain text from supported document types (preview/excerpt)."""
     ext = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext == ".pdf":
         import pymupdf
@@ -45,12 +51,69 @@ def _extract_document_text(filename: str, raw: bytes) -> str:
         import docx
         document = docx.Document(__import__("io").BytesIO(raw))
         return "\n".join(p.text for p in document.paragraphs if p.text.strip())
+    if ext in {".html", ".htm"}:
+        import re as _re
+        t = raw.decode("utf-8", errors="replace")
+        t = _re.sub(r"<script[\s\S]*?</script>|<style[\s\S]*?</style>", " ", t, flags=_re.I)
+        return _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", " ", t))
     return raw.decode("utf-8", errors="replace")
+
+
+def _ensure_knowledge_bucket() -> None:
+    from app.integrations.supabase_client import get_supabase_admin
+    client = get_supabase_admin()
+    if not client:
+        return
+    try:
+        client.storage.create_bucket(KNOWLEDGE_BUCKET, options={"public": False})
+    except Exception:
+        pass  # bucket exists or storage unavailable; upload will report status
+
+
+def _store_original(doc_id: str, filename: str, raw: bytes) -> str | None:
+    """Persist the original file in the private ai-knowledge bucket."""
+    ext = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ".bin"
+    path = f"{doc_id}/{filename[:180]}"
+    from app.integrations.supabase_client import upload_private_object
+    res = upload_private_object(KNOWLEDGE_BUCKET, path, raw, _CONTENT_TYPES.get(ext, "application/octet-stream"))
+    return path if res.get("uploaded") else None
+
+
+def _download_original(doc: AIKnowledgeDocument) -> bytes | None:
+    if not doc.storage_path:
+        return None
+    from app.integrations.supabase_client import get_supabase_admin
+    client = get_supabase_admin()
+    if not client:
+        return None
+    try:
+        return client.storage.from_(KNOWLEDGE_BUCKET).download(doc.storage_path)
+    except Exception:
+        return None
+
+
+def _run_ingestion(db: Session, doc: AIKnowledgeDocument) -> dict:
+    """Ingest using the stored original when available, else content_text."""
+    raw = _download_original(doc)
+    filename = doc.filename or doc.title
+    if raw is None:
+        raw = (doc.content_text or "").encode("utf-8")
+        if not filename.lower().endswith((".txt", ".md", ".markdown", ".csv", ".json", ".html")):
+            filename = f"{filename}.txt"
+    doc.processing_status = "processing"
+    db.flush()
+    result = ai_knowledge.ingest_document(db, doc, raw)
+    doc.processed_at = datetime.now(timezone.utc)
+    doc.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(doc)
+    return result
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
+    assistant_context: str | None = Field(default=None, max_length=60)
 
 
 class FeedbackRequest(BaseModel):
@@ -68,7 +131,7 @@ def _own_conversation(db: Session, conv_id: str, user: Profile) -> AIConversatio
 @router.post("/chat")
 def ai_chat(payload: ChatRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return orchestrate_chat(db, user, payload.message.strip(), payload.conversation_id)
+        return orchestrate_chat(db, user, payload.message.strip(), payload.conversation_id, payload.assistant_context)
     except PermissionError as exc:
         raise HTTPException(429, str(exc)) from exc
     except ValueError as exc:
@@ -79,12 +142,27 @@ def ai_chat(payload: ChatRequest, user: Profile = Depends(get_current_user), db:
 
 @router.post("/chat/stream")
 def ai_chat_stream(payload: ChatRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Server-Sent Events stream of the assistant reply."""
+    """Server-Sent Events stream of typed assistant events (see stream_chat)."""
     def events():
-        for ev in ai_assistant.stream_chat(db, user, payload.message.strip(), payload.conversation_id):
+        for ev in ai_assistant.stream_chat(
+            db, user, payload.message.strip(), payload.conversation_id,
+            payload.assistant_context, request_id=__import__("uuid").uuid4().hex,
+        ):
             yield f"data: {json.dumps(ev)}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/contexts")
+def list_contexts(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Specialized assistant contexts available to the caller's active roles."""
+    from app.auth.dependencies import get_active_role_names
+    roles = set(get_active_role_names(db, user.id))
+    return [
+        {"key": k, "label": v["label"]}
+        for k, v in ASSISTANT_CONTEXTS.items()
+        if roles & v["roles"]
+    ]
 
 
 @router.get("/conversations")
@@ -151,6 +229,11 @@ def _serialize_doc(d: AIKnowledgeDocument) -> dict:
         "source": d.source,
         "content_preview": (d.content_text or "")[:500],
         "content_length": len(d.content_text or ""),
+        "filename": d.filename,
+        "storage_path": d.storage_path,
+        "chunk_count": d.chunk_count,
+        "processing_status": d.processing_status,
+        "processing_error": d.processing_error,
         "uploaded_by": d.uploaded_by,
         "processed_at": d.processed_at.isoformat() if d.processed_at else None,
         "created_at": d.created_at.isoformat() if d.created_at else None,
@@ -182,15 +265,16 @@ async def create_knowledge(
         raise HTTPException(422, f"Invalid category. Allowed: {', '.join(KNOWLEDGE_CATEGORIES)}")
     text_content = content or ""
     source_name = None
+    raw_bytes: bytes | None = None
     if file is not None and file.filename:
         ext = "." + file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
         if ext not in ALLOWED_KNOWLEDGE_EXT:
             raise HTTPException(422, f"Unsupported file type '{ext}'. Allowed: {', '.join(sorted(ALLOWED_KNOWLEDGE_EXT))}")
-        raw = await file.read(MAX_KNOWLEDGE_UPLOAD_BYTES + 1)
-        if len(raw) > MAX_KNOWLEDGE_UPLOAD_BYTES:
+        raw_bytes = await file.read(MAX_KNOWLEDGE_UPLOAD_BYTES + 1)
+        if len(raw_bytes) > MAX_KNOWLEDGE_UPLOAD_BYTES:
             raise HTTPException(413, "File exceeds 5 MB limit.")
         try:
-            text_content = _extract_document_text(file.filename, raw)
+            text_content = _extract_document_text(file.filename, raw_bytes)
         except Exception as exc:
             raise HTTPException(422, f"Could not extract text from '{file.filename}': {exc}") from exc
         source_name = file.filename
@@ -207,14 +291,21 @@ async def create_knowledge(
         status="draft",
         content_text=text_content,
         source=source_name,
+        filename=source_name,
         uploaded_by=admin.id,
-        processed_at=datetime.now(timezone.utc),
+        processing_status="pending",
     )
     db.add(doc)
-    db.add(AuditLog(actor_user_id=admin.id, action="ai_knowledge_create", resource_type="ai_knowledge_document", resource_id=None, detail={"title": doc.title, "category": category}))
+    db.flush()  # need doc.id for the storage path
+    if raw_bytes is not None:
+        _ensure_knowledge_bucket()
+        doc.storage_path = _store_original(doc.id, source_name or doc.title, raw_bytes)
+    doc.processed_at = datetime.now(timezone.utc)
+    db.add(AuditLog(actor_user_id=admin.id, action="ai_knowledge_create", resource_type="ai_knowledge_document", resource_id=doc.id, detail={"title": doc.title, "category": category}))
     db.commit()
     db.refresh(doc)
-    return _serialize_doc(doc)
+    ingest = _run_ingestion(db, doc)
+    return {**_serialize_doc(doc), "ingest": ingest}
 
 
 @admin_router.get("/knowledge/{doc_id}")
@@ -256,7 +347,8 @@ async def update_knowledge(
     doc.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(doc)
-    return _serialize_doc(doc)
+    ingest = _run_ingestion(db, doc) if changed_content else None
+    return {**_serialize_doc(doc), "ingest": ingest}
 
 
 @admin_router.delete("/knowledge/{doc_id}")
@@ -296,14 +388,12 @@ def unpublish_knowledge(doc_id: str, admin: Profile = Depends(require_roles("adm
 
 @admin_router.post("/knowledge/{doc_id}/reindex")
 def reindex_knowledge(doc_id: str, admin: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
-    """Retrieval is computed at query time, so 'reindex' just re-stamps processing."""
+    """Re-chunk and re-embed a document (incremental reindex of one doc)."""
     doc = db.get(AIKnowledgeDocument, doc_id)
     if not doc:
         raise HTTPException(404, "Document not found.")
-    doc.processed_at = datetime.now(timezone.utc)
-    doc.updated_at = datetime.now(timezone.utc)
-    db.commit()
-    return {"id": doc.id, "processed_at": doc.processed_at.isoformat()}
+    ingest = _run_ingestion(db, doc)
+    return {"id": doc.id, "ingest": ingest, "processed_at": doc.processed_at.isoformat() if doc.processed_at else None}
 
 
 class KnowledgeTestRequest(BaseModel):

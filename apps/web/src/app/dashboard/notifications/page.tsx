@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
-import { Card, EmptyState, LoadingBlock } from "@/components/ui/Primitives";
+import { AlertBanner, Card, EmptyState, LoadingBlock } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
+import { resolvePrimaryArea, type WorkspaceArea, type WorkspaceUser } from "@/lib/roles";
 
 interface NotificationItem {
   id: string;
@@ -17,29 +18,36 @@ interface NotificationItem {
 }
 
 export default function NotificationsPage() {
+  const [area, setArea] = useState<WorkspaceArea>("student");
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  async function load() {
-    setLoading(true);
-    try {
-      const data = await apiFetch<NotificationItem[]>("/notifications");
-      setItems(data);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to load notifications.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   useEffect(() => {
-    void load();
+    let alive = true;
+    Promise.all([
+      apiFetch<WorkspaceUser>("/api/v1/users/me").catch(() => null),
+      apiFetch<NotificationItem[]>("/api/v1/notifications"),
+    ])
+      .then(([u, data]) => {
+        if (!alive) return;
+        if (u) setArea(resolvePrimaryArea(u));
+        setItems(data);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(e instanceof Error ? e.message : "Failed to load notifications.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   async function markRead(id: string) {
     try {
-      await apiFetch(`/notifications/${id}/read`, { method: "POST" });
+      await apiFetch(`/api/v1/notifications/${id}/read`, { method: "POST" });
       setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
     } catch {
       // ignore transient error
@@ -48,14 +56,14 @@ export default function NotificationsPage() {
 
   return (
     <WorkspaceShell
-      area="student"
+      area={area}
       title="Notifications"
-      subtitle="Application updates, interview invites, AI agent approvals, and campus invitations."
+      subtitle="Application updates, role approvals, verification alerts, and campus announcements."
     >
       {error && (
-        <div className="mb-4 rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-sm text-[#D34E5B]">
+        <AlertBanner tone="error" className="mb-4">
           {error}
-        </div>
+        </AlertBanner>
       )}
 
       {loading ? (
@@ -63,7 +71,7 @@ export default function NotificationsPage() {
       ) : items.length === 0 ? (
         <EmptyState
           title="You're all caught up"
-          description="Notifications appear here when recruiters update your applications or the AI agent prepares items for approval."
+          description="Notifications appear here when admins review verifications, recruiters update applications, or the AI agent prepares approvals."
         />
       ) : (
         <div className="space-y-3">
@@ -78,26 +86,27 @@ export default function NotificationsPage() {
                       {n.kind}
                     </span>
                   </div>
-                  <p className="mt-1 text-sm text-[var(--mastry-muted)]">{n.body}</p>
-                  <p className="mt-1 text-xs text-[var(--mastry-muted)]">
+                  <p className="mt-1 text-xs text-[var(--mastry-muted)]">{n.body}</p>
+                  <p className="mt-1 text-[11px] text-[var(--mastry-muted)]">
                     {new Date(n.created_at).toLocaleString()}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   {n.action_url && (
                     <Link
                       href={n.action_url}
-                      className="rounded-xl bg-[#075BCC] px-3 py-1.5 text-xs font-semibold text-white"
+                      className="rounded-lg bg-[#075BCC] px-3 py-1.5 text-xs font-semibold text-white"
                     >
                       Open
                     </Link>
                   )}
                   {!n.read && (
                     <button
+                      type="button"
                       onClick={() => void markRead(n.id)}
-                      className="rounded-xl border border-[var(--mastry-border)] px-3 py-1.5 text-xs font-semibold"
+                      className="rounded-lg border border-[var(--mastry-border)] px-3 py-1.5 text-xs font-semibold"
                     >
-                      Mark Read
+                      Mark read
                     </button>
                   )}
                 </div>
