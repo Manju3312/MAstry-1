@@ -1,91 +1,65 @@
 # MAstry™ — Learn · Skill · Apply · Get Hired
 
-**AI-powered Career, Recruitment, and Student Community Ecosystem for India.**
+**Real-time AI Career, Recruitment, and Community Platform connecting Students and Recruiters.**
 
-MAstry is a full-stack platform that connects students, recruiters, educational institutions, and platform administrators in one verified talent marketplace — from skill building and AI-assisted resume tailoring to job applications, hiring pipelines, and placement drives.
+MAstry brings verified **Students** and **Recruiters** together into a single real-time talent platform powered by **one unified MAstry AI** — covering resume tailoring with ATS scoring, AI auto-apply, verified job discovery, recruiter applicant pipelines, email updates, and a Discord-style live community.
 
-> **Infrastructure Rule:** 100% Native execution and managed cloud services (Vercel, Render, Supabase, Upstash/Redis Cloud). **Zero Docker / Zero containers.**
-
----
-
-## What MAstry Does
-
-```
-LEARN → SKILL → DISCOVER → TAILOR → APPLY → GET HIRED
-```
-
-- **Students** build verified career profiles, master in-demand skills, discover verified jobs, tailor resumes with AI, apply natively, and track every application through to offer.
-- **Recruiters & Employers** post verified jobs, review applicants in a structured pipeline, schedule interviews, and hire from a pool of verified candidates.
-- **Institutions / TPOs** run campus placement drives, invite and verify students, and track placement outcomes.
-- **Platform Admins** moderate the entire ecosystem — verifying organizations, jobs, profiles, and role requests while keeping full audit logs.
+> **Infrastructure Rule:** 100% Native execution and managed cloud services (**Supabase**, **FastAPI**, **Next.js**). Zero Docker / zero containers.
 
 ---
 
-## Feature Map
+## Core Architecture
 
-### 1. Public Website & Job Discovery
-- Marketing site with homepage, features, how-it-works, pricing, blog, FAQ, and role-specific landing pages (`/for-employers`, `/for-colleges`)
-- Public job board with full-text search, city/mode/type/salary filters, verified-employer badges, and AI match previews for logged-in students
-- Opportunities board — internships, fellowships, hackathons, competitions, scholarships, campus drives
-- SEO endpoints: `sitemap.xml`, `robots.txt`
+```
+LEARN → SKILL → APPLY → GET HIRED
+```
 
-### 2. Authentication & Onboarding
-- Email + password signup/login powered by **Supabase Auth** (with JWT session exchange)
-- OAuth exchange flow for Supabase social sign-in
-- Email verification via OTP codes (Resend/SMTP transactional email)
-- Password reset via emailed codes
-- Guided onboarding for students (education, skills, preferences, resume)
-- Role requests: students can request recruiter / employer / institution roles — nothing privileged is self-assigned
-- DPDP-compliant consent capture (privacy policy, terms, parental consent for minors)
+- **Two verified account roles:**
+  - **Student** — sign up with any email, verify via Email OTP, maintain a default resume & profile, apply manually or via AI Auto-Apply, track recruiter replies and scheduled interviews live.
+  - **Recruiter** — requires an official professional/company email domain (personal webmail domains are rejected), verify via Email OTP, post job vacancies with eligibility rules, skills, and custom screening questions, review applicants with phone/email/resume download, send stage replies by email + live portal update, and schedule interviews.
+- **Platform Admin (`/admin`)** — moderation console for reviewing organization, job, profile, and role verifications.
+- **One Unified MAstry AI (`/ai`)** — single AI workspace for career/hiring Q&A, company-specific resume tailoring grounded in verified candidate facts with ATS compatibility scoring, technical & HR interview coaching, and one-click AI Auto-Apply.
+- **Discord-Style Real-Time Community (`/community`)** — servers, channels, role badges (`Student` / `Recruiter` / `Admin`), threaded replies, emoji reactions, live typing indicators, online presence counts, and direct messages (DMs).
 
-### 3. Student Workspace (`/dashboard`)
-- Career dashboard with notifications and application tracking
-- **Jobs**: browse, filter, save jobs, view AI match scores, apply natively
-- **Resume Studio**: upload, builder, ATS analyzer, version history, set-default, download
-- **AI Career Agent**: human-in-the-loop agent that tailors resumes per job, scores ATS compatibility, answers career questions, and tracks run activity — every AI action requires approval
-- **Applications**: tracker with full event history (submitted → under review → shortlisted → interview → selected/rejected) and withdraw option
-- **Interviews**: AI mock interview sessions with question bank and results
-- **Growth**: skill gap analysis, learning roadmap, profile strength
-- **Settings**: profile edit, privacy controls, security
+---
 
-### 4. Recruiter & Employer Portal (`/recruiter`)
-- Organization onboarding and company profile management
-- Organization verification submission (registration proof)
-- **Job management**: create, edit, submit for verification — jobs go live only after admin approval
-- **Applicant pipeline**: per-job applicant lists, candidate profiles, stage moves (submitted → under_review → shortlisted → assessment → interview → selected/rejected), private candidate notes, interview scheduling with meeting links
-- **Analytics**: hiring funnel stats per job and organization
-- **Team management**: invite members, assign recruiter/employer_admin roles
+## Real-Time Technology Stack
 
-### 5. Campus / Institution Portal (`/campus`)
-- Placement cell dashboard with campaign stats
-- Student roster: invite by email, verify institution membership, view profiles
-- Placement campaigns (role, eligibility, CGPA, graduation year, drive dates)
-- Campus opportunities, placement reports, announcements, community
+MAstry delivers live updates without polling delays through two complementary real-time channels:
 
-### 6. Community & Messaging
-- Public/private communities with categories, channels (text, study groups, announcements), events, and member management
-- Real-time-style channel chat with reactions
-- Direct messaging between users with conversation threads
+1. **FastAPI WebSocket Hub (`WS /api/v1/ws`)**
+   - Implemented in `apps/api/app/services/realtime.py` and `apps/api/app/api/v1/realtime.py`.
+   - JWT-authenticated with strict per-topic authorization:
+     - `public:marketplace` — live verified job publishes, employer verifications, and new public communities.
+     - `channel:<channel_id>` — instant messages, emoji reactions, typing indicators, and online presence counts.
+     - `dm:<conversation_id>` — instant 1-to-1 direct messages and typing indicators.
+     - `user:<user_id>` — live application status changes, recruiter reply notes, interview invites, and DM alerts.
+     - `org:<organization_id>` — live incoming candidate applications and pipeline updates for recruiters.
+     - `admin:queues` — live verification queue updates for platform admins.
+2. **Supabase Realtime (Postgres Changes)**
+   - Migration `supabase/migrations/0013_enable_supabase_realtime.sql` enables `REPLICA IDENTITY FULL` and adds `public.jobs`, `public.opportunities`, `public.communities`, and `public.community_channels` to the `supabase_realtime` publication (protected by existing `SELECT` RLS policies).
+3. **Frontend Realtime Client (`apps/web/src/lib/realtime.ts`)**
+   - Singleton WebSocket client with exponential-backoff reconnect, keepalive ping/pong, auth-aware reconnect on login/logout, React hooks (`useRealtimeTopics`, `useRealtimeStatus`, `useSupabaseTableChanges`), and a live status badge in `PlatformShell`.
 
-### 7. Platform Admin (`/admin`)
-- Overview stats: users, organizations, pending verifications, published jobs
-- **Verification queues**: organization, profile (student), and job verifications with approve/reject/changes-requested flows and evidence review
-- Job moderation: approve → publish, reject, request changes, revoke
-- User management: role requests, account suspension, audit logs
-- Subscription & payment oversight (Razorpay billing), community moderation, reports
+---
 
-### 8. Billing & Monetization
-- Subscription plans: MAstry Free, Pro (students), Recruit, Campus (institutions)
-- Razorpay orders, webhooks, invoices, and payment records
+## Feature & Route Map
 
-### 9. Notifications
-- In-app notification center for all roles
-- Transactional emails: email verification OTP, password reset, application submitted (candidate + employer team alert), stage updates, interview schedules
+### Frontend (`apps/web` — Next.js 16 App Router + Tailwind CSS 4)
 
-### 10. AI Layer (`ai/` + `/api/v1/agent`)
-- LangGraph-powered career agent with resumable runs, approval gates, and audit trail
-- Resume tailoring, ATS scoring, job-match evaluation, mock interviews, growth roadmaps
-- Pluggable LLM providers (Gemini / Groq / OpenAI-compatible endpoints)
+| Route | Description |
+|---|---|
+| `/` | Landing page with 2-role selector (Student / Recruiter), live marketplace stats, and live verified jobs |
+| `/jobs` | Live searchable/filterable board of verified jobs (mode, city, query, save) |
+| `/jobs/[slug]` | Full job details, eligibility criteria, required company screening questions, resume selector, **Tailor in MAstry AI**, and **AI Auto-Apply** |
+| `/opportunities` | Internships, fellowships, hackathons, and competitions synced live via Supabase Realtime |
+| `/community` | Discord-style community servers, channels, threads, emoji reactions, typing indicators, online count, and click-to-DM |
+| `/ai` | Unified MAstry AI studio (streaming SSE chat with live tool execution, inline company-tailored ATS resume designer + download, and one-click AI Auto-Apply) |
+| `/dashboard` | Student Hub — profile (incl. phone number), resume upload/default/download (Supabase Storage signed URLs), live applications with interview links and recruiter reply timeline, saved jobs |
+| `/recruiter` | Recruiter Hub — post jobs (eligibility, skills, custom screening questions), live applicant pipeline, resume download, **Review & Reply** (emails candidate + updates portal live), interview scheduling |
+| `/admin` | Admin verification queues updated live via `admin:queues` |
+| `/login`, `/signup`, `/verify-email`, `/forgot-password`, `/reset-password`, `/auth/callback` | Auth & Email OTP verification flows |
+| `/privacy`, `/terms` | Legal & privacy pages |
 
 ---
 
@@ -93,87 +67,103 @@ LEARN → SKILL → DISCOVER → TAILOR → APPLY → GET HIRED
 
 | Layer | Technology |
 |---|---|
-| Backend | FastAPI, SQLAlchemy 2.0, Pydantic v2, slowapi rate limiting |
-| Database | PostgreSQL on **Supabase** (migrations + RLS policies in `supabase/`) |
-| Auth | Supabase Auth + custom JWT sessions |
-| Storage | Supabase Storage (private buckets for resumes & verification evidence) |
-| Email | Resend API or SMTP (Gmail/Brevo/SES-compatible) |
-| Payments | Razorpay |
-| AI | LangGraph, LangChain, provider-agnostic LLM integrations |
-| Background | Celery worker (Redis) for reminders and async jobs |
-| Tooling | pnpm workspaces, uv, pytest |
+| Frontend | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, Lucide Icons |
+| Backend | FastAPI, SQLAlchemy 2.0, Pydantic v2, slowapi rate limiting, Uvicorn WebSockets |
+| Database | PostgreSQL on **Supabase** with Row-Level Security & pgvector HNSW (`supabase/migrations/0001`–`0013`) |
+| Realtime | FastAPI WebSocket Hub (`WS /api/v1/ws`) + **Supabase Realtime** (`supabase_realtime`) |
+| Auth | Supabase Auth + MAstry JWT sessions + Email OTP verification |
+| Storage | Supabase Storage (private buckets including `resumes` with signed URL downloads) |
+| Email | SMTP (STARTTLS) or Resend HTTPS API (`email_logs` tracking, idempotency, retries) |
+| AI | Google Gemini (`gemini-3.5-flash-lite` primary with fallbacks + `gemini-embedding-001` 768-dim embeddings), LangGraph career agent (`ai/`) |
+| Testing & Tooling | pnpm workspaces, uv, pytest, Vitest, ESLint, TypeScript |
 
 ---
 
-## Repo Layout
+## Repository Layout
 
-```
+```text
 apps/
-  api/        FastAPI backend — auth, jobs, applications, recruiter,
-              campus, admin, community, messages, billing, AI agent
-  worker/     Celery background worker
-packages/     Shared libraries
-ai/           AI evaluators (resume tailoring, matching, interviews)
-supabase/     SQL migrations + RLS policies
-infrastructure/  Local runner (run_local.py) + smoke scripts
-docs/         PRD, architecture, ERD, schema, security, testing docs
+  web/           Next.js 16 frontend (App Router, Realtime hooks, Tailwind 4)
+  api/           FastAPI backend (REST v1, WebSocket hub, SQLAlchemy models, Alembic)
+  worker/        Optional background worker
+ai/              LangGraph career agent, allowlisted tools, prompts, truthfulness evaluators
+supabase/        PostgreSQL migrations (0001–0013) + RLS policies + Realtime publication
+infrastructure/  Local runner and smoke scripts
+docs/            Architecture, schema, API, and security documentation
+packages/        Workspace packages
 ```
 
 ---
 
-## Quick Start (Native — no Docker)
+## Quick Start (Native — No Docker)
 
+### 1. Install dependencies
 ```powershell
-# 1. Install dependencies
 uv sync
-
-# 2. Configure environment
-cp .env.example .env   # set DATABASE_URL, Supabase keys, mailer, etc.
-
-# 3. Run backend API (:8000)
-.\start.ps1
+pnpm install
 ```
 
-Or run services individually:
+### 2. Configure environment variables
+Copy `.env.example` to `.env` (backend) and create `apps/web/.env.local` (frontend):
 
+```env
+# apps/web/.env.local
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
+NEXT_PUBLIC_SUPABASE_URL=https://<your-project>.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-or-anon-key>
+```
+
+### 3. Run backend and frontend locally
 ```powershell
-# Backend API
-uv run uvicorn app.main:app --reload --app-dir apps/api
+# Terminal 1 — FastAPI Backend + WebSocket Hub
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8001 --app-dir apps/api
 
-# Background worker (requires REDIS_URL)
-uv run celery -A apps.worker.main.celery worker --beat --loglevel=INFO
+# Terminal 2 — Next.js Frontend (development)
+pnpm --filter web dev
+
+# Or run the optimized production frontend build
+pnpm --filter web build
+pnpm --filter web start
 ```
 
-API docs: `http://localhost:8000/docs` · Health: `http://localhost:8000/health`
+- Frontend: `http://localhost:3001`
+- Backend API Docs: `http://localhost:8001/docs`
+- Health Check: `http://localhost:8001/health`
+- WebSocket Endpoint: `ws://localhost:8001/api/v1/ws`
 
-## Environment
+---
+
+## Key Environment Variables (`.env`)
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | PostgreSQL connection string (Supabase pooler) |
-| `SUPABASE_URL`, `SUPABASE_*_KEY` | Auth, database, and private storage |
-| `RESEND_API_KEY` **or** `SMTP_HOST/USER/PASSWORD` | Transactional email delivery (Gmail app password or any SMTP relay) |
-| `SMTP_STARTTLS` | `true` for port-587 STARTTLS (Gmail default) |
-| `EMAIL_FROM` | Sender address for transactional mail |
-| `WEB_ORIGIN` | Frontend origin (CORS + email links) |
-| `RAZORPAY_*` | Payment gateway credentials |
-| `LLM_*` / `GEMINI_API_KEY` / `GROQ_API_KEY` | AI provider credentials |
-| `REDIS_URL` | Celery broker (optional locally) |
-| `DEMO_SEED` | `false` — no demo accounts/data in production |
+| `DATABASE_URL` / `DIRECT_URL` | Supabase PostgreSQL connection string |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL` | Supabase Auth, Storage, and JWT verification |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, `EMAIL_FROM` | Transactional SMTP email (OTP, application confirmations, recruiter replies, interview invites) |
+| `RESEND_API_KEY` | Optional Resend HTTPS email alternative |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` / `GEMINI_EMBEDDING_MODEL` | Unified MAstry AI chat, resume tailoring, screening answers, and RAG embeddings |
+| `WEB_ORIGIN` | Allowed frontend origin for CORS and email links |
+| `DEMO_SEED` | Keep `false` in production (zero fake/demo users or jobs) |
 | `APP_ENV` | `development` or `production` |
 
-> **Email note:** verification codes and application alerts need a configured mailer. In `APP_ENV=development` without one, the OTP is echoed in the API response as `development_code` for local testing only.
+---
 
-## Testing
+## Verification Commands
 
 ```powershell
-# Backend
-uv run pytest
+# Backend test suite
+uv run pytest -q
 
-# Live smoke tests
-uv run python infrastructure/scripts/smoke_e2e.py
+# Frontend checks & production build
+pnpm --filter web test
+pnpm --filter web typecheck
+pnpm --filter web lint
+pnpm --filter web build
 ```
 
-## Deployment
+---
 
-Target architecture: **Vercel** (web) + **Render** (API + worker) + **Supabase** (Postgres, Auth, Storage) + **Upstash/Redis Cloud**. Production smoke checks are available via `infrastructure/scripts/smoke_production_api.py`.
+## Security Notes
+- Never commit `.env`, `.env.local`, service/secret keys, or local token files — all are excluded by `.gitignore`.
+- Recruiter accounts must use verified official organization email domains.
+- Private WebSocket topics (`user:*`, `org:*`, `dm:*`, `admin:queues`, private `channel:*`) enforce server-side JWT and database authorization before subscription.
