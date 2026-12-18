@@ -208,6 +208,22 @@ def _t_recent_applicants(db: Session, user: Profile, args: dict) -> dict:
     return {"recent_applicants": out}
 
 
+def _t_campus_summary(db: Session, user: Profile, args: dict) -> dict:
+    from app.models.entities import InstitutionMember, PlacementCampaign
+    mems = db.query(OrganizationMember).filter_by(user_id=user.id, status="active").all()
+    org_ids = [m.organization_id for m in mems if m.role == "institution_admin"]
+    if not org_ids:
+        return {"error": "No active institution organization found."}
+    campaigns = db.query(PlacementCampaign).filter(PlacementCampaign.organization_id.in_(org_ids)).count()
+    open_campaigns = db.query(PlacementCampaign).filter(PlacementCampaign.organization_id.in_(org_ids), PlacementCampaign.status == "open").count()
+    consented_students = db.query(InstitutionMember).filter(InstitutionMember.organization_id.in_(org_ids), InstitutionMember.status == "accepted", InstitutionMember.consent_granted.is_(True)).count()
+    return {
+        "total_campaigns": campaigns,
+        "open_campaigns": open_campaigns,
+        "consented_students": consented_students,
+    }
+
+
 def _t_platform_stats(db: Session, user: Profile, args: dict) -> dict:
     return {
         "students": db.query(Profile).count(),
@@ -226,6 +242,7 @@ _TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "get_recruiter_pipeline", "roles": {"recruiter", "employer_admin"}, "desc": "Summarize the user's organization hiring pipeline by stage. Args: {}", "fn": _t_recruiter_pipeline},
     {"name": "get_my_org_jobs", "roles": {"recruiter", "employer_admin"}, "desc": "List jobs posted by the user's organization. Args: {}", "fn": _t_my_org_jobs},
     {"name": "get_recent_applicants", "roles": {"recruiter", "employer_admin"}, "desc": "List recent applicants to the user's organization jobs with stages. Args: {}", "fn": _t_recent_applicants},
+    {"name": "get_campus_summary", "roles": {"institution_admin", "campus"}, "desc": "Get aggregated campus placement drives and consented student counts. Args: {}", "fn": _t_campus_summary},
     {"name": "get_platform_stats", "roles": {"admin"}, "desc": "Platform-wide counts (users, jobs, applications). Args: {}", "fn": _t_platform_stats},
 ]
 
@@ -303,9 +320,9 @@ def _history(db: Session, conv: AIConversation) -> list[dict[str, str]]:
     return [{"role": r.role, "content": r.content} for r in reversed(rows)]
 
 
-def _log_usage(db: Session, user: Profile, conv: AIConversation, model: str | None, pt: int, ct: int, latency: int, status: str, error: str | None = None) -> None:
+def _log_usage(db: Session, user: Profile, conv: AIConversation | None, model: str | None, pt: int, ct: int, latency: int, status: str, error: str | None = None) -> None:
     db.add(AIUsageLog(
-        user_id=user.id, conversation_id=conv.id, model=model,
+        user_id=user.id, conversation_id=conv.id if conv else None, model=model,
         prompt_tokens=pt, completion_tokens=ct, latency_ms=latency,
         status=status, error=(error or "")[:500] or None,
     ))
@@ -351,7 +368,7 @@ def _prepare_turn(db: Session, user: Profile, message: str, conversation_id: str
     today_start = datetime.now(timezone.utc) - timedelta(days=1)
     used_today = db.query(func.count(AIUsageLog.id)).filter(AIUsageLog.user_id == user.id, AIUsageLog.created_at >= today_start).scalar() or 0
     if used_today >= DAILY_MESSAGE_LIMIT:
-        _log_usage(db, user, AIConversation(user_id=user.id), None, 0, 0, 0, "rate_limited", "daily limit")
+        _log_usage(db, user, None, None, 0, 0, 0, "rate_limited", "daily limit")
         db.commit()
         raise PermissionError("Daily AI assistant limit reached. Try again tomorrow.")
 
@@ -482,8 +499,9 @@ def stream_chat(db: Session, user: Profile, message: str, conversation_id: str |
 
     chunks: list[str] = []
     model_used = ""
+    usage_meta: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
     try:
-        for delta, model in gemini_generate_stream(ctx["system"], ctx["answer_prompt"], history=ctx["history"], timeout=45.0):
+        for delta, model in gemini_generate_stream(ctx["system"], ctx["answer_prompt"], history=ctx["history"], timeout=45.0, usage_out=usage_meta):
             model_used = model or model_used
             chunks.append(delta)
             yield {"type": "text_delta", "request_id": request_id, "delta": delta}
@@ -501,7 +519,9 @@ def stream_chat(db: Session, user: Profile, message: str, conversation_id: str |
         yield {"type": "error", "request_id": request_id, "error": "AI provider returned an empty response.", "status": 503}
         return
 
-    result = _finalize_turn(db, ctx, user, message, answer_text, model_used or None, 0, 0, latency)
+    pt = usage_meta.get("prompt_tokens") or max(1, (len(ctx["system"]) + len(ctx["answer_prompt"])) // 4)
+    ct = usage_meta.get("completion_tokens") or max(1, len(answer_text) // 4)
+    result = _finalize_turn(db, ctx, user, message, answer_text, model_used or None, pt, ct, latency)
     yield {"type": "message_complete", "request_id": request_id, "result": result}
 
 

@@ -87,10 +87,10 @@ export default function ResumeBuilderPage() {
         <Card className="space-y-3">
           {error && <div className="rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-3 text-xs text-[#D34E5B]">{error}</div>}
           <div className="grid gap-3 sm:grid-cols-3">
-            <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
+            <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-3 py-2 text-sm text-[var(--mastry-text)]">
               {resumes.length === 0 ? <option value="">Profile baseline (upload resume for richer facts)</option> : resumes.map((r) => <option key={r.id} value={r.id}>{r.file_name}{r.is_default ? " (Default)" : ""}</option>)}
             </select>
-            <select value={jobId} onChange={(e) => setJobId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] px-3 py-2 text-sm">
+            <select value={jobId} onChange={(e) => setJobId(e.target.value)} className="rounded-xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-3 py-2 text-sm text-[var(--mastry-text)]">
               {jobs.length === 0 ? <option value="">No verified jobs published yet</option> : jobs.map((j) => <option key={j.id} value={j.id}>{j.title} — {j.company_name}</option>)}
             </select>
             <button type="button" onClick={() => void generate()} disabled={busy || !jobId} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0056C8] px-4 py-2 text-sm font-bold text-white hover:bg-[#031B4E] disabled:opacity-50">

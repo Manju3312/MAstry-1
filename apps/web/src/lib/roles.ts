@@ -63,6 +63,7 @@ const RECRUITER_SHARED_NAV: NavItem[] = [
   { label: "Analytics", href: "/recruiter/analytics", icon: BookOpen },
   { label: "Company", href: "/recruiter/company", icon: Building2 },
   { label: "Verification", href: "/recruiter/company/verification", icon: ShieldCheck },
+  { label: "AI Assistant", href: "/recruiter/ai/candidate-assistant", icon: Bot, secondary: true },
   { label: "Messages", href: "/messages", icon: MessageSquare, secondary: true },
   { label: "Settings", href: "/recruiter/settings", icon: Settings },
 ];
@@ -74,6 +75,7 @@ const CAMPUS_NAV: NavItem[] = [
   { label: "Placements", href: "/campus/placements", icon: GraduationCap },
   { label: "Reports", href: "/campus/reports", icon: FileText },
   { label: "Community", href: "/campus/community", icon: MessageSquare },
+  { label: "AI Assistant", href: "/campus/ai/placement-assistant", icon: Bot, secondary: true },
   { label: "Settings", href: "/campus/settings", icon: Settings },
 ];
 
@@ -83,6 +85,7 @@ export const NAV_MAP: Record<WorkspaceArea, NavItem[]> = {
     { label: "Find Jobs", href: "/dashboard/jobs", icon: Search },
     { label: "Opportunities", href: "/dashboard/opportunities", icon: Sparkles },
     { label: "AI Career Agent", href: "/dashboard/ai-agent", icon: Bot },
+    { label: "AI Assistant", href: "/ai-assistant", icon: Sparkles, secondary: true },
     { label: "Resume Center", href: "/dashboard/resume", icon: FileText },
     { label: "Applications", href: "/dashboard/applications", icon: ClipboardList },
     { label: "Verification", href: "/dashboard/verification", icon: ShieldCheck },
@@ -105,6 +108,7 @@ export const NAV_MAP: Record<WorkspaceArea, NavItem[]> = {
     { label: "Hiring Pipeline", href: "/recruiter/pipeline", icon: TrendingUp },
     { label: "Hiring Analytics", href: "/recruiter/analytics", icon: BookOpen },
     { label: "Recruiter Home", href: "/recruiter/dashboard", icon: LayoutDashboard, secondary: true },
+    { label: "AI Insights", href: "/recruiter/company/ai/recruitment-insights", icon: Bot, secondary: true },
     { label: "Settings", href: "/recruiter/settings", icon: Settings },
   ],
   institution_admin: CAMPUS_NAV,

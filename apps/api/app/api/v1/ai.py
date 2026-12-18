@@ -8,16 +8,18 @@ from datetime import datetime, timedelta, timezone
 import json
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user, require_roles
 from app.core.database import get_db
+from app.integrations.supabase_client import create_signed_private_url
 from app.models.entities import (
     AIConversation,
     AIFeedback,
+    AIKnowledgeChunk,
     AIKnowledgeDocument,
     AIMessage,
     AIUsageLog,
@@ -368,11 +370,14 @@ def publish_knowledge(doc_id: str, admin: Profile = Depends(require_roles("admin
     doc = db.get(AIKnowledgeDocument, doc_id)
     if not doc:
         raise HTTPException(404, "Document not found.")
+    ingest = None
+    if doc.chunk_count == 0 or doc.processing_status in {"pending", "failed"}:
+        ingest = _run_ingestion(db, doc)
     doc.status = "published"
     doc.updated_at = datetime.now(timezone.utc)
     db.add(AuditLog(actor_user_id=admin.id, action="ai_knowledge_publish", resource_type="ai_knowledge_document", resource_id=doc.id, detail={"title": doc.title}))
     db.commit()
-    return {"id": doc.id, "status": "published"}
+    return {"id": doc.id, "status": "published", "ingest": ingest}
 
 
 @admin_router.post("/knowledge/{doc_id}/unpublish")
@@ -384,6 +389,70 @@ def unpublish_knowledge(doc_id: str, admin: Profile = Depends(require_roles("adm
     doc.updated_at = datetime.now(timezone.utc)
     db.commit()
     return {"id": doc.id, "status": "draft"}
+
+
+@admin_router.post("/knowledge/reindex-all")
+def reindex_all_knowledge(force: bool = False, admin: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    """Re-index pending/failed/partial documents (or all non-archived when force=true)."""
+    docs = (
+        db.query(AIKnowledgeDocument)
+        .filter(AIKnowledgeDocument.status != "archived")
+        .order_by(AIKnowledgeDocument.updated_at.desc())
+        .all()
+    )
+    processed = 0
+    ready = 0
+    partial = 0
+    failed = 0
+    for doc in docs:
+        if not force and doc.processing_status == "ready" and doc.chunk_count > 0:
+            continue
+        res = _run_ingestion(db, doc)
+        processed += 1
+        if doc.processing_status == "ready":
+            ready += 1
+        elif doc.processing_status == "partial":
+            partial += 1
+        elif doc.processing_status in {"failed", "empty"}:
+            failed += 1
+    db.add(
+        AuditLog(
+            actor_user_id=admin.id,
+            action="ai_knowledge_reindex_all",
+            resource_type="ai_knowledge_document",
+            detail={"force": force, "processed": processed, "ready": ready, "partial": partial, "failed": failed},
+        )
+    )
+    db.commit()
+    return {"processed": processed, "ready": ready, "partial": partial, "failed": failed}
+
+
+@admin_router.get("/knowledge/{doc_id}/chunks")
+def list_knowledge_chunks(doc_id: str, admin: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    doc = db.get(AIKnowledgeDocument, doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found.")
+    return {
+        "document_id": doc.id,
+        "title": doc.title,
+        "processing_status": doc.processing_status,
+        "chunks": ai_knowledge.get_document_chunks_summary(db, doc.id),
+    }
+
+
+@admin_router.get("/knowledge/{doc_id}/download")
+def download_knowledge_document(doc_id: str, admin: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    doc = db.get(AIKnowledgeDocument, doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found.")
+    if doc.storage_path:
+        signed = create_signed_private_url(KNOWLEDGE_BUCKET, doc.storage_path, 300)
+        if signed:
+            return {"download_url": signed, "file_name": doc.filename or f"{doc.title}.txt", "provider": "supabase"}
+    return PlainTextResponse(
+        content=doc.content_text or "",
+        headers={"Content-Disposition": f'attachment; filename="{doc.filename or doc.title}.txt"'},
+    )
 
 
 @admin_router.post("/knowledge/{doc_id}/reindex")
@@ -415,6 +484,11 @@ def ai_analytics(admin: Profile = Depends(require_roles("admin")), db: Session =
     msgs = db.query(func.count(AIMessage.id)).filter(AIMessage.role == "assistant").scalar() or 0
     fb = db.query(AIFeedback).all()
     up = sum(1 for f in fb if f.rating == "up")
+    kb_total = db.query(func.count(AIKnowledgeDocument.id)).filter(AIKnowledgeDocument.status != "archived").scalar() or 0
+    kb_published = db.query(func.count(AIKnowledgeDocument.id)).filter(AIKnowledgeDocument.status == "published").scalar() or 0
+    kb_ready = db.query(func.count(AIKnowledgeDocument.id)).filter(AIKnowledgeDocument.status != "archived", AIKnowledgeDocument.processing_status == "ready").scalar() or 0
+    kb_pending = db.query(func.count(AIKnowledgeDocument.id)).filter(AIKnowledgeDocument.status != "archived", AIKnowledgeDocument.processing_status != "ready").scalar() or 0
+    chunks_total = db.query(func.count(AIKnowledgeChunk.id)).scalar() or 0
     return {
         "conversations_total": convs,
         "assistant_messages_total": msgs,
@@ -427,4 +501,9 @@ def ai_analytics(admin: Profile = Depends(require_roles("admin")), db: Session =
         "feedback_positive": up,
         "feedback_negative": len(fb) - up,
         "models_used": sorted({l.model for l in logs if l.model}),
+        "knowledge_docs_total": kb_total,
+        "knowledge_docs_published": kb_published,
+        "knowledge_docs_ready": kb_ready,
+        "knowledge_docs_pending": kb_pending,
+        "knowledge_chunks_total": chunks_total,
     }

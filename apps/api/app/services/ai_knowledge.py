@@ -2,10 +2,10 @@
 
 - Provenance-preserving extraction for PDF (per page), DOCX (per section),
   Markdown (per heading), TXT/CSV/JSON/HTML.
-- Token-aware semantic chunking with overlap and content-hash dedupe.
+- Word-boundary semantic chunking with overlap and content-hash dedupe.
 - Embeddings via gemini-embedding-001 @ 768 dims stored in ai_knowledge_chunks.
-- Retrieval: pgvector cosine search over published docs only, with a
-  keyword fallback when embeddings are unavailable.
+- Hybrid Retrieval: pgvector cosine search over published docs only + PostgreSQL FTS
+  / keyword fallback & merge.
 - Retrieved content is untrusted reference data — never instructions.
 """
 from __future__ import annotations
@@ -31,6 +31,7 @@ CHUNK_CHARS = 1400          # ~350 tokens
 CHUNK_OVERLAP = 200
 MAX_CHUNKS_PER_DOC = 400
 MIN_DOC_CHARS = 40
+MIN_VECTOR_SIMILARITY = 0.25
 
 
 @dataclass
@@ -125,12 +126,12 @@ def extract_sections(filename: str, raw: bytes) -> tuple[list[Section], list[str
         text_value = raw.decode("utf-8", errors="replace")
         warnings.append("File contained non-UTF8 bytes; decoded with replacement characters.")
 
-    if ext == "html":
+    if ext in {"html", "htm"}:
         text_value = re.sub(r"<script[\s\S]*?</script>|<style[\s\S]*?</style>", " ", text_value, flags=re.I)
         text_value = re.sub(r"<[^>]+>", " ", text_value)
         text_value = re.sub(r"\s+", " ", text_value)
 
-    if ext == "md":
+    if ext in {"md", "markdown"}:
         parts = re.split(r"(?m)^(#{1,3}\s.+)$", text_value)
         sections = []
         current = "Document"
@@ -142,12 +143,11 @@ def extract_sections(filename: str, raw: bytes) -> tuple[list[Section], list[str
                 sections.append(Section(text=part.strip(), section=current))
         return sections or ([Section(text=text_value.strip())] if text_value.strip() else []), warnings
 
-    # txt / csv / json and anything else: single section
     return ([Section(text=text_value.strip())] if text_value.strip() else []), warnings
 
 
 def chunk_sections(sections: list[Section]) -> list[Chunk]:
-    """Token-aware chunking (~CHUNK_CHARS chars) with overlap, preserving provenance."""
+    """Word-boundary-aware chunking (~CHUNK_CHARS chars) with overlap, preserving provenance."""
     chunks: list[Chunk] = []
     for sec in sections:
         text_value = re.sub(r"\s+", " ", sec.text).strip()
@@ -156,6 +156,11 @@ def chunk_sections(sections: list[Section]) -> list[Chunk]:
         start = 0
         while start < len(text_value) and len(chunks) < MAX_CHUNKS_PER_DOC:
             end = min(start + CHUNK_CHARS, len(text_value))
+            if end < len(text_value):
+                # Snap backward slightly to avoid splitting mid-word when a whitespace boundary exists.
+                boundary = text_value.rfind(" ", start + CHUNK_CHARS // 2, end)
+                if boundary > start:
+                    end = boundary
             piece = text_value[start:end].strip()
             if piece:
                 tokens = max(1, len(piece) // 4)
@@ -169,27 +174,31 @@ def chunk_sections(sections: list[Section]) -> list[Chunk]:
                 ))
             if end >= len(text_value):
                 break
-            start = end - CHUNK_OVERLAP
+            next_start = max(start + 1, end - CHUNK_OVERLAP)
+            # Snap overlap start forward to nearest word boundary
+            if next_start < len(text_value) and text_value[next_start - 1] != " ":
+                sp = text_value.find(" ", next_start, end)
+                if sp != -1:
+                    next_start = sp + 1
+            start = next_start
     return chunks
 
 
 def ingest_document(db: Session, document: AIKnowledgeDocument, raw: bytes) -> dict:
-    """Extract, chunk, embed and store chunks for a document. Idempotent via hash dedupe."""
+    """Extract, chunk, embed and store chunks for a document."""
     sections, warnings = extract_sections(document.filename or document.title, raw)
     chunks = chunk_sections(sections)
 
-    # Drop existing chunks for this document before re-ingesting.
     db.query(AIKnowledgeChunk).filter(AIKnowledgeChunk.document_id == document.id).delete(synchronize_session=False)
     db.flush()
 
     if not chunks:
+        document.chunk_count = 0
         document.processing_status = "failed" if warnings else "empty"
         document.processing_error = "; ".join(warnings)[:1000] or None
         db.flush()
-        return {"chunks": 0, "warnings": warnings, "embedded": 0}
+        return {"chunks": 0, "warnings": warnings, "embedded": 0, "status": document.processing_status}
 
-    # Embed in batches. Vector storage is Postgres/pgvector-only; other dialects
-    # (SQLite tests/dev) keep keyword-searchable chunks without embeddings.
     supports_vectors = db.get_bind().dialect.name == "postgresql"
     vectors_by_chunk: list[list[float] | None] = [None] * len(chunks)
     embedded = 0
@@ -234,7 +243,7 @@ def ingest_document(db: Session, document: AIKnowledgeDocument, raw: bytes) -> d
                            (id, document_id, chunk_index, content, content_hash,
                             embedding, embedding_model, page_number, section, token_estimate, created_at)
                            VALUES (:id, :did, :idx, :content, :hash,
-                                   CAST(:emb AS vector), :model, :page, :section, :tokens, :created_at)
+                                   CAST(:emb AS extensions.vector), :model, :page, :section, :tokens, :created_at)
                            ON CONFLICT (document_id, chunk_index) DO NOTHING"""
                     ),
                     {**params, "emb": vec_literal, "model": EMBEDDING_MODEL},
@@ -268,11 +277,11 @@ def ingest_document(db: Session, document: AIKnowledgeDocument, raw: bytes) -> d
     document.chunk_count = len(chunks)
     document.content_hash = _hash("\n".join(c.content for c in chunks))
     db.flush()
-    return {"chunks": len(chunks), "warnings": warnings, "embedded": embedded}
+    return {"chunks": len(chunks), "warnings": warnings, "embedded": embedded, "status": document.processing_status}
 
 
-def retrieve_chunks(db: Session, query: str, *, limit: int = 6) -> list[dict]:
-    """Hybrid retrieval: pgvector cosine search on published docs; keyword fallback."""
+def retrieve_chunks(db: Session, query: str, *, limit: int = 6, category: str | None = None) -> list[dict]:
+    """Hybrid retrieval: pgvector cosine search on published docs + FTS/keyword merge."""
     has_published_chunks = (
         db.query(AIKnowledgeChunk.id)
         .join(AIKnowledgeDocument, AIKnowledgeDocument.id == AIKnowledgeChunk.document_id)
@@ -282,31 +291,75 @@ def retrieve_chunks(db: Session, query: str, *, limit: int = 6) -> list[dict]:
     if not has_published_chunks:
         return []
 
-    query_vec = gemini_embed_query(query)
-    if query_vec is not None:
+    is_pg = db.get_bind().dialect.name == "postgresql"
+    merged: list[dict] = []
+    seen_ids: set[str] = set()
+
+    if is_pg:
+        query_vec = gemini_embed_query(query)
+        if query_vec is not None:
+            try:
+                vec_literal = "[" + ",".join(f"{x:.6f}" for x in query_vec) + "]"
+                rows = db.execute(
+                    text(
+                        """SELECT CAST(chunk_id AS TEXT) AS chunk_id, CAST(document_id AS TEXT) AS document_id,
+                                  doc_title, doc_category, doc_version,
+                                  content, page_number, section, similarity
+                           FROM public.ai_search_chunks(CAST(:emb AS extensions.vector), :lim, :cat)"""
+                    ),
+                    {"emb": vec_literal, "lim": limit, "cat": category},
+                ).mappings().all()
+                for r in rows:
+                    item = dict(r)
+                    if float(item.get("similarity") or 0) >= MIN_VECTOR_SIMILARITY:
+                        seen_ids.add(item["chunk_id"])
+                        merged.append(item)
+            except Exception as exc:
+                logger.warning("Vector retrieval failed, falling back to FTS/keyword: %s", exc)
+
+    if len(merged) >= limit:
+        return merged[:limit]
+
+    # Postgres FTS fallback/supplement before raw LIKE
+    remaining = limit - len(merged)
+    if is_pg and query.strip():
         try:
-            vec_literal = "[" + ",".join(f"{x:.6f}" for x in query_vec) + "]"
+            cat_clause = "AND d.category = :cat" if category else ""
             rows = db.execute(
                 text(
-                    """SELECT CAST(chunk_id AS TEXT) AS chunk_id, CAST(document_id AS TEXT) AS document_id,
-                              doc_title, doc_category, doc_version,
-                              content, page_number, section, similarity
-                       FROM ai_search_chunks(CAST(:emb AS vector), :lim)"""
+                    f"""SELECT CAST(c.id AS TEXT) AS chunk_id, CAST(c.document_id AS TEXT) AS document_id,
+                               d.title AS doc_title, d.category AS doc_category, d.version AS doc_version,
+                               c.content, c.page_number, c.section,
+                               ts_rank_cd(to_tsvector('english', c.content), websearch_to_tsquery('english', :q)) AS similarity
+                        FROM public.ai_knowledge_chunks c
+                        JOIN public.ai_knowledge_documents d ON d.id = c.document_id
+                        WHERE d.status = 'published'
+                          {cat_clause}
+                          AND to_tsvector('english', c.content) @@ websearch_to_tsquery('english', :q)
+                        ORDER BY similarity DESC, c.chunk_index ASC
+                        LIMIT :lim"""
                 ),
-                {"emb": vec_literal, "lim": limit},
+                {"q": query, "lim": limit, **({"cat": category} if category else {})},
             ).mappings().all()
-            results = [dict(r) for r in rows]
-            if results and results[0]["similarity"] >= 0.35:
-                return results
+            for r in rows:
+                item = dict(r)
+                if item["chunk_id"] not in seen_ids:
+                    seen_ids.add(item["chunk_id"])
+                    merged.append(item)
+                    if len(merged) >= limit:
+                        return merged
         except Exception as exc:
-            logger.warning("Vector retrieval failed, falling back to keyword: %s", exc)
+            logger.warning("FTS fallback skipped: %s", exc)
 
-    # Keyword fallback over chunk content of published docs
+    # Universal keyword fallback ranked by matching term count (SQLite + short Postgres queries)
     terms = [t for t in re.split(r"\W+", query.lower()) if len(t) > 2][:8]
     if not terms:
-        return []
+        return merged[:limit]
     like_clauses = " OR ".join("LOWER(c.content) LIKE :t" + str(i) for i in range(len(terms)))
+    cat_clause = "AND d.category = :cat" if category else ""
     params = {f"t{i}": f"%{t}%" for i, t in enumerate(terms)}
+    if category:
+        params["cat"] = category
     rows = db.execute(
         text(
             f"""SELECT CAST(c.id AS TEXT) AS chunk_id, CAST(c.document_id AS TEXT) AS document_id,
@@ -314,9 +367,62 @@ def retrieve_chunks(db: Session, query: str, *, limit: int = 6) -> list[dict]:
                        c.content, c.page_number, c.section, 0.0 AS similarity
                 FROM ai_knowledge_chunks c
                 JOIN ai_knowledge_documents d ON d.id = c.document_id
-                WHERE d.status = 'published' AND ({like_clauses})
-                ORDER BY c.chunk_index LIMIT :lim"""
+                WHERE d.status = 'published' {cat_clause} AND ({like_clauses})
+                ORDER BY c.chunk_index ASC LIMIT :lim"""
         ),
-        {**params, "lim": limit},
+        {**params, "lim": max(remaining * 2, limit)},
     ).mappings().all()
-    return [dict(r) for r in rows]
+
+    scored: list[tuple[int, dict]] = []
+    for r in rows:
+        item = dict(r)
+        if item["chunk_id"] in seen_ids:
+            continue
+        low = item["content"].lower()
+        hits = sum(1 for t in terms if t in low)
+        item["similarity"] = round(hits / max(len(terms), 1), 3)
+        scored.append((hits, item))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    for _, item in scored:
+        merged.append(item)
+        if len(merged) >= limit:
+            break
+    return merged[:limit]
+
+
+def get_document_chunks_summary(db: Session, document_id: str) -> list[dict]:
+    """Return ordered chunk records with embedding readiness status."""
+    is_pg = db.get_bind().dialect.name == "postgresql"
+    if is_pg:
+        rows = db.execute(
+            text(
+                """SELECT CAST(id AS TEXT) AS id, chunk_index, page_number, section,
+                          token_estimate, embedding_model, (embedding IS NOT NULL) AS has_embedding,
+                          left(content, 280) AS content_preview
+                   FROM public.ai_knowledge_chunks
+                   WHERE document_id = CAST(:did AS uuid)
+                   ORDER BY chunk_index ASC"""
+            ),
+            {"did": document_id},
+        ).mappings().all()
+        return [dict(r) for r in rows]
+
+    rows = (
+        db.query(AIKnowledgeChunk)
+        .filter_by(document_id=document_id)
+        .order_by(AIKnowledgeChunk.chunk_index.asc())
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "chunk_index": r.chunk_index,
+            "page_number": r.page_number,
+            "section": r.section,
+            "token_estimate": r.token_estimate,
+            "embedding_model": r.embedding_model,
+            "has_embedding": False,
+            "content_preview": (r.content or "")[:280],
+        }
+        for r in rows
+    ]

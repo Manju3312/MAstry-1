@@ -134,6 +134,7 @@ def gemini_generate_stream(
     temperature: float = 0.4,
     max_output_tokens: int = 2048,
     timeout: float = 30.0,
+    usage_out: dict[str, int] | None = None,
 ):
     """Yield text deltas from Gemini's streamGenerateContent endpoint.
 
@@ -179,6 +180,10 @@ def gemini_generate_stream(
                         chunk = _json.loads(body)
                     except Exception:
                         continue
+                    usage = chunk.get("usageMetadata") or {}
+                    if usage_out is not None and usage:
+                        usage_out["prompt_tokens"] = int(usage.get("promptTokenCount", usage_out.get("prompt_tokens", 0)))
+                        usage_out["completion_tokens"] = int(usage.get("candidatesTokenCount", usage_out.get("completion_tokens", 0)))
                     for cand in chunk.get("candidates", []):
                         for part in cand.get("content", {}).get("parts", []):
                             t = part.get("text")

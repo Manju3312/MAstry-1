@@ -104,3 +104,36 @@ def test_knowledge_rejects_bad_category_and_short_content():
         assert bad_cat.status_code == 422
         short = client.post("/api/v1/admin/ai/knowledge", headers=admin, data={"title": "X", "category": "product", "content": "tiny"})
         assert short.status_code == 422
+
+
+def test_knowledge_chunks_download_and_reindex_all():
+    with TestClient(app) as client:
+        admin = _login(client, "admin@mastry.in")
+        created = client.post(
+            "/api/v1/admin/ai/knowledge",
+            headers=admin,
+            data={
+                "title": "Hybrid RAG Spec",
+                "category": "policies",
+                "content": "MAstry combines pgvector semantic cosine search with full-text fallback over published docs.",
+            },
+        )
+        assert created.status_code == 201, created.text
+        doc_id = created.json()["id"]
+
+        chunks_res = client.get(f"/api/v1/admin/ai/knowledge/{doc_id}/chunks", headers=admin)
+        assert chunks_res.status_code == 200
+        assert len(chunks_res.json()["chunks"]) >= 1
+
+        dl_res = client.get(f"/api/v1/admin/ai/knowledge/{doc_id}/download", headers=admin)
+        assert dl_res.status_code == 200
+
+        reindex_all = client.post("/api/v1/admin/ai/knowledge/reindex-all?force=false", headers=admin)
+        assert reindex_all.status_code == 200
+        assert "processed" in reindex_all.json()
+
+        analytics = client.get("/api/v1/admin/ai/analytics", headers=admin).json()
+        assert analytics["knowledge_docs_total"] >= 1
+        assert analytics["knowledge_chunks_total"] >= 1
+
+        client.delete(f"/api/v1/admin/ai/knowledge/{doc_id}", headers=admin)
