@@ -38,6 +38,7 @@ from app.schemas.payloads import (
     UserStatusRequest,
     VerificationDecisionRequest,
 )
+from app.services.realtime import realtime_hub
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -479,6 +480,8 @@ def admin_approve_org_verification(
     )
     db.commit()
     _email_org_decision(db, org, True, note or "Verified organization")
+    realtime_hub.emit("admin:queues", "verification.updated", {"kind": "organization", "id": org.id})
+    realtime_hub.emit("public:marketplace", "employer.verified", {"id": org.id, "name": org.name})
     return {"id": ov.id, "status": ov.status, "organization_status": org.verification_status}
 
 
@@ -611,6 +614,9 @@ def admin_approve_job_verification(
     db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status="published", changed_by=user.id, note=jv.note))
     db.add(AuditLog(actor_user_id=user.id, action="job_verification_approved", resource_type="job_verification", resource_id=jv.id, detail={"job_id": job.id, "note": note}))
     db.commit()
+    realtime_hub.emit("admin:queues", "verification.updated", {"kind": "job", "id": job.id})
+    realtime_hub.emit("public:marketplace", "job.published", {"id": job.id, "slug": job.slug, "title": job.title})
+    realtime_hub.emit(f"org:{job.organization_id}", "job.updated", {"id": job.id, "status": job.status})
     return {"id": jv.id, "status": jv.status, "job_status": job.status}
 
 
@@ -652,6 +658,9 @@ def admin_reject_job_verification(
     db.add(JobStatusHistory(job_id=job.id, previous_status=prev, new_status=job.status, changed_by=user.id, note=note))
     db.add(AuditLog(actor_user_id=user.id, action=f"job_verification_{target}", resource_type="job_verification", resource_id=jv.id, detail={"job_id": job.id, "note": note}))
     db.commit()
+    realtime_hub.emit("admin:queues", "verification.updated", {"kind": "job", "id": job.id})
+    realtime_hub.emit("public:marketplace", "job.published", {"id": job.id, "slug": job.slug, "title": job.title})
+    realtime_hub.emit(f"org:{job.organization_id}", "job.updated", {"id": job.id, "status": job.status})
     return {"id": jv.id, "status": jv.status, "job_status": job.status}
 
 

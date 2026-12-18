@@ -26,18 +26,25 @@ export const PERSONAL_EMAIL_DOMAINS = new Set([
   "fastmail.com",
 ]);
 
-export function isPersonalEmailDomain(email: string): boolean {
-  const parts = email.toLowerCase().trim().split("@");
-  if (parts.length !== 2) return false;
-  return PERSONAL_EMAIL_DOMAINS.has(parts[1]);
+export function getEmailDomain(email: string): string {
+  const parts = email.trim().toLowerCase().split("@");
+  return parts.length === 2 ? parts[1] : "";
 }
 
-export function validateRoleEmail(email: string, accountType: string): string | null {
-  if (
-    (accountType === "recruiter" || accountType === "employer" || accountType === "institution") &&
-    isPersonalEmailDomain(email)
-  ) {
-    return "Recruiter, Employer, and Institution accounts require an official organization or college/school email domain (personal webmail like @gmail.com is not allowed). Students can use any email.";
+export function isPersonalEmailDomain(email: string): boolean {
+  const domain = getEmailDomain(email);
+  return domain.length > 0 && PERSONAL_EMAIL_DOMAINS.has(domain);
+}
+
+export type LoginRole = "student" | "recruiter";
+
+export function validateEmailForRole(email: string, role: LoginRole): string | null {
+  const trimmed = email.trim().toLowerCase();
+  if (!trimmed || !trimmed.includes("@") || !trimmed.split("@")[1]?.includes(".")) {
+    return "Enter a valid email address.";
+  }
+  if (role === "recruiter" && isPersonalEmailDomain(trimmed)) {
+    return "Recruiters must use an official work or company domain email (personal webmail like @gmail.com or @yahoo.com is not allowed).";
   }
   return null;
 }

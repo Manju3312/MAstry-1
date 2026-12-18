@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy.orm import Session
 from app.auth.dependencies import get_member_org, require_roles, require_verified_org
 from app.core.config import settings
@@ -48,6 +49,7 @@ from app.schemas.payloads import (
     OrgVerificationRequest,
     StageUpdateRequest,
 )
+from app.services.realtime import realtime_hub
 
 router = APIRouter(prefix="/recruiter", tags=["recruiter"])
 
@@ -161,7 +163,22 @@ def list_recruiter_jobs(user: Profile = Depends(require_roles("recruiter", "empl
 def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
     org = require_verified_org(user, db, "employer")
     slug = f"{payload.title.lower().replace(' ', '-')[:50]}-{secrets.token_hex(3)}"
-    initial_status = "pending_review" if payload.submit_for_review else "draft"
+    if payload.publish_immediately:
+        initial_status = "published"
+        ver_status = "verified"
+    elif payload.submit_for_review:
+        initial_status = "pending_review"
+        ver_status = "pending"
+    else:
+        initial_status = "draft"
+        ver_status = "pending"
+    deadline_dt = None
+    if payload.deadline_at:
+        try:
+            deadline_dt = datetime.fromisoformat(payload.deadline_at.replace("Z", "+00:00"))
+        except ValueError:
+            deadline_dt = None
+    clean_questions = [q.strip() for q in (payload.screening_questions or []) if q and q.strip()][:10]
     job = Job(
         organization_id=org.id,
         created_by=user.id,
@@ -181,10 +198,12 @@ def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles(
         salary_max=payload.salary_max,
         graduation_years=payload.graduation_years,
         eligibility_rules=payload.eligibility_rules,
+        screening_questions=clean_questions,
         application_channel=payload.application_channel,
         external_url=payload.external_url,
+        deadline_at=deadline_dt,
         status=initial_status,
-        verification_status="pending",
+        verification_status=ver_status,
     )
     db.add(job)
     db.flush()
@@ -194,8 +213,8 @@ def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles(
     for s in payload.preferred_skills:
         if s.strip():
             db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=False))
-    db.add(JobStatusHistory(job_id=job.id, previous_status=None, new_status=initial_status, changed_by=user.id, note="Created by recruiter"))
-    if payload.submit_for_review:
+    db.add(JobStatusHistory(job_id=job.id, previous_status=None, new_status=initial_status, changed_by=user.id, note="Published by verified recruiter" if payload.publish_immediately else "Created by recruiter"))
+    if payload.submit_for_review and not payload.publish_immediately:
         db.add(
             JobVerification(
                 job_id=job.id,
@@ -207,7 +226,12 @@ def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles(
         )
     db.add(AuditLog(actor_user_id=user.id, action="recruiter_job_created", resource_type="job", resource_id=job.id))
     db.commit()
-    return {"id": job.id, "title": job.title, "status": job.status, "verification_status": job.verification_status}
+    realtime_hub.emit(f"org:{org.id}", "job.updated", {"id": job.id, "title": job.title, "status": job.status})
+    if job.status == "published" and job.verification_status == "verified":
+        realtime_hub.emit("public:marketplace", "job.published", {"id": job.id, "slug": job.slug, "title": job.title})
+    elif job.status == "pending_review":
+        realtime_hub.emit("admin:queues", "verification.updated", {"kind": "job", "id": job.id})
+    return {"id": job.id, "slug": job.slug, "title": job.title, "status": job.status, "verification_status": job.verification_status}
 
 
 @router.patch("/jobs/{job_id}")
@@ -317,6 +341,8 @@ def list_applicants(job_id: str | None = None, user: Profile = Depends(require_r
         cand = db.get(Profile, a.user_id)
         sp = db.get(StudentProfile, a.user_id)
         job = db.get(Job, a.job_id)
+        rv = db.get(ResumeVersion, a.resume_version_id) if a.resume_version_id else None
+        answers = db.query(ApplicationAnswer).filter_by(application_id=a.id).all()
         out.append({
             "id": a.id,
             "job_id": a.job_id,
@@ -324,8 +350,13 @@ def list_applicants(job_id: str | None = None, user: Profile = Depends(require_r
             "candidate_id": a.user_id,
             "candidate_name": cand.full_name if cand else "Candidate",
             "candidate_email": cand.email if cand else "",
+            "candidate_phone": cand.phone if cand else None,
             "headline": sp.headline if sp else None,
             "status": a.status,
+            "resume_version_id": a.resume_version_id,
+            "resume_title": rv.title if rv else None,
+            "ats_score": rv.ats_score if rv else None,
+            "answers": [{"question": ans.question_text, "answer": ans.answer_text} for ans in answers],
             "submitted_at": a.submitted_at.isoformat() if a.submitted_at else a.created_at.isoformat(),
         })
     return out
@@ -341,16 +372,46 @@ def update_application_stage(application_id: str, payload: StageUpdateRequest, u
         raise HTTPException(422, f"Invalid stage '{payload.status}'.")
     prev = app_row.status
     app_row.status = payload.status
-    db.add(ApplicationEvent(application_id=app_row.id, event_type="stage_updated", previous_status=prev, new_status=payload.status, actor_user_id=user.id, source="recruiter", note=payload.note or f"Moved to {payload.status}"))
-    db.add(Notification(user_id=app_row.user_id, title="Application stage updated", body=f"Your application status is now '{payload.status.replace('_', ' ')}'.", kind="application", action_url=f"/dashboard/applications/{app_row.id}"))
+    reply_note = (payload.note or "").strip() or f"Moved to {payload.status.replace('_', ' ')}"
+    db.add(ApplicationEvent(application_id=app_row.id, event_type="stage_updated", previous_status=prev, new_status=payload.status, actor_user_id=user.id, source="recruiter", note=reply_note))
+    db.add(Notification(user_id=app_row.user_id, title="Application update from recruiter", body=f"Status: {payload.status.replace('_', ' ').title()} — {reply_note}", kind="application", action_url="/dashboard"))
+    email_sent = False
     if email_configured():
         cand = db.get(Profile, app_row.user_id)
         job = db.get(Job, app_row.job_id)
         if cand and cand.email and job:
-            subj, html, text = application_status_email(cand.full_name, job.title, org.name, payload.status, settings.web_origin)
-            send_transactional_email(cand.email, subj, html, text, db=db, user_id=cand.id, category="application_update", idempotency_key=f"stage-{app_row.id}-{payload.status}", background=True)
+            subj, html, text = application_status_email(
+                cand.full_name,
+                job.title,
+                org.name,
+                payload.status,
+                settings.web_origin,
+                reply_message=(payload.note or "").strip(),
+            )
+            send_transactional_email(
+                cand.email,
+                subj,
+                html,
+                text,
+                db=db,
+                user_id=cand.id,
+                category="application_update",
+                idempotency_key=f"stage-{app_row.id}-{payload.status}-{int(datetime.now(timezone.utc).timestamp())}",
+                background=True,
+            )
+            email_sent = True
     db.commit()
-    return {"id": app_row.id, "status": app_row.status}
+    realtime_hub.emit(
+        f"user:{app_row.user_id}",
+        "application.updated",
+        {"id": app_row.id, "status": app_row.status, "note": reply_note},
+    )
+    realtime_hub.emit(
+        f"org:{org.id}",
+        "application.updated",
+        {"id": app_row.id, "status": app_row.status, "note": reply_note},
+    )
+    return {"id": app_row.id, "status": app_row.status, "note": reply_note, "email_queued": email_sent}
 
 
 @router.post("/applications/{application_id}/notes", status_code=201)
@@ -386,6 +447,9 @@ def schedule_interview(application_id: str, title: str, scheduled_at: str, meeti
             )
             send_transactional_email(cand.email, subj, html, text, db=db, user_id=cand.id, category="interview", idempotency_key=f"interview-{iv.id}", background=True)
     db.commit()
+    iv_payload = {"id": iv.id, "application_id": app_row.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat(), "meeting_link": meeting_link}
+    realtime_hub.emit(f"user:{app_row.user_id}", "interview.scheduled", iv_payload)
+    realtime_hub.emit(f"org:{org.id}", "interview.scheduled", iv_payload)
     return {"id": iv.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat()}
 
 
@@ -547,6 +611,7 @@ def get_applicant_detail(application_id: str, user: Profile = Depends(require_ro
             "id": cand.id if cand else "",
             "full_name": cand.full_name if cand else "Candidate",
             "email": cand.email if cand else "",
+            "phone": cand.phone if cand else None,
             "headline": sp.headline if sp else None,
             "college_name": sp.college_name if sp else None,
             "degree": sp.degree if sp else None,
@@ -563,6 +628,53 @@ def get_applicant_detail(application_id: str, user: Profile = Depends(require_ro
         "notes": [{"id": n.id, "note": n.note, "created_at": n.created_at.isoformat()} for n in notes],
         "interviews": [{"id": iv.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat(), "meeting_link": iv.meeting_link, "status": iv.status} for iv in interviews],
     }
+
+
+@router.get("/applicants/{application_id}/resume/download")
+def download_applicant_resume(application_id: str, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+    from app.models.entities import Resume
+    from app.integrations.supabase_client import get_supabase_admin
+    org = require_verified_org(user, db, "employer")
+    app_row = db.get(Application, application_id)
+    if not app_row or app_row.organization_id != org.id:
+        raise HTTPException(404, "Application not found in your organization.")
+    if app_row.resume_version_id:
+        rv = db.get(ResumeVersion, app_row.resume_version_id)
+        if rv and rv.content_markdown:
+            return PlainTextResponse(
+                rv.content_markdown,
+                headers={"Content-Disposition": f'attachment; filename="resume-{application_id[:8]}.md"'},
+            )
+    resume = (
+        db.query(Resume)
+        .filter_by(user_id=app_row.user_id)
+        .order_by(Resume.is_default.desc(), Resume.created_at.desc())
+        .first()
+    )
+    if not resume:
+        raise HTTPException(404, "No resume attached by candidate.")
+    if resume.storage_path.startswith("supabase://"):
+        _, rest = resume.storage_path.split("supabase://", 1)
+        bucket, obj_key = rest.split("/", 1)
+        client = get_supabase_admin()
+        if client:
+            raw = client.storage.from_(bucket).download(obj_key)
+            return Response(
+                content=raw,
+                media_type=resume.file_type or "application/octet-stream",
+                headers={"Content-Disposition": f'attachment; filename="{resume.file_name}"'},
+            )
+    p = Path(resume.storage_path)
+    if p.exists():
+        return Response(
+            content=p.read_bytes(),
+            media_type=resume.file_type or "application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{resume.file_name}"'},
+        )
+    return PlainTextResponse(
+        resume.raw_text or resume.title,
+        headers={"Content-Disposition": f'attachment; filename="{resume.file_name}.txt"'},
+    )
 
 
 @router.get("/interviews")

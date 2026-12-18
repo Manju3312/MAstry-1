@@ -1,6 +1,6 @@
 param(
     [int]$ApiPort = 8000,
-    [int]$WebPort = 3000,
+    [int]$WebPort = 3001,
     [switch]$Prod
 )
 $ErrorActionPreference = "Stop"

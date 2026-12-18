@@ -1,59 +1,39 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  color-scheme: light;
-  --mastry-navy: #031B4E;
-  --mastry-blue: #0056C8;
-  --mastry-cyan: #0297ED;
-  --mastry-light-blue: #EBF2FF;
-  --mastry-pale-blue: #F5F8FF;
-  --mastry-bg: #F5F8FF;
-  --mastry-card: #FFFFFF;
-  --mastry-text: #0F172A;
-  --mastry-muted: #64748B;
-  --mastry-border: #E2E8F0;
-  --mastry-success: #138A62;
-  --mastry-warning: #C47A13;
-  --mastry-danger: #D34E5B;
-  --mastry-shadow-sm: 0 1px 2px rgba(3, 27, 78, 0.04), 0 4px 14px rgba(3, 27, 78, 0.03);
-  --mastry-shadow-md: 0 6px 20px rgba(3, 27, 78, 0.07), 0 14px 36px rgba(0, 86, 200, 0.06);
+  --mastry-navy: #061a48;
+  --mastry-cobalt: #075bcc;
+  --mastry-azure: #079bea;
+  --mastry-ice: #eff7ff;
+  --mastry-canvas: #f8fafe;
+  --mastry-paper: #ffffff;
+  --mastry-border: #dce6f5;
+  --mastry-ink: #111f3f;
+  --mastry-muted: #5a6b8c;
 }
 
-.dark {
-  color-scheme: dark;
-  --mastry-bg: #071126;
-  --mastry-card: #0E1B36;
-  --mastry-text: #F1F5FB;
-  --mastry-muted: #9FB0CC;
-  --mastry-border: #1E325C;
-  --mastry-light-blue: #132852;
-  --mastry-pale-blue: #17346B;
-  --mastry-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 12px rgba(0, 0, 0, 0.2);
-  --mastry-shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--mastry-canvas);
+    color: var(--mastry-ink);
+  }
+
+  body {
+    font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background-color: var(--mastry-canvas);
+    color: var(--mastry-ink);
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
-html {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  scroll-behavior: smooth;
+.mastry-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(7, 91, 204, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(7, 91, 204, 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
-body {
-  background: var(--mastry-bg);
-  color: var(--mastry-text);
-  font-family: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
-}
-
-h1, h2, h3 {
-  text-wrap: balance;
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-:focus-visible {
-  outline: 2px solid var(--mastry-blue);
-  outline-offset: 2px;
+.mastry-ribbon-gradient {
+  background: linear-gradient(135deg, #061a48 0%, #075bcc 58%, #079bea 100%);
 }

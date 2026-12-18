@@ -66,7 +66,7 @@ def stop_proc(proc: subprocess.Popen, name: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run MAstry™ natively (no Docker).")
     parser.add_argument("--api-port", type=int, default=8000)
-    parser.add_argument("--web-port", type=int, default=3000)
+    parser.add_argument("--web-port", type=int, default=3001)
     parser.add_argument("--prod", action="store_true")
     args = parser.parse_args()
 

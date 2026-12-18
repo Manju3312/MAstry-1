@@ -1,20 +1,253 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+export const API_BASE_URL =
+  (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
 
-export function getToken(): string | null {
+export const API_V1 = `${API_BASE_URL}/api/v1`;
+
+const TOKEN_STORAGE_KEY = "mastry_access_token";
+
+export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("mastry_token");
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
-export function setSessionToken(token: string) {
+export function setStoredToken(token: string | null): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem("mastry_token", token);
-  document.cookie = `sb-access-token=${encodeURIComponent(token)}; path=/; max-age=43200; SameSite=Lax`;
+  if (token) {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
 }
 
-export function clearSessionToken() {
-  if (typeof window === "undefined") return;
-  localStorage.removeItem("mastry_token");
-  document.cookie = "sb-access-token=; path=/; max-age=0; SameSite=Lax";
+export interface RoleEntry {
+  role: string;
+  status: string;
+  organization_id?: string | null;
+  organization_name?: string | null;
+  organization_status?: string | null;
+  member_status?: string | null;
+}
+
+export interface PendingRoleRequest {
+  id: string;
+  requested_role: string;
+  status: string;
+  organization_id?: string | null;
+  review_note?: string | null;
+  created_at: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  phone?: string | null;
+  full_name: string;
+  account_type: string;
+  email_verified: boolean;
+  active_roles: string[];
+  roles: RoleEntry[];
+  pending_role_requests: PendingRoleRequest[];
+  profile_verification?: {
+    student_verified: boolean;
+    status: string;
+    verification_kind?: string | null;
+    verification_method?: string | null;
+    review_notes?: string | null;
+    reviewed_at?: string | null;
+  };
+}
+
+export interface PublicStats {
+  verified_jobs: number;
+  verified_employers: number;
+  opportunities: number;
+  students: number;
+}
+
+export interface JobItem {
+  id: string;
+  organization_id: string;
+  company_name: string;
+  company_verified: boolean;
+  title: string;
+  slug: string;
+  description: string;
+  responsibilities?: string | null;
+  education_criteria?: string | null;
+  required_skills: string[];
+  preferred_skills: string[];
+  employment_type: string;
+  work_mode: string;
+  city?: string | null;
+  state?: string | null;
+  country: string;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  currency: string;
+  experience_min_months?: number;
+  experience_max_months?: number | null;
+  graduation_years?: number[];
+  eligibility_rules?: Record<string, unknown>;
+  screening_questions?: string[];
+  deadline_at?: string | null;
+  status: string;
+  verification_status: string;
+  created_at: string;
+}
+
+export interface OpportunityItem {
+  id: string;
+  title: string;
+  slug: string;
+  category: string;
+  organizer: string;
+  location?: string | null;
+  mode: string;
+  deadline_at?: string | null;
+  apply_url?: string | null;
+  description: string;
+}
+
+export interface ResumeItem {
+  id: string;
+  title: string;
+  file_name: string;
+  file_type: string;
+  is_default: boolean;
+  parsed_status: string;
+  raw_text?: string;
+  created_at?: string;
+}
+
+export interface ResumeVersionItem {
+  id: string;
+  resume_id?: string | null;
+  job_id?: string | null;
+  title: string;
+  content_markdown: string;
+  ats_score: number;
+  is_approved: boolean;
+  created_at?: string;
+}
+
+export interface ApplicationItem {
+  id: string;
+  job_id: string;
+  job_title: string;
+  job_slug?: string | null;
+  company_name: string;
+  status: string;
+  submitted_at?: string | null;
+  created_at?: string | null;
+  resume_version_id?: string | null;
+  resume_title?: string | null;
+  ats_score?: number | null;
+  events?: Array<{
+    id: string;
+    event_type: string;
+    previous_status?: string | null;
+    new_status?: string | null;
+    source: string;
+    note?: string | null;
+    created_at: string;
+  }>;
+  answers?: Array<{ question: string; answer: string }>;
+  interviews?: Array<{
+    id: string;
+    title: string;
+    scheduled_at: string;
+    meeting_link?: string | null;
+    status: string;
+  }>;
+}
+
+export interface CommunityChannel {
+  id: string;
+  name: string;
+  slug: string;
+  channel_type: string;
+  description?: string | null;
+}
+
+export interface CommunitySummary {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  category: string;
+  visibility: string;
+  members_count: number;
+  is_member: boolean;
+  channels: CommunityChannel[];
+}
+
+export interface CommunityMessage {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_email?: string | null;
+  sender_role?: string;
+  body: string;
+  parent_message_id?: string | null;
+  reactions: number;
+  reaction_counts?: Record<string, number>;
+  my_reactions?: string[];
+  created_at: string;
+}
+
+export interface DirectConversationItem {
+  id: string;
+  participants: string[];
+}
+
+export interface AgentRunItem {
+  id: string;
+  prompt: string;
+  status: string;
+  current_step?: string | null;
+  started_at: string;
+  completed_at?: string | null;
+  steps: Array<{
+    step_order: number;
+    step_name: string;
+    status: string;
+    summary?: string | null;
+  }>;
+  approvals: Array<{
+    approval_id: string;
+    job_id: string;
+    job_title: string;
+    company_name: string;
+    ats_score: number;
+    resume_version_id?: string | null;
+    resume_title?: string | null;
+    resume_preview?: string | null;
+    status: string;
+  }>;
+}
+
+export interface AIMessageItem {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources?: Array<{
+    title: string;
+    category: string;
+    page?: number | null;
+    section?: string | null;
+  }>;
+  model?: string | null;
+  created_at?: string | null;
+}
+
+export interface AIConversationItem {
+  id: string;
+  title: string;
+  role_context: string;
+  status: string;
+  updated_at?: string | null;
+  last_message?: AIMessageItem | null;
+  messages?: AIMessageItem[];
 }
 
 export class ApiError extends Error {
@@ -25,49 +258,119 @@ export class ApiError extends Error {
   }
 }
 
-export function normalizeApiPath(path: string): string {
-  if (path.startsWith("http://") || path.startsWith("https://")) return path;
-  const clean = path.startsWith("/") ? path : `/${path}`;
-  if (clean.startsWith("/api/") || clean === "/health" || clean === "/") return clean;
-  return `/api/v1${clean}`;
-}
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { skipAuth?: boolean } = {}
+): Promise<T> {
+  const { skipAuth, headers, ...rest } = options;
+  const token = skipAuth ? null : getStoredToken();
+  const isFormData = typeof FormData !== "undefined" && rest.body instanceof FormData;
 
-export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers);
-  const token = getToken();
-  if (token && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
+  const mergedHeaders: Record<string, string> = {
+    Accept: "application/json",
+    ...(!isFormData ? { "Content-Type": "application/json" } : {}),
+    ...(headers as Record<string, string> | undefined),
+  };
+  if (token && !mergedHeaders.Authorization) {
+    mergedHeaders.Authorization = `Bearer ${token}`;
   }
 
-  const target = normalizeApiPath(path);
-  const url = target.startsWith("http") ? target : `${API_BASE}${target}`;
+  const url = path.startsWith("http") ? path : `${API_V1}${path.startsWith("/") ? path : `/${path}`}`;
   const res = await fetch(url, {
-    ...options,
-    headers,
+    ...rest,
+    headers: mergedHeaders,
     credentials: "include",
-    cache: "no-store",
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => null);
-    if (
-      res.status === 401 &&
-      typeof window !== "undefined" &&
-      !target.includes("/auth/login") &&
-      !target.includes("/auth/signup") &&
-      !target.includes("/auth/forgot-password") &&
-      !target.includes("/auth/reset-password")
-    ) {
-      clearSessionToken();
-      if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/signup")) {
-        window.location.replace("/login");
+    let detail = `Request failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+      else if (Array.isArray(body?.detail) && body.detail[0]?.msg) detail = body.detail[0].msg;
+      else if (typeof body?.message === "string") detail = body.message;
+    } catch {
+      // ignore non-json error bodies
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export interface StreamAIEvent {
+  type: "message_start" | "tool_started" | "tool_result" | "source" | "text_delta" | "message_complete" | "error";
+  conversation_id?: string;
+  tool?: string;
+  delta?: string;
+  error?: string;
+  sources?: AIMessageItem["sources"];
+  result?: {
+    conversation_id: string;
+    conversation_title: string;
+    message: AIMessageItem;
+    tool_used?: string | null;
+  };
+}
+
+export async function streamUnifiedAiChat(
+  payload: { message: string; conversation_id?: string | null },
+  onEvent: (event: StreamAIEvent) => void
+): Promise<void> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_V1}/ai/chat/stream`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      message: payload.message,
+      conversation_id: payload.conversation_id || null,
+    }),
+  });
+
+  if (!res.ok || !res.body) {
+    throw new ApiError(res.status, `MAstry AI stream failed (${res.status})`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const rawJson = trimmed.slice(5).trim();
+      if (!rawJson) continue;
+      try {
+        const parsed = JSON.parse(rawJson) as StreamAIEvent;
+        onEvent(parsed);
+      } catch {
+        // ignore partial chunk
       }
     }
-    throw new ApiError(res.status, err?.detail || err?.message || `Request failed (${res.status})`);
   }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+}
+
+export function isRecruiterAccount(user: AuthUser | null): boolean {
+  if (!user) return false;
+  if (user.active_roles.some((r) => r === "recruiter" || r === "employer_admin")) return true;
+  if (user.pending_role_requests?.some((r) => r.requested_role === "recruiter" && r.status === "pending")) return true;
+  return user.account_type === "recruiter" || user.account_type === "employer";
+}
+
+export function isAdminAccount(user: AuthUser | null): boolean {
+  if (!user) return false;
+  return user.active_roles.some((r) => r === "admin" || r === "platform_admin");
 }

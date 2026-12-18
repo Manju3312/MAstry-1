@@ -1,141 +1,69 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { apiFetch, setSessionToken } from "@/lib/api";
-import { areaHomeHref, canAccessArea, homeHrefForUser, type WorkspaceArea, type WorkspaceUser } from "@/lib/roles";
-import { getSupabaseBrowserClient } from "@/lib/supabase";
+import React, { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAuth } from "@/components/AuthContext";
+import { apiFetch, type AuthUser, isRecruiterAccount } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/supabase";
 
-interface OAuthIntent {
-  mode?: "login" | "signup";
-  accountType?: string;
-  organizationName?: string;
-  organizationWebsite?: string;
-  acceptedTerms?: boolean;
-  nextPath?: string;
-  workspace?: string;
-}
-
-export default function OAuthCallbackPage() {
+function CallbackInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { setAuthSession } = useAuth();
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("Completing Supabase OAuth sign-in and syncing your MAstry database profile...");
 
   useEffect(() => {
     let active = true;
-    async function finishOAuth() {
-      const supabase = getSupabaseBrowserClient();
-      if (!supabase) {
+    async function exchange() {
+      const sb = getSupabaseClient();
+      if (!sb) {
         if (active) setError("Supabase client is not configured.");
         return;
       }
-
-      const params = new URLSearchParams(window.location.search);
-      const oauthError = params.get("error_description") || params.get("error");
-      if (oauthError) {
-        if (active) setError(oauthError);
+      const { data } = await sb.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) {
+        if (active) setError("No OAuth session found. Try signing in again.");
         return;
       }
-
-      const code = params.get("code");
-      let accessToken: string | undefined;
-
-      if (code) {
-        const { data, error: exErr } = await supabase.auth.exchangeCodeForSession(code);
-        if (exErr) {
-          if (active) setError(exErr.message);
-          return;
-        }
-        accessToken = data.session?.access_token;
-      } else {
-        const { data, error: sessErr } = await supabase.auth.getSession();
-        if (sessErr) {
-          if (active) setError(sessErr.message);
-          return;
-        }
-        accessToken = data.session?.access_token;
-      }
-
-      if (!accessToken) {
-        if (active) setError("No active Supabase OAuth session was returned. Please try signing in again.");
-        return;
-      }
-
-      let intent: OAuthIntent = {};
+      const role = searchParams.get("role") === "recruiter" ? "recruiter" : "student";
       try {
-        const raw = sessionStorage.getItem("mastry_oauth_intent");
-        if (raw) intent = JSON.parse(raw) as OAuthIntent;
-        sessionStorage.removeItem("mastry_oauth_intent");
-      } catch {
-        intent = {};
-      }
-
-      try {
-        const res = await apiFetch<{
-          access_token: string;
-          is_new_user: boolean;
-          user: WorkspaceUser;
-        }>("/api/v1/auth/oauth/exchange", {
+        const res = await apiFetch<{ access_token: string; user: AuthUser }>("/auth/oauth/exchange", {
           method: "POST",
-          body: JSON.stringify({
-            access_token: accessToken,
-            account_type: intent.accountType || "student",
-            accepted_terms: intent.acceptedTerms ?? true,
-            organization_name: intent.organizationName || undefined,
-            organization_website: intent.organizationWebsite || undefined,
-          }),
+          skipAuth: true,
+          body: JSON.stringify({ access_token: token, account_type: role, accepted_terms: true }),
         });
-
-        setSessionToken(res.access_token);
-        if (!active) return;
-        setStatus("Verified! Redirecting to your MAstry workspace...");
-
-        const next = intent.nextPath;
-        if (next && next.startsWith("/") && !next.startsWith("//") && !res.is_new_user) {
-          router.replace(next);
-          return;
-        }
-        const wanted = intent.workspace as WorkspaceArea | undefined;
-        if (!res.is_new_user && wanted && canAccessArea(res.user, wanted)) {
-          router.replace(areaHomeHref(wanted));
-        } else {
-          router.replace(homeHrefForUser(res.user, { isNewUser: res.is_new_user }));
-        }
-      } catch (err: unknown) {
-        await supabase.auth.signOut().catch(() => undefined);
-        if (active) {
-          setError(err instanceof Error ? err.message : "Could not complete OAuth account synchronization.");
-        }
+        setAuthSession(res.access_token, res.user);
+        router.push(isRecruiterAccount(res.user) ? "/recruiter" : "/dashboard");
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : "OAuth sign in failed.");
       }
     }
-
-    void finishOAuth();
+    void exchange();
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, searchParams, setAuthSession]);
 
   return (
-    <div className="mx-auto max-w-md px-4 py-16">
-      <div className="space-y-4 rounded-2xl border border-[var(--mastry-border)] bg-[var(--mastry-card)] p-6 shadow-sm">
-        <h1 className="text-2xl font-extrabold">OAuth Authentication</h1>
-        {error ? (
-          <div className="space-y-3 rounded-xl border border-[#D34E5B]/30 bg-[#D34E5B]/10 p-4 text-sm text-[#D34E5B]">
-            <p className="font-semibold">{error}</p>
-            <div className="flex flex-wrap gap-3 pt-1 text-xs">
-              <Link href="/signup" className="rounded-lg bg-[#075BCC] px-3 py-1.5 font-bold text-white">
-                Back to Sign Up
-              </Link>
-              <Link href="/login" className="rounded-lg border border-[var(--mastry-border)] bg-[var(--mastry-card)] px-3 py-1.5 font-bold text-[var(--mastry-text)]">
-                Back to Sign In
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <p className="rounded-xl bg-[#EFF8FF] p-4 text-sm font-medium text-[#071B4B]">{status}</p>
-        )}
-      </div>
+    <div className="mx-auto max-w-md px-4 py-16 text-center">
+      {error ? (
+        <div className="rounded-2xl border border-red-200 bg-white p-6 text-sm font-semibold text-red-700">
+          {error}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-[#DCE6F5] bg-white p-6 text-sm font-semibold text-[#061A48]">
+          Completing sign in...
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function AuthCallbackPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-md px-4 py-16 text-center text-sm">Loading...</div>}>
+      <CallbackInner />
+    </Suspense>
   );
 }

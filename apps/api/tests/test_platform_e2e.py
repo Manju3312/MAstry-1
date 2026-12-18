@@ -88,36 +88,15 @@ def test_employer_verification_admin_moderation_and_campus_privacy():
         rec_headers = _auth(rec.json()["access_token"])
         assert client.post("/api/v1/auth/otp/verify", headers=rec_headers, json={"code": rec.json()["development_code"]}).status_code == 200
 
-        # Pending employer can onboard, update company info, submit verification, and open dashboard without 403
+        # Verified professional-email recruiter is activated upon OTP verify and can post jobs immediately
         assert client.get("/api/v1/recruiter/company", headers=rec_headers).status_code == 200
         assert client.put("/api/v1/recruiter/company", headers=rec_headers, json={"city": "Hyderabad"}).status_code == 200
-        assert client.post(
-            "/api/v1/recruiter/company/verification",
-            headers=rec_headers,
-            json={"registration_ref": "CIN-U72900TG2026PTC0001", "document_notes": "Official corporate proof"},
-        ).status_code == 201
         dash = client.get("/api/v1/recruiter/dashboard", headers=rec_headers)
-        assert dash.status_code == 200 and dash.json()["pending_verification"] is True
+        assert dash.status_code == 200 and dash.json()["pending_verification"] is False
         assert client.get("/api/v1/recruiter/jobs", headers=rec_headers).status_code == 200
-
-        # Pending employer cannot create jobs yet
-        blocked = client.post(
-            "/api/v1/recruiter/jobs",
-            headers=rec_headers,
-            json={"title": "ML Intern", "description": "Build ML pipelines and evaluate models in production."},
-        )
-        assert blocked.status_code == 403
 
         admin_login = client.post("/api/v1/auth/login", json={"email": "admin@mastry.in", "password": "Demo@12345"})
         admin_headers = _auth(admin_login.json()["access_token"])
-        orgs = client.get("/api/v1/admin/organizations", headers=admin_headers).json()
-        target_org = next(o for o in orgs if f"Acme AI {os.getpid()}" in o["name"])
-
-        assert client.post(
-            f"/api/v1/admin/organizations/{target_org['id']}/decision",
-            headers=admin_headers,
-            json={"decision": "approve", "note": "Verified."},
-        ).status_code == 200
 
         created = client.post(
             "/api/v1/recruiter/jobs",
@@ -126,6 +105,7 @@ def test_employer_verification_admin_moderation_and_campus_privacy():
                 "title": "Verified Backend Engineer",
                 "description": "Design FastAPI endpoints, PostgreSQL schemas, and CI pipelines.",
                 "required_skills": ["Python", "FastAPI", "PostgreSQL"],
+                "screening_questions": ["What backend project are you proudest of?"],
                 "city": "Hyderabad",
             },
         )

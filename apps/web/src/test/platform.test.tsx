@@ -1,72 +1,59 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { BrandLogo } from "@/components/BrandLogo";
-import { Card, EmptyState, LoadingBlock, StatusBadge } from "@/components/ui/Primitives";
-import { ApiError, apiFetch, normalizeApiPath, clearSessionToken, getToken, setSessionToken } from "@/lib/api";
+import React from "react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { validateEmailForRole } from "@/lib/emailPolicy";
+import { AuthProvider } from "@/components/AuthContext";
+import HomePage from "@/app/page";
+import LoginPage from "@/app/login/page";
 
-describe("MAstry Design System & UI Primitives", () => {
-  it("renders the official MAstry brand logo and tagline", () => {
-    render(<BrandLogo />);
-    expect(screen.getByText(/MAstry/)).toBeInTheDocument();
-    expect(screen.getByText("LEARN • SKILL • APPLY • GET HIRED")).toBeInTheDocument();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/",
+}));
+
+describe("MAstry redesigned platform invariants", () => {
+  it("enforces professional email domains for recruiters while allowing any email for students", () => {
+    expect(validateEmailForRole("student@gmail.com", "student")).toBeNull();
+    expect(validateEmailForRole("hr@gmail.com", "recruiter")).toMatch(/professional|official work/i);
+    expect(validateEmailForRole("hr@yahoo.co.in", "recruiter")).toMatch(/professional|official work/i);
+    expect(validateEmailForRole("talent@acmecorp.in", "recruiter")).toBeNull();
   });
 
-  it("renders compact brand logo without text label", () => {
-    render(<BrandLogo compact />);
-    expect(screen.queryByText("LEARN • SKILL • APPLY • GET HIRED")).not.toBeInTheDocument();
-  });
+  it("renders the redesigned home page without any pricing page or pricing mention", () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ verified_jobs: 4, verified_employers: 2, opportunities: 3, students: 12, items: [] }),
+    }) as unknown as typeof fetch;
 
-  it("formats status badges cleanly", () => {
-    render(<StatusBadge status="awaiting_approval" />);
-    expect(screen.getByText("awaiting approval")).toBeInTheDocument();
-  });
-
-  it("renders EmptyState, Card, and LoadingBlock", () => {
     render(
-      <Card>
-        <EmptyState title="No Applications" description="Run AI Career Agent to apply." />
-        <LoadingBlock label="Fetching jobs..." />
-      </Card>
+      <AuthProvider>
+        <HomePage />
+      </AuthProvider>
     );
-    expect(screen.getByText("No Applications")).toBeInTheDocument();
-    expect(screen.getByText("Run AI Career Agent to apply.")).toBeInTheDocument();
-    expect(screen.getByText("Fetching jobs...")).toBeInTheDocument();
-  });
-});
 
-describe("API Client & Session Utilities", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    vi.restoreAllMocks();
+    expect(screen.getByText(/One unified AI/i)).toBeInTheDocument();
+    expect(screen.queryByText(/pricing/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /For Students/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /For Recruiters/i })).toBeInTheDocument();
   });
 
-  it("normalizes both prefixed and short API v1 paths", () => {
-    expect(normalizeApiPath("/api/v1/auth/login")).toBe("/api/v1/auth/login");
-    expect(normalizeApiPath("/applications")).toBe("/api/v1/applications");
-    expect(normalizeApiPath("recruiter/jobs")).toBe("/api/v1/recruiter/jobs");
-    expect(normalizeApiPath("/health")).toBe("/health");
-    expect(normalizeApiPath("https://api.mastry.in/api/v1/jobs")).toBe("https://api.mastry.in/api/v1/jobs");
-  });
-
-  it("persists and clears session tokens cleanly", () => {
-    expect(getToken()).toBeNull();
-    setSessionToken("demo-jwt-token");
-    expect(getToken()).toBe("demo-jwt-token");
-    clearSessionToken();
-    expect(getToken()).toBeNull();
-  });
-
-  it("clears expired token and throws ApiError(401) cleanly on unauthorized response", async () => {
-    setSessionToken("stale-token");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        json: async () => ({ detail: "Authentication required. Please sign in." }),
-      })
+  it("shows only two login roles (Student and Recruiter) and warns when a recruiter enters a personal email", () => {
+    render(
+      <AuthProvider>
+        <LoginPage />
+      </AuthProvider>
     );
-    await expect(apiFetch("/api/v1/resumes")).rejects.toBeInstanceOf(ApiError);
-    expect(getToken()).toBeNull();
+
+    expect(screen.getByRole("button", { name: /^Student$/i })).toBeInTheDocument();
+    const recruiterBtn = screen.getByRole("button", { name: /^Recruiter$/i });
+    expect(recruiterBtn).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Institution|Campus|College/i })).not.toBeInTheDocument();
+
+    fireEvent.click(recruiterBtn);
+    const emailInput = screen.getByPlaceholderText(/talent@company\.com/i);
+    fireEvent.change(emailInput, { target: { value: "someone@gmail.com" } });
+
+    expect(screen.getByText(/official work or company domain email/i)).toBeInTheDocument();
   });
 });

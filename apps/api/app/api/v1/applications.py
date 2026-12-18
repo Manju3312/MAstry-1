@@ -18,11 +18,13 @@ from app.models.entities import (
     Organization,
     OrganizationMember,
     Profile,
+    RecruiterInterview,
     ResumeVersion,
 )
 from app.integrations.email import email_configured, send_transactional_email
 from app.integrations.email_templates import application_confirmation_email, new_applicant_alert_email
 from app.schemas.payloads import ApplyRequest
+from app.services.realtime import realtime_hub
 
 logger = logging.getLogger("mastry.applications")
 
@@ -33,18 +35,46 @@ def serialize_application(app: Application, db: Session) -> dict:
     job = db.get(Job, app.job_id)
     org = db.get(Organization, app.organization_id)
     rv = db.get(ResumeVersion, app.resume_version_id) if app.resume_version_id else None
+    events = db.query(ApplicationEvent).filter_by(application_id=app.id).order_by(ApplicationEvent.created_at.asc()).all()
+    answers = db.query(ApplicationAnswer).filter_by(application_id=app.id).all()
+    interviews = db.query(RecruiterInterview).filter_by(application_id=app.id).order_by(RecruiterInterview.scheduled_at.asc()).all()
     return {
         "id": app.id,
         "job_id": app.job_id,
         "job_title": job.title if job else "Role",
+        "job_slug": job.slug if job else None,
         "company_name": org.name if org else "Company",
         "status": app.status,
         "source": app.source,
         "submission_channel": app.submission_channel,
         "resume_version_id": app.resume_version_id,
         "resume_title": rv.title if rv else None,
+        "ats_score": rv.ats_score if rv else None,
         "submitted_at": app.submitted_at.isoformat() if app.submitted_at else None,
         "created_at": app.created_at.isoformat(),
+        "events": [
+            {
+                "id": e.id,
+                "event_type": e.event_type,
+                "previous_status": e.previous_status,
+                "new_status": e.new_status,
+                "source": e.source,
+                "note": e.note,
+                "created_at": e.created_at.isoformat(),
+            }
+            for e in events
+        ],
+        "answers": [{"question": a.question_text, "answer": a.answer_text} for a in answers],
+        "interviews": [
+            {
+                "id": iv.id,
+                "title": iv.title,
+                "scheduled_at": iv.scheduled_at.isoformat(),
+                "meeting_link": iv.meeting_link,
+                "status": iv.status,
+            }
+            for iv in interviews
+        ],
     }
 
 
@@ -99,6 +129,26 @@ def apply_to_job(
             raise HTTPException(400, "Invalid resume version.")
         rv.approved_by_student = True
         rv.status = "approved"
+    elif payload.resume_id:
+        from app.models.entities import Resume
+        from app.services.ats import calculate_job_match_score
+        r = db.get(Resume, payload.resume_id)
+        if not r or r.user_id != user.id:
+            raise HTTPException(400, "Invalid resume selected.")
+        score = calculate_job_match_score(r.raw_text or "", job).get("score", 0)
+        rv = ResumeVersion(
+            user_id=user.id,
+            resume_id=r.id,
+            job_id=job.id,
+            title=f"{r.title} (Submitted for {job.title})",
+            content_markdown=r.raw_text or r.title,
+            ats_score=score,
+            status="approved",
+            approved_by_student=True,
+        )
+        db.add(rv)
+        db.flush()
+        payload.resume_version_id = rv.id
 
     now = datetime.now(timezone.utc)
     app_row = Application(
@@ -125,7 +175,14 @@ def apply_to_job(
             db.add(Notification(user_id=member.user_id, title="New application received", body=f"{user.full_name} applied for {job.title}.", kind="application", action_url=f"/recruiter/jobs/{job.id}/applicants"))
     db.commit()
     _notify_application_emails(db, app_row, job, user)
-    return serialize_application(app_row, db)
+    serialized = serialize_application(app_row, db)
+    realtime_hub.emit(f"user:{user.id}", "application.created", serialized)
+    realtime_hub.emit(
+        f"org:{job.organization_id}",
+        "applicant.received",
+        {"application_id": app_row.id, "job_id": job.id, "job_title": job.title, "candidate_name": user.full_name},
+    )
+    return serialized
 
 
 def _notify_application_emails(db: Session, app_row: Application, job: Job, candidate: Profile) -> None:
@@ -183,4 +240,7 @@ def withdraw_application(application_id: str, user: Profile = Depends(require_ro
     app_row.status = "withdrawn"
     db.add(ApplicationEvent(application_id=app_row.id, event_type="application_withdrawn", previous_status=prev, new_status="withdrawn", actor_user_id=user.id, source="candidate", note="Withdrawn by student."))
     db.commit()
-    return serialize_application(app_row, db)
+    serialized = serialize_application(app_row, db)
+    realtime_hub.emit(f"user:{user.id}", "application.updated", serialized)
+    realtime_hub.emit(f"org:{app_row.organization_id}", "application.updated", {"application_id": app_row.id, "status": "withdrawn"})
+    return serialized

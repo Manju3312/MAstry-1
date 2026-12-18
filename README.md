@@ -93,7 +93,6 @@ LEARN → SKILL → DISCOVER → TAILOR → APPLY → GET HIRED
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 16 (App Router, Turbopack), React 19, Tailwind CSS 4, TanStack Query, Zod |
 | Backend | FastAPI, SQLAlchemy 2.0, Pydantic v2, slowapi rate limiting |
 | Database | PostgreSQL on **Supabase** (migrations + RLS policies in `supabase/`) |
 | Auth | Supabase Auth + custom JWT sessions |
@@ -102,7 +101,7 @@ LEARN → SKILL → DISCOVER → TAILOR → APPLY → GET HIRED
 | Payments | Razorpay |
 | AI | LangGraph, LangChain, provider-agnostic LLM integrations |
 | Background | Celery worker (Redis) for reminders and async jobs |
-| Tooling | pnpm workspaces, uv, pytest, Vitest, ESLint, TypeScript |
+| Tooling | pnpm workspaces, uv, pytest |
 
 ---
 
@@ -112,7 +111,6 @@ LEARN → SKILL → DISCOVER → TAILOR → APPLY → GET HIRED
 apps/
   api/        FastAPI backend — auth, jobs, applications, recruiter,
               campus, admin, community, messages, billing, AI agent
-  web/        Next.js frontend — marketing site + role workspaces
   worker/     Celery background worker
 packages/     Shared libraries
 ai/           AI evaluators (resume tailoring, matching, interviews)
@@ -127,13 +125,12 @@ docs/         PRD, architecture, ERD, schema, security, testing docs
 
 ```powershell
 # 1. Install dependencies
-pnpm install
 uv sync
 
 # 2. Configure environment
 cp .env.example .env   # set DATABASE_URL, Supabase keys, mailer, etc.
 
-# 3. Run everything (API :8000 + Web :3000)
+# 3. Run backend API (:8000)
 .\start.ps1
 ```
 
@@ -142,9 +139,6 @@ Or run services individually:
 ```powershell
 # Backend API
 uv run uvicorn app.main:app --reload --app-dir apps/api
-
-# Frontend
-pnpm --filter web dev
 
 # Background worker (requires REDIS_URL)
 uv run celery -A apps.worker.main.celery worker --beat --loglevel=INFO
@@ -175,13 +169,6 @@ API docs: `http://localhost:8000/docs` · Health: `http://localhost:8000/health`
 ```powershell
 # Backend
 uv run pytest
-
-# Frontend
-cd apps/web
-pnpm typecheck   # TypeScript
-pnpm lint        # ESLint
-pnpm test        # Vitest
-pnpm build       # production build (96 routes)
 
 # Live smoke tests
 uv run python infrastructure/scripts/smoke_e2e.py

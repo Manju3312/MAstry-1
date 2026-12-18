@@ -60,8 +60,14 @@ def chat_json(system_prompt: str, user_prompt: str, timeout: float = 12.0) -> di
             return None
 
     if settings.gemini_api_key:
-        model = settings.llm_model or "gemini-3.5-flash"
-        for candidate in (model, "gemini-3.5-flash-lite"):
+        candidates: list[str] = []
+        for configured in (settings.gemini_model, settings.llm_model):
+            if configured and configured not in candidates:
+                candidates.append(configured)
+        for default_m in ("gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"):
+            if default_m not in candidates:
+                candidates.append(default_m)
+        for candidate in candidates:
             try:
                 gen_cfg: dict[str, Any] = {"responseMimeType": "application/json", "temperature": 0.2}
                 if "lite" not in candidate:

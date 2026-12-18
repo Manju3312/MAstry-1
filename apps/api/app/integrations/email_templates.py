@@ -115,15 +115,32 @@ def new_applicant_alert_email(org_name: str, candidate_name: str, candidate_emai
     return subject, html, text
 
 
-def application_status_email(candidate_name: str, job_title: str, org_name: str, status: str, web_origin: str) -> tuple[str, str, str]:
+def application_status_email(
+    candidate_name: str,
+    job_title: str,
+    org_name: str,
+    status: str,
+    web_origin: str,
+    reply_message: str = "",
+) -> tuple[str, str, str]:
     pretty = status.replace("_", " ").title()
     subject = f"Application update: {job_title} — {pretty}"
+    note_clean = (reply_message or "").strip()
+    reply_html = (
+        f'<div style="background:#EFF8FF;border-left:4px solid {PRIMARY};padding:12px 16px;border-radius:8px;margin:12px 0 18px;">'
+        f'<p style="margin:0 0 4px;font-size:12px;font-weight:bold;color:{DARK};">Message from {org_name}:</p>'
+        f'<p style="margin:0;font-size:14px;color:#1e293b;line-height:1.5;">{note_clean}</p></div>'
+        if note_clean
+        else ""
+    )
+    reply_txt = f"\n\nMessage from {org_name}:\n{note_clean}" if note_clean else ""
     body = (
         _p(f"Hi {candidate_name},")
         + _p(f"Your application for <b>{job_title}</b> at <b>{org_name}</b> is now <b style=\"color:{PRIMARY};\">{pretty}</b>.")
+        + reply_html
     )
-    html = _layout("Application Update", body, "View Application", f"{web_origin}/dashboard/applications")
-    text = f"Hi {candidate_name},\n\nYour application for {job_title} at {org_name} is now {pretty}.\n{web_origin}/dashboard/applications"
+    html = _layout("Application Update", body, "View Application", f"{web_origin}/dashboard")
+    text = f"Hi {candidate_name},\n\nYour application for {job_title} at {org_name} is now {pretty}.{reply_txt}\n{web_origin}/dashboard"
     return subject, html, text
 
 

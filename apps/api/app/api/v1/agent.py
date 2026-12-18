@@ -17,7 +17,7 @@ from app.models.entities import (
     Profile,
     ResumeVersion,
 )
-from app.schemas.payloads import AgentRunRequest
+from app.schemas.payloads import AgentRunRequest, AutoApplyRequest
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -139,3 +139,67 @@ def reject_approval(approval_id: str, user: Profile = Depends(require_roles("stu
     ap.decided_at = datetime.now(timezone.utc)
     db.commit()
     return {"approval_id": ap.id, "status": "rejected"}
+
+
+@router.post("/auto-apply", status_code=201)
+def ai_auto_apply(
+    payload: AutoApplyRequest,
+    user: Profile = Depends(require_roles("student")),
+    db: Session = Depends(get_db),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    """One-click AI Auto-Apply: designs the best-ATS tailored resume for the job,
+    prepares factual answers for any company screening questions, and submits the application."""
+    from ai.tools.career_tools import generate_application_answers
+    from app.models.entities import Application
+    from app.services.ats import build_tailored_resume_version
+
+    if not user.email_verified:
+        raise HTTPException(403, "Verify your email before applying.")
+    if not payload.consented:
+        raise HTTPException(422, "Application consent is required.")
+
+    job = db.get(Job, payload.job_id)
+    if not job or job.status != "published" or job.verification_status != "verified":
+        raise HTTPException(404, "Verified published job not found.")
+
+    if db.query(Application).filter_by(user_id=user.id, job_id=job.id).first():
+        raise HTTPException(409, "You have already applied to this job.")
+
+    rv = build_tailored_resume_version(user, job, db, resume_id=payload.resume_id)
+    rv.approved_by_student = True
+    rv.status = "approved"
+
+    answers = generate_application_answers(user, job, db)
+
+    run = AgentRun(
+        user_id=user.id,
+        prompt=f"Auto-tailor resume and apply to {job.title}",
+        status="completed",
+        current_step="submitted",
+        completed_at=datetime.now(timezone.utc),
+    )
+    db.add(run)
+    db.flush()
+
+    ap = AgentApproval(
+        run_id=run.id,
+        user_id=user.id,
+        job_id=job.id,
+        resume_version_id=rv.id,
+        prepared_answers=answers,
+        status="pending",
+    )
+    db.add(ap)
+    db.flush()
+
+    app_row = apply_to_verified_job(user, ap, db, idempotency_key=idempotency_key)
+    return {
+        "application_id": app_row.id,
+        "job_id": job.id,
+        "job_title": job.title,
+        "resume_version_id": rv.id,
+        "ats_score": rv.ats_score,
+        "answers": answers,
+        "status": app_row.status,
+    }

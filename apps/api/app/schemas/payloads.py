@@ -31,8 +31,13 @@ class OAuthExchangeRequest(BaseModel):
     organization_website: str | None = None
 
 
+class SendOtpRequest(BaseModel):
+    email: EmailStr | None = None
+
+
 class VerifyEmailRequest(BaseModel):
     code: str = Field(min_length=4, max_length=12)
+    email: EmailStr | None = None
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -85,9 +90,12 @@ class JobCreateRequest(BaseModel):
     salary_max: float | None = None
     graduation_years: list[int] = Field(default_factory=list)
     eligibility_rules: dict[str, Any] = Field(default_factory=dict)
+    screening_questions: list[str] = Field(default_factory=list)
     application_channel: str = "native"
     external_url: str | None = None
+    deadline_at: str | None = None
     submit_for_review: bool = True
+    publish_immediately: bool = False
 
 
 class TailorResumeRequest(BaseModel):
@@ -102,8 +110,15 @@ class AgentRunRequest(BaseModel):
     target_job_id: str | None = None
 
 
+class AutoApplyRequest(BaseModel):
+    job_id: str
+    resume_id: str | None = None
+    consented: bool = True
+
+
 class ApplyRequest(BaseModel):
     resume_version_id: str | None = None
+    resume_id: str | None = None
     answers: dict[str, str] = Field(default_factory=dict)
     consented: bool = True
 

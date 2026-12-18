@@ -19,6 +19,7 @@ from app.models.entities import (
     Profile,
 )
 from app.schemas.payloads import ChannelCreateRequest, CommunityCreateRequest, CommunityEventCreateRequest, MessageCreateRequest
+from app.services.realtime import realtime_hub
 
 router = APIRouter(tags=["community"])
 
@@ -73,6 +74,8 @@ def create_community(payload: CommunityCreateRequest, user: Profile = Depends(ge
     ch = CommunityChannel(community_id=c.id, name="general", slug="general", channel_type="text", description="General discussion")
     db.add(ch)
     db.commit()
+    if c.visibility == "public":
+        realtime_hub.emit("public:marketplace", "community.created", {"id": c.id, "name": c.name, "slug": c.slug})
     return {"id": c.id, "name": c.name, "slug": c.slug, "default_channel": ch.slug}
 
 
@@ -129,6 +132,16 @@ def get_community(community_id: str, user: Profile = Depends(get_current_user), 
     }
 
 
+def _sender_role_label(db: Session, user_id: str) -> str:
+    from app.auth.dependencies import get_active_role_names
+    roles = set(get_active_role_names(db, user_id))
+    if "admin" in roles or "platform_admin" in roles:
+        return "Admin"
+    if "recruiter" in roles or "employer_admin" in roles:
+        return "Recruiter"
+    return "Student"
+
+
 @router.get("/channels/{channel_id}/messages")
 def list_channel_messages(channel_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     ch = db.get(CommunityChannel, channel_id)
@@ -144,13 +157,23 @@ def list_channel_messages(channel_id: str, user: Profile = Depends(get_current_u
     for m in msgs:
         sender = db.get(Profile, m.sender_id)
         reactions = db.query(MessageReaction).filter_by(message_id=m.id).all()
+        reaction_counts: dict[str, int] = {}
+        my_reactions: list[str] = []
+        for r in reactions:
+            reaction_counts[r.emoji] = reaction_counts.get(r.emoji, 0) + 1
+            if r.user_id == user.id and r.emoji not in my_reactions:
+                my_reactions.append(r.emoji)
         out.append({
             "id": m.id,
             "sender_id": m.sender_id,
             "sender_name": sender.full_name if sender else "Member",
+            "sender_email": sender.email if sender else "",
+            "sender_role": _sender_role_label(db, m.sender_id),
             "body": m.body,
             "parent_message_id": m.parent_message_id,
             "reactions": len(reactions),
+            "reaction_counts": reaction_counts,
+            "my_reactions": my_reactions,
             "created_at": m.created_at.isoformat(),
         })
     return out
@@ -166,7 +189,21 @@ def post_channel_message(channel_id: str, payload: MessageCreateRequest, user: P
     msg = Message(channel_id=channel_id, sender_id=user.id, body=payload.body.strip(), parent_message_id=payload.parent_message_id)
     db.add(msg)
     db.commit()
-    return {"id": msg.id, "sender_name": user.full_name, "body": msg.body, "created_at": msg.created_at.isoformat()}
+    out_msg = {
+        "id": msg.id,
+        "sender_id": user.id,
+        "sender_name": user.full_name,
+        "sender_email": user.email,
+        "sender_role": _sender_role_label(db, user.id),
+        "body": msg.body,
+        "parent_message_id": msg.parent_message_id,
+        "reactions": 0,
+        "reaction_counts": {},
+        "my_reactions": [],
+        "created_at": msg.created_at.isoformat(),
+    }
+    realtime_hub.emit(f"channel:{channel_id}", "message.created", out_msg)
+    return out_msg
 
 
 @router.post("/messages/{message_id}/react")
@@ -177,6 +214,17 @@ def react_message(message_id: str, emoji: str = "👍", user: Profile = Depends(
     else:
         db.add(MessageReaction(message_id=message_id, user_id=user.id, emoji=emoji))
     db.commit()
+    msg_row = db.get(Message, message_id)
+    if msg_row and msg_row.channel_id:
+        all_r = db.query(MessageReaction).filter_by(message_id=message_id).all()
+        counts: dict[str, int] = {}
+        for r in all_r:
+            counts[r.emoji] = counts.get(r.emoji, 0) + 1
+        realtime_hub.emit(
+            f"channel:{msg_row.channel_id}",
+            "message.reacted",
+            {"message_id": message_id, "reaction_counts": counts, "total": len(all_r)},
+        )
     return {"ok": True}
 
 
@@ -220,6 +268,17 @@ def send_conversation_message(conversation_id: str, payload: MessageCreateReques
     msg = Message(conversation_id=conversation_id, sender_id=user.id, body=payload.body.strip())
     db.add(msg)
     db.commit()
+    out_dm = {
+        "id": msg.id,
+        "sender_id": user.id,
+        "sender_name": user.full_name,
+        "body": msg.body,
+        "created_at": msg.created_at.isoformat(),
+    }
+    realtime_hub.emit(f"dm:{conversation_id}", "dm.created", out_dm)
+    for m in db.query(DirectConversationMember).filter_by(conversation_id=conversation_id).all():
+        if m.user_id != user.id:
+            realtime_hub.emit(f"user:{m.user_id}", "dm.received", {"conversation_id": conversation_id, "sender_name": user.full_name})
     return {"id": msg.id, "body": msg.body, "created_at": msg.created_at.isoformat()}
 
 
@@ -243,6 +302,8 @@ def create_community_channel(community_id: str, payload: ChannelCreateRequest, u
     ch = CommunityChannel(community_id=c.id, name=payload.name.strip(), slug=slug, channel_type=payload.channel_type, description=payload.description)
     db.add(ch)
     db.commit()
+    out_ch = {"id": ch.id, "name": ch.name, "slug": ch.slug, "channel_type": ch.channel_type, "description": ch.description}
+    realtime_hub.emit("public:marketplace", "channel.created", {"community_id": c.id, "channel": out_ch})
     return {"id": ch.id, "name": ch.name, "slug": ch.slug}
 
 

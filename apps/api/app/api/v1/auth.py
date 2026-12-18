@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import (
     get_active_role_names,
     get_current_user,
+    get_optional_user,
     resolve_primary_account_type,
     serialize_profile_verification_summary,
     serialize_user_roles,
@@ -15,7 +16,7 @@ from app.auth.dependencies import (
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import limit
-from app.core.security import create_access_token, hash_password, validate_role_email, verify_password
+from app.core.security import create_access_token, hash_password, is_personal_email_domain, validate_role_email, verify_password
 from app.integrations.email import send_transactional_email
 from app.integrations.email_templates import verification_email, welcome_email
 from app.integrations.supabase_client import (
@@ -45,6 +46,7 @@ from app.schemas.payloads import (
     LoginRequest,
     OAuthExchangeRequest,
     ResetPasswordRequest,
+    SendOtpRequest,
     SignupRequest,
     VerifyEmailRequest,
 )
@@ -163,6 +165,7 @@ def _serialize_user(db: Session, user: Profile) -> dict:
     return {
         "id": user.id,
         "email": user.email,
+        "phone": user.phone,
         "full_name": user.full_name,
         "account_type": primary_type,
         "email_verified": user.email_verified,
@@ -372,8 +375,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
                     update_supabase_auth_password(user.id, payload.password)
                     supa_sess = sign_in_supabase_with_password(user.email, payload.password)
             elif user and not user.email_verified:
-                # Allow login check only when OTP confirmation hasn't cleared Supabase confirm gate? Reject invalid passwords strictly.
-                raise HTTPException(401, "Invalid email or password (verify your email if newly registered).")
+                raise HTTPException(403, "Verify your email address first before signing in.")
             else:
                 raise HTTPException(401, "Invalid email or password.")
         if not user and supa_sess and supa_sess.get("user_id"):
@@ -530,11 +532,25 @@ def me(user: Profile = Depends(get_current_user), db: Session = Depends(get_db))
 
 @router.post("/otp/send")
 @limit("5/minute")
-def send_otp(request: Request, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    code, delivery = _issue_otp(db, user, "verify_email")
+def send_otp(
+    request: Request,
+    payload: SendOtpRequest | None = None,
+    user: Profile | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    target_user = user
+    if target_user is None and payload and payload.email:
+        target_user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
+        if not target_user:
+            raise HTTPException(404, "No account found with this email address.")
+    if target_user is None:
+        raise HTTPException(401, "Authentication or email address is required.")
+
+    code, delivery = _issue_otp(db, target_user, "verify_email")
     db.commit()
     return {
-        "message": "Verification code sent to your email." if delivery.get("sent") else "Verification code generated.",
+        "message": f"Verification code sent to {target_user.email}." if delivery.get("sent") else "Verification code generated.",
+        "email": target_user.email,
         "email_sent": bool(delivery.get("sent")),
         "development_code": code if _expose_dev_code(delivery) else None,
     }
@@ -542,17 +558,73 @@ def send_otp(request: Request, user: Profile = Depends(get_current_user), db: Se
 
 @router.post("/otp/verify")
 @limit("10/minute")
-def verify_email(payload: VerifyEmailRequest, request: Request, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user.email_verified:
-        return {"email_verified": True, "user": _serialize_user(db, user), "message": "Email already verified."}
-    _check_otp(db, user, payload.code, "verify_email")
-    user.email_verified = True
+def verify_email(
+    payload: VerifyEmailRequest,
+    request: Request,
+    response: Response,
+    user: Profile | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    target_user = user
+    if target_user is None and payload.email:
+        target_user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
+        if not target_user:
+            raise HTTPException(404, "No account found with this email address.")
+    if target_user is None:
+        raise HTTPException(401, "Authentication or email address is required.")
+
+    if target_user.email_verified:
+        primary_type = resolve_primary_account_type(db, target_user)
+        token = create_access_token(target_user.id, primary_type)
+        _set_auth_cookie(response, token)
+        return {
+            "email_verified": True,
+            "access_token": token,
+            "user": _serialize_user(db, target_user),
+            "message": "Email already verified.",
+        }
+    _check_otp(db, target_user, payload.code, "verify_email")
+    target_user.email_verified = True
+
+    # Activate verified-domain recruiter role & organization upon professional email OTP confirmation
+    if not is_personal_email_domain(target_user.email):
+        rec_reqs = (
+            db.query(AccountRoleRequest)
+            .filter_by(user_id=target_user.id, requested_role="recruiter", status="pending")
+            .all()
+        )
+        if rec_reqs:
+            rec_role = db.query(Role).filter_by(name="recruiter").first()
+            if rec_role and not db.query(UserRole).filter_by(user_id=target_user.id, role_id=rec_role.id).first():
+                db.add(UserRole(user_id=target_user.id, role_id=rec_role.id, status="active"))
+            elif rec_role:
+                db.query(UserRole).filter_by(user_id=target_user.id, role_id=rec_role.id).update({"status": "active"})
+            now_ts = datetime.now(timezone.utc)
+            for req in rec_reqs:
+                req.status = "approved"
+                req.reviewed_at = now_ts
+                req.review_note = "Verified via professional company email OTP"
+                if req.organization_id:
+                    org = db.get(Organization, req.organization_id)
+                    if org:
+                        org.verification_status = "verified"
+                    db.query(OrganizationMember).filter_by(
+                        organization_id=req.organization_id, user_id=target_user.id
+                    ).update({"status": "active", "role": "recruiter"})
+
     db.commit()
-    confirm_supabase_auth_email(user.id)
-    subj, html, text = welcome_email(user.full_name, settings.web_origin)
-    send_transactional_email(user.email, subj, html, text, db=db, user_id=user.id, category="transactional", idempotency_key=f"welcome-{user.id}", background=True)
+    confirm_supabase_auth_email(target_user.id)
+    subj, html, text = welcome_email(target_user.full_name, settings.web_origin)
+    send_transactional_email(target_user.email, subj, html, text, db=db, user_id=target_user.id, category="transactional", idempotency_key=f"welcome-{target_user.id}", background=True)
     db.commit()
-    return {"email_verified": True, "user": _serialize_user(db, user)}
+    primary_type = resolve_primary_account_type(db, target_user)
+    token = create_access_token(target_user.id, primary_type)
+    _set_auth_cookie(response, token)
+    return {
+        "email_verified": True,
+        "access_token": token,
+        "user": _serialize_user(db, target_user),
+    }
 
 
 @router.post("/forgot-password")

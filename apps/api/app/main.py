@@ -29,6 +29,7 @@ from app.api.v1 import (
     jobs,
     organizations,
     profiles,
+    realtime,
     recruiter,
     resumes,
     users,
@@ -37,6 +38,7 @@ from app.api.v1 import (
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine, is_sqlite
 from app.core.rate_limit import limiter
+from app.services.realtime import realtime_hub
 from app.services.seed import bootstrap_system_catalog, seed_platform_data
 from app.services.tasks import queue_pending_application_reminders
 
@@ -56,6 +58,7 @@ async def _reminder_loop(interval: int):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    realtime_hub.bind_loop(asyncio.get_running_loop())
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         if settings.demo_seed:
@@ -95,6 +98,15 @@ async def invalid_identifier_handler(_request, _exc):
 origins = [settings.web_origin]
 if "localhost" in settings.web_origin:
     origins.append(settings.web_origin.replace("localhost", "127.0.0.1"))
+if settings.app_env.lower() != "production":
+    for dev_origin in (
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
+    ):
+        if dev_origin not in origins:
+            origins.append(dev_origin)
 
 app.add_middleware(
     CORSMiddleware,
@@ -102,6 +114,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 for router in (
@@ -119,6 +132,7 @@ for router in (
     campus.router,
     admin.router,
     billing.router,
+    realtime.router,
     ai.router,
     ai.admin_router,
 ):

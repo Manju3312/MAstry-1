@@ -193,17 +193,43 @@ def build_tailored_resume_version(
             f"(Batch {student.graduation_year if student else 'N/A'}, CGPA {student.cgpa if student else 'N/A'})\n"
             f"Verified Skills: {', '.join(user_skills)}\n"
             f"Target Job: {job.title} at {company_name}\n"
-            f"Job Description: {job.description}\n\nDefault Resume:\n{base_text[:6000]}"
+            f"Job Description: {job.description}\nResponsibilities: {job.responsibilities or ''}\n\n"
+            f"Default Resume:\n{base_text[:6000]}"
         ),
     )
     llm_notes: list[dict[str, str]] = []
-    if llm_tailored and isinstance(llm_tailored.get("tailored_summary"), str) and llm_tailored["tailored_summary"].strip():
-        candidate_summary = llm_tailored["tailored_summary"].strip()
-        if evaluate_tailored_truthfulness(base_text, candidate_summary)["passed"]:
-            summary = candidate_summary
+    tailored_skills_str = matched_str
+    tailored_bullets: list[str] = []
+    if llm_tailored:
+        cand_sum = llm_tailored.get("tailored_summary")
+        if isinstance(cand_sum, str) and cand_sum.strip():
+            candidate_summary = cand_sum.strip()
+            if evaluate_tailored_truthfulness(base_text, candidate_summary)["passed"]:
+                summary = candidate_summary
+        cand_skills = llm_tailored.get("prioritized_skills")
+        if isinstance(cand_skills, list):
+            verified_skills = [
+                str(s).strip()
+                for s in cand_skills
+                if str(s).strip() and (str(s).strip().lower() in base_text.lower() or str(s).strip().lower() in {u.lower() for u in user_skills})
+            ]
+            if verified_skills:
+                tailored_skills_str = ", ".join(verified_skills[:12])
+        cand_bullets = llm_tailored.get("tailored_highlights")
+        if isinstance(cand_bullets, list):
+            for b in cand_bullets[:5]:
+                b_txt = str(b).strip().lstrip("-• ").strip()
+                if b_txt and evaluate_tailored_truthfulness(base_text, b_txt)["passed"]:
+                    tailored_bullets.append(b_txt)
         for note in (llm_tailored.get("highlighted_notes") or [])[:4]:
             if isinstance(note, str) and note.strip():
-                llm_notes.append({"section": "AI Education Advisor", "change": note.strip()})
+                llm_notes.append({"section": "AI Resume Advisor", "change": note.strip()})
+
+    highlights_block = (
+        "\n## Role-Aligned Experience & Project Highlights\n" + "\n".join(f"- {b}" for b in tailored_bullets) + "\n"
+        if tailored_bullets
+        else ""
+    )
 
     content_md = f"""# {user.full_name}
 {user.email}{f' | {user.phone}' if user.phone else ''} | {job.city or (student.preferred_locations[0] if student and student.preferred_locations else 'India')}
@@ -212,20 +238,26 @@ def build_tailored_resume_version(
 {summary}
 
 ## Core Skills Matched to Job Description
-{matched_str}
+{tailored_skills_str}
+{highlights_block}
+## Education & Verified Profile
+{f"{student.degree or ''} {student.branch or ''} — {student.college_name or ''}".strip() or 'Verified MAstry Candidate'}
 
 ## Verified Candidate Record (Preserved from Default Resume: {source_label})
 {base_text}
 
 ---
 ### MAstry Fact-Preservation & Gap Review
-- **ATS Compatibility Estimate:** {match['score']}/100 ({match['label']})
+- **Baseline ATS Score:** {match['score']}/100 ({match['label']})
 - **Matched JD Keywords:** {matched_str}
 - **Optional Keywords to Add Only If Verified:** {missing_str}
 """
+    tailored_match = calculate_job_match_score(content_md, job, student, user_skills)
+    best_ats_score = max(match["score"], tailored_match["score"])
     diff_notes = [
         {"section": "Target Summary", "change": f"Added tailored summary aligned to {job.title} at {company_name}."},
         {"section": "Core Skills", "change": f"Prioritized matched JD skills: {matched_str}."},
+        {"section": "ATS Optimization", "change": f"ATS compatibility scored {best_ats_score}/100 (baseline {match['score']}/100)."},
         {"section": "Source Preservation", "change": f"All facts preserved from '{source_label}' without fabrication."},
     ] + llm_notes
 
@@ -237,7 +269,7 @@ def build_tailored_resume_version(
         template_name=template_name,
         content_markdown=content_md,
         tailored_summary=summary,
-        ats_score=match["score"],
+        ats_score=best_ats_score,
         diff_notes=diff_notes,
         status="draft",
         approved_by_student=False,
@@ -246,10 +278,10 @@ def build_tailored_resume_version(
     db.add(ResumeAnalysis(
         resume_id=resume.id,
         job_id=job.id,
-        ats_score=match["score"],
-        matched_keywords=match["matched_keywords"],
-        missing_keywords=match["missing_keywords"],
-        recommendations=[f"Highlight {k} in project bullets if experienced." for k in match["missing_keywords"][:4]],
+        ats_score=best_ats_score,
+        matched_keywords=tailored_match["matched_keywords"],
+        missing_keywords=tailored_match["missing_keywords"],
+        recommendations=[f"Highlight {k} in project bullets if experienced." for k in tailored_match["missing_keywords"][:4]],
     ))
     db.commit()
     db.refresh(version)

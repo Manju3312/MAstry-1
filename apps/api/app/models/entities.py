@@ -301,6 +301,7 @@ class Job(Base):
     country: Mapped[str] = mapped_column(String(80), default="India")
     graduation_years: Mapped[list] = mapped_column(JSON, default=list)
     eligibility_rules: Mapped[dict] = mapped_column(JSON, default=dict)
+    screening_questions: Mapped[list] = mapped_column(JSON, default=list)
     application_channel: Mapped[str] = mapped_column(String(24), default="native")
     external_url: Mapped[str | None] = mapped_column(Text)
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

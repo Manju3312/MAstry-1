@@ -1,512 +1,675 @@
 "use client";
 
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import {
-  Bookmark,
-  Bot,
-  CalendarDays,
+  BadgeCheck,
+  BriefcaseBusiness,
   CheckCircle2,
-  ClipboardCheck,
   FileText,
-  Search,
-  Send,
+  GraduationCap,
   Sparkles,
-  Trophy,
-  Users,
+  Upload,
+  UserCheck,
 } from "lucide-react";
-import { WorkspaceShell } from "@/components/WorkspaceShell";
-import {
-  Card,
-  CircularProgress,
-  EmptyState,
-  LoadingBlock,
-  RoleHeroBanner,
-  StatusBadge,
-  VerificationBadge,
-} from "@/components/ui/Primitives";
-import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/components/AuthContext";
+import { API_V1, apiFetch, type ApplicationItem, getStoredToken, type JobItem, type ResumeItem } from "@/lib/api";
+import { useRealtimeTopics } from "@/lib/realtime";
 
-interface CommunityItem {
+interface StudentProfileData {
   id: string;
-  name: string;
-  category: string;
-  members_count: number;
-  is_member: boolean;
+  email: string;
+  phone?: string | null;
+  full_name: string;
+  email_verified: boolean;
+  college_name?: string | null;
+  headline?: string | null;
+  bio?: string | null;
+  degree?: string | null;
+  branch?: string | null;
+  graduation_year?: number | null;
+  cgpa?: number | null;
+  skills: string[];
+  preferred_roles: string[];
+  preferred_locations: string[];
+  completion_percent: number;
+  profile_verification?: {
+    student_verified: boolean;
+    status: string;
+  };
 }
 
 export default function StudentDashboardPage() {
-  const [profile, setProfile] = useState<any>(null);
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [apps, setApps] = useState<any[]>([]);
-  const [communities, setCommunities] = useState<CommunityItem[]>([]);
-  const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
+  const { user, loading: authLoading } = useAuth();
+  const [tab, setTab] = useState<"overview" | "resumes" | "applications" | "saved">("overview");
+  const [profile, setProfile] = useState<StudentProfileData | null>(null);
+  const [resumes, setResumes] = useState<ResumeItem[]>([]);
+  const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [savedJobs, setSavedJobs] = useState<JobItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
 
-  async function loadAll() {
+  // Editable profile form state
+  const [headline, setHeadline] = useState("");
+  const [phone, setPhone] = useState("");
+  const [collegeName, setCollegeName] = useState("");
+  const [degree, setDegree] = useState("");
+  const [branch, setBranch] = useState("");
+  const [gradYear, setGradYear] = useState("");
+  const [skillsCsv, setSkillsCsv] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [verifyingId, setVerifyingId] = useState(false);
+
+  const loadAll = useCallback(async () => {
+    if (!user) return;
     setLoading(true);
     try {
-      const [p, j, a, c] = await Promise.all([
-        apiFetch<any>("/api/v1/profiles/me").catch(() => null),
-        apiFetch<{ items: any[] }>("/api/v1/jobs?limit=6").catch(() => ({ items: [] })),
-        apiFetch<any[]>("/api/v1/applications").catch(() => []),
-        apiFetch<CommunityItem[]>("/api/v1/communities").catch(() => []),
+      const [prof, resList, appList, savedList] = await Promise.all([
+        apiFetch<StudentProfileData>("/profiles/me"),
+        apiFetch<ResumeItem[]>("/resumes").catch(() => []),
+        apiFetch<ApplicationItem[]>("/applications").catch(() => []),
+        apiFetch<JobItem[]>("/saved-jobs").catch(() => []),
       ]);
-      setProfile(p);
-      setJobs(j.items || []);
-      setApps(a || []);
-      setCommunities(c || []);
+      setProfile(prof);
+      setHeadline(prof.headline || "");
+      setPhone(prof.phone || "");
+      setCollegeName(prof.college_name || "");
+      setDegree(prof.degree || "");
+      setBranch(prof.branch || "");
+      setGradYear(prof.graduation_year ? String(prof.graduation_year) : "");
+      setSkillsCsv((prof.skills || []).join(", "));
+      setResumes(resList);
+      setApplications(appList);
+      setSavedJobs(savedList);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load student hub.");
     } finally {
       setLoading(false);
     }
-  }
+  }, [user]);
+
+  useRealtimeTopics(user ? [`user:${user.id}`] : [], (msg) => {
+    if (["application.created", "application.updated", "interview.scheduled"].includes(msg.event)) {
+      if (msg.event === "interview.scheduled") {
+        setNotice(`New interview scheduled: ${String(msg.payload?.title || "Interview")}`);
+      } else if (msg.event === "application.updated") {
+        setNotice(`Application status updated to ${String(msg.payload?.status || "").replace("_", " ")}`);
+      }
+      void loadAll();
+    }
+  });
 
   useEffect(() => {
-    void loadAll();
-  }, []);
+    if (!user) return;
+    let active = true;
+    async function init() {
+      try {
+        const [prof, resList, appList, savedList] = await Promise.all([
+          apiFetch<StudentProfileData>("/profiles/me"),
+          apiFetch<ResumeItem[]>("/resumes").catch(() => []),
+          apiFetch<ApplicationItem[]>("/applications").catch(() => []),
+          apiFetch<JobItem[]>("/saved-jobs").catch(() => []),
+        ]);
+        if (!active) return;
+        setProfile(prof);
+        setHeadline(prof.headline || "");
+        setPhone(prof.phone || "");
+        setCollegeName(prof.college_name || "");
+        setDegree(prof.degree || "");
+        setBranch(prof.branch || "");
+        setGradYear(prof.graduation_year ? String(prof.graduation_year) : "");
+        setSkillsCsv((prof.skills || []).join(", "));
+        setResumes(resList);
+        setApplications(appList);
+        setSavedJobs(savedList);
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : "Could not load student hub.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
-  async function toggleSave(jobId: string) {
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingProfile(true);
+    setNotice("");
+    setError("");
     try {
-      const res = await apiFetch<{ saved: boolean }>(`/api/v1/saved-jobs/${jobId}`, { method: "POST" });
-      setSavedIds((prev) => ({ ...prev, [jobId]: res.saved }));
-      setNotice(res.saved ? "Saved to bookmarks." : "Removed from bookmarks.");
-    } catch {
-      setNotice("Unable to update bookmark right now.");
+      const skills = skillsCsv
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await apiFetch("/profiles/me", {
+        method: "PUT",
+        body: JSON.stringify({
+          headline: headline.trim() || null,
+          phone: phone.trim() || null,
+          college_name: collegeName.trim() || null,
+          degree: degree.trim() || null,
+          branch: branch.trim() || null,
+          graduation_year: gradYear ? Number(gradYear) : null,
+          skills,
+          onboarding_completed: true,
+        }),
+      });
+      setNotice("Student profile updated.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save profile.");
+    } finally {
+      setSavingProfile(false);
     }
   }
 
-  async function joinCommunity(id: string) {
+  async function uploadResume(file: File) {
+    setError("");
+    setNotice("");
     try {
-      await apiFetch(`/api/v1/communities/${id}/join`, { method: "POST" });
-      setCommunities((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, is_member: true, members_count: c.members_count + 1 } : c))
-      );
-      setNotice("Joined community.");
-    } catch {
-      setNotice("Unable to join community right now.");
+      const form = new FormData();
+      form.append("file", file);
+      form.append("title", file.name.replace(/\.[^.]+$/, ""));
+      form.append("set_default", "true");
+      await apiFetch("/resumes/upload", { method: "POST", body: form });
+      setNotice("Resume uploaded and set as default.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Resume upload failed.");
     }
   }
 
-  const firstName = (profile?.full_name || "Student").trim().split(/\s+/)[0];
-  const shortlistedCount = apps.filter((a) => a.status === "shortlisted").length;
-  const interviewApps = apps.filter((a) => a.status === "interview");
-  const completionPercent = profile?.completion_percent ?? 0;
+  async function setDefaultResume(id: string) {
+    try {
+      await apiFetch(`/resumes/${id}/set-default`, { method: "POST" });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not set default resume.");
+    }
+  }
 
-  const projectCount = profile?.projects?.length || 0;
-  const progressSteps = [
-    {
-      label: "Complete Profile",
-      done: Boolean(profile?.degree && (profile?.skills?.length || 0) > 0),
-      pct: profile?.degree && (profile?.skills?.length || 0) > 0 ? 100 : 45,
-      href: "/dashboard/profile/edit",
-    },
-    {
-      label: "Upload Resume",
-      done: Boolean(profile?.default_resume),
-      pct: profile?.default_resume ? 100 : 0,
-      href: "/dashboard/resume/upload",
-    },
-    {
-      label: "Add Projects",
-      done: projectCount > 0,
-      pct: projectCount > 1 ? 100 : projectCount === 1 ? 80 : 0,
-      href: "/dashboard/profile/edit",
-    },
-    {
-      label: "Verify Student Status",
-      done: Boolean(profile?.profile_verification?.student_verified),
-      pct: profile?.profile_verification?.student_verified
-        ? 100
-        : profile?.profile_verification?.status === "pending"
-        ? 65
-        : 20,
-      href: "/dashboard/verification",
-    },
-  ];
+  async function withdrawApp(appId: string) {
+    try {
+      await apiFetch(`/applications/${appId}/withdraw`, { method: "POST" });
+      setNotice("Application withdrawn.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not withdraw application.");
+    }
+  }
 
-  const featuredCommunity = communities.find((c) => !c.is_member) || communities[0];
+  async function submitStudentVerification(file: File) {
+    setVerifyingId(true);
+    setError("");
+    setNotice("");
+    try {
+      const form = new FormData();
+      form.append("verification_kind", "student_status");
+      form.append("verification_method", "student_id_document");
+      form.append("evidence", file);
+      await apiFetch("/verification/profile", { method: "POST", body: form });
+      setNotice("Student ID uploaded for admin verification.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not submit student verification.");
+    } finally {
+      setVerifyingId(false);
+    }
+  }
+
+  async function downloadResume(resumeId: string, fileName: string) {
+    try {
+      const token = getStoredToken();
+      const res = await fetch(`${API_V1}/resumes/${resumeId}/download`, {
+        credentials: "include",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const ctype = res.headers.get("Content-Type") || "";
+      if (ctype.includes("application/json")) {
+        const data = (await res.json()) as { download_url?: string; file_name?: string };
+        if (data.download_url) {
+          const a = document.createElement("a");
+          a.href = data.download_url;
+          a.target = "_blank";
+          a.rel = "noreferrer";
+          a.download = data.file_name || fileName;
+          a.click();
+          return;
+        }
+      }
+      const cd = res.headers.get("Content-Disposition") || "";
+      const match = cd.match(/filename="?([^"]+)"?/i);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = match?.[1] || fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not download resume.");
+    }
+  }
+
+  if (authLoading) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-10">
+        <div className="h-72 animate-pulse rounded-3xl bg-white" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-14 text-center">
+        <div className="rounded-3xl border border-[#DCE6F5] bg-white p-8">
+          <GraduationCap className="mx-auto h-10 w-10 text-[#075BCC]" />
+          <h1 className="mt-3 text-2xl font-extrabold text-[#061A48]">Student Hub</h1>
+          <p className="mt-1 text-sm text-[#5A6B8C]">
+            Sign in with your student account to manage resumes, applications, and MAstry AI.
+          </p>
+          <Link
+            href="/login?role=student&next=/dashboard"
+            className="mastry-ribbon-gradient mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-bold text-white"
+          >
+            Sign in as Student
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <WorkspaceShell
-      area="student"
-      title="Dashboard"
-      subtitle="Verified opportunities, AI Career Agent, master resume, and community hubs."
-    >
-      {loading ? (
-        <LoadingBlock label="Loading your MAstry workspace..." />
-      ) : (
-        <div className="space-y-6">
-          {/* Greeting Row */}
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-2xl font-extrabold tracking-tight text-[var(--mastry-text)] sm:text-[28px]">
-                👋 Hey {firstName},
-              </h2>
-              <p className="mt-1 text-sm text-[var(--mastry-muted)]">
-                Let&apos;s take the next step in your career journey.
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <VerificationBadge status={profile?.email_verified ? "email_verified" : "not_verified"} />
-                <Link href="/dashboard/verification" className="inline-flex items-center gap-1.5">
-                  <VerificationBadge
-                    status={
-                      profile?.profile_verification?.student_verified
-                        ? "student_verified"
-                        : profile?.profile_verification?.status &&
-                          profile.profile_verification.status !== "unverified"
-                        ? profile.profile_verification.status
-                        : "not_verified"
-                    }
-                    label={
-                      profile?.profile_verification?.student_verified
-                        ? "Student Verified"
-                        : profile?.profile_verification?.status === "pending"
-                        ? "Student Verification Pending"
-                        : profile?.profile_verification?.status === "needs_resubmission"
-                        ? "Verification Resubmission Needed"
-                        : profile?.profile_verification?.status === "rejected"
-                        ? "Verification Rejected"
-                        : "Student Verification Required"
-                    }
-                  />
-                </Link>
-              </div>
-            </div>
-            {notice && (
-              <span className="rounded-full bg-[#138A62]/12 px-3 py-1 text-xs font-bold text-[#138A62]">
-                {notice}
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      {/* Top Banner */}
+      <div className="flex flex-col gap-4 rounded-3xl border border-[#DCE6F5] bg-white p-6 shadow-xs md:flex-row md:items-center md:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="rounded-lg bg-[#EFF7FF] px-2.5 py-1 text-[11px] font-bold uppercase text-[#075BCC]">
+              Student Hub
+            </span>
+            {profile?.profile_verification?.student_verified && (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                <BadgeCheck className="h-3.5 w-3.5" /> Verified Student
               </span>
             )}
           </div>
+          <h1 className="mt-2 text-2xl font-extrabold text-[#061A48]">
+            Welcome back, {user.full_name}
+          </h1>
+          <p className="text-xs text-[#5A6B8C]">
+            Profile completion:{" "}
+            <strong className="font-mono text-[#075BCC]">{profile?.completion_percent ?? 0}%</strong> ·{" "}
+            {applications.length} applications · {resumes.length} resumes
+          </p>
+        </div>
 
-          {/* Signature Hero Banner with AI Bot Mascot + 4 Right Quick Pills */}
-          <RoleHeroBanner
-            title="Your AI Career Agent is Ready"
-            description="Find the best opportunities, tailor your resume and apply — all in one place."
-            primaryCta={{ label: "Try AI Agent", href: "/dashboard/ai-agent" }}
-            secondaryCta={{ label: "+ How it works", href: "/how-it-works" }}
-            showMascot
-            quickActions={[
-              { label: "Find Jobs", href: "/dashboard/jobs", icon: <Search size={14} /> },
-              { label: "Tailor Resume", href: "/dashboard/resume/builder", icon: <FileText size={14} /> },
-              { label: "Auto Apply", href: "/dashboard/ai-agent", icon: <Sparkles size={14} /> },
-              { label: "Track Status", href: "/dashboard/applications", icon: <ClipboardCheck size={14} /> },
-            ]}
-          />
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/ai"
+            className="mastry-ribbon-gradient inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm"
+          >
+            <Sparkles className="h-4 w-4" />
+            Open Unified MAstry AI
+          </Link>
+          <Link
+            href="/jobs"
+            className="inline-flex items-center gap-2 rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-4 py-2.5 text-xs font-bold text-[#061A48] hover:bg-[#EFF7FF]"
+          >
+            <BriefcaseBusiness className="h-4 w-4 text-[#075BCC]" />
+            Browse Jobs
+          </Link>
+        </div>
+      </div>
 
-          {/* 4 Icon Metric Stat Cards matching showcase */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Link href="/dashboard/applications" className="block">
-              <Card className="flex items-center gap-4 transition hover:border-[#0056C8]">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EBF2FF] text-[#0056C8]">
-                  <Send size={22} />
-                </div>
-                <div>
-                  <div className="tabular-nums text-2xl font-extrabold text-[var(--mastry-text)]">{apps.length}</div>
-                  <div className="text-xs font-semibold text-[var(--mastry-muted)]">Applications</div>
-                </div>
-              </Card>
-            </Link>
+      {/* Tabs */}
+      <div className="mt-6 flex flex-wrap gap-2">
+        {(
+          [
+            ["overview", "Profile & Skills"],
+            ["resumes", `Resumes (${resumes.length})`],
+            ["applications", `Applications (${applications.length})`],
+            ["saved", `Saved Jobs (${savedJobs.length})`],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              tab === key
+                ? "bg-[#061A48] text-white"
+                : "border border-[#DCE6F5] bg-white text-[#495A7A] hover:bg-[#EFF7FF]"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
-            <Link href="/dashboard/applications" className="block">
-              <Card className="flex items-center gap-4 transition hover:border-[#0056C8]">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFF6E5] text-[#C47A13]">
-                  <Trophy size={22} />
-                </div>
-                <div>
-                  <div className="tabular-nums text-2xl font-extrabold text-[var(--mastry-text)]">
-                    {shortlistedCount}
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--mastry-muted)]">Shortlisted</div>
-                </div>
-              </Card>
-            </Link>
+      {notice && (
+        <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="h-4 w-4" /> {notice}
+        </div>
+      )}
+      {error && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
+          {error}
+        </div>
+      )}
 
-            <Link href="/dashboard/interviews" className="block">
-              <Card className="flex items-center gap-4 transition hover:border-[#0056C8]">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F3EFFE] text-[#6D28D9]">
-                  <CalendarDays size={22} />
-                </div>
-                <div>
-                  <div className="tabular-nums text-2xl font-extrabold text-[var(--mastry-text)]">
-                    {interviewApps.length}
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--mastry-muted)]">Interviews</div>
-                </div>
-              </Card>
-            </Link>
-
-            <Link href="/dashboard/profile/edit" className="block">
-              <Card className="flex items-center gap-3.5 transition hover:border-[#0056C8]">
-                <CircularProgress percent={completionPercent} size={52} strokeWidth={5.5} />
-                <div>
-                  <div className="tabular-nums text-2xl font-extrabold text-[var(--mastry-text)]">
-                    {completionPercent}%
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--mastry-muted)]">Profile Complete</div>
-                </div>
-              </Card>
-            </Link>
+      {loading ? (
+        <div className="mt-6 h-64 animate-pulse rounded-3xl bg-white" />
+      ) : tab === "overview" ? (
+        <form
+          onSubmit={saveProfile}
+          className="mt-6 grid gap-6 rounded-3xl border border-[#DCE6F5] bg-white p-6 shadow-xs md:grid-cols-2"
+        >
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#495A7A]">
+              Headline
+            </label>
+            <input
+              value={headline}
+              onChange={(e) => setHeadline(e.target.value)}
+              placeholder="Final-year CS student building AI & backend systems"
+              className="mt-1.5 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#495A7A]">
+              Mobile Number
+            </label>
+            <input
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98765 43210"
+              className="mt-1.5 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#495A7A]">
+              College / University
+            </label>
+            <input
+              value={collegeName}
+              onChange={(e) => setCollegeName(e.target.value)}
+              placeholder="Your college or institute"
+              className="mt-1.5 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#495A7A]">
+              Degree
+            </label>
+            <input
+              value={degree}
+              onChange={(e) => setDegree(e.target.value)}
+              placeholder="B.Tech / B.Sc / MCA"
+              className="mt-1.5 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#495A7A]">
+                Branch
+              </label>
+              <input
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                placeholder="CSE / ECE"
+                className="mt-1.5 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#495A7A]">
+                Grad Year
+              </label>
+              <input
+                type="number"
+                value={gradYear}
+                onChange={(e) => setGradYear(e.target.value)}
+                placeholder="2026"
+                className="mt-1.5 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
+              />
+            </div>
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#495A7A]">
+              Skills (comma-separated)
+            </label>
+            <input
+              value={skillsCsv}
+              onChange={(e) => setSkillsCsv(e.target.value)}
+              placeholder="Python, FastAPI, React, SQL, Machine Learning"
+              className="mt-1.5 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#EEF3FB] pt-4">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-[#5A6B8C]">
+              <span className="inline-flex items-center gap-1.5">
+                <UserCheck className="h-4 w-4 text-[#079BEA]" />
+                Email: {user.email_verified ? "Verified" : "Unverified"}
+              </span>
+              <span>·</span>
+              <span>
+                Student ID:{" "}
+                <strong className="text-[#061A48]">
+                  {profile?.profile_verification?.student_verified
+                    ? "Verified"
+                    : profile?.profile_verification?.status || "Not submitted"}
+                </strong>
+              </span>
+              {!profile?.profile_verification?.student_verified && (
+                <label className="cursor-pointer rounded-lg border border-[#DCE6F5] bg-[#F8FAFE] px-2.5 py-1 font-bold text-[#075BCC] hover:bg-[#EFF7FF]">
+                  {verifyingId ? "Uploading ID..." : "Upload Student ID (PDF/Image)"}
+                  <input
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void submitStudentVerification(f);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="mastry-ribbon-gradient rounded-xl px-5 py-2.5 text-xs font-bold text-white"
+            >
+              {savingProfile ? "Saving..." : "Save Profile"}
+            </button>
+          </div>
+        </form>
+      ) : tab === "resumes" ? (
+        <div className="mt-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#DCE6F5] bg-white p-6">
+            <div>
+              <h2 className="text-base font-extrabold text-[#061A48]">Resume Vault</h2>
+              <p className="text-xs text-[#5A6B8C]">
+                Upload your resume here, then use the single MAstry AI to audit, score ATS fit, and tailor versions.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-4 py-2 text-xs font-bold text-[#061A48] hover:bg-[#EFF7FF]">
+                <Upload className="h-3.5 w-3.5 text-[#075BCC]" />
+                Upload PDF/DOCX/TXT
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void uploadResume(f);
+                  }}
+                />
+              </label>
+              <Link
+                href="/ai?prompt=Audit%20my%20default%20resume%20and%20suggest%20improvements"
+                className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Review with MAstry AI
+              </Link>
+            </div>
           </div>
 
-          {/* Lower Split Grid */}
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="space-y-5 lg:col-span-2">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-extrabold tracking-tight">Recommended for You</h3>
-                <Link href="/dashboard/jobs" className="text-xs font-bold text-[#0056C8] hover:underline">
-                  View All →
-                </Link>
+          <div className="grid gap-3 md:grid-cols-2">
+            {resumes.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center justify-between rounded-2xl border border-[#DCE6F5] bg-white p-4"
+              >
+                <div className="flex items-center gap-3">
+                  <FileText className="h-5 w-5 text-[#075BCC]" />
+                  <div>
+                    <p className="text-sm font-bold text-[#061A48]">{r.title}</p>
+                    <p className="text-xs text-[#5A6B8C]">{r.file_name}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void downloadResume(r.id, r.file_name)}
+                    className="rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-xs font-semibold text-[#495A7A] hover:text-[#061A48]"
+                  >
+                    Download
+                  </button>
+                  {r.is_default ? (
+                    <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                      Default
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void setDefaultResume(r.id)}
+                      className="rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-xs font-bold text-[#075BCC]"
+                    >
+                      Set Default
+                    </button>
+                  )}
+                </div>
               </div>
-
-              {jobs.length === 0 ? (
-                <EmptyState
-                  title="No verified jobs published yet"
-                  description="Upload your default resume so the AI Career Agent calculates match scores as soon as verified companies publish roles."
-                  action={
-                    <Link
-                      href="/dashboard/resume/upload"
-                      className="rounded-xl bg-[#0056C8] px-4 py-2 text-xs font-bold text-white"
-                    >
-                      Upload Default Resume
-                    </Link>
-                  }
-                />
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {jobs.slice(0, 6).map((job) => {
-                    const score = job.match_preview?.score;
-                    const companyInitial = (job.company_name || "M")[0].toUpperCase();
-                    const isSaved = Boolean(savedIds[job.id]);
-                    const tags = [
-                      job.employment_type,
-                      ...(job.required_skills || []).slice(0, 1),
-                    ].filter(Boolean);
-
-                    return (
-                      <Card key={job.id} className="flex flex-col justify-between gap-4 transition hover:border-[#0056C8]">
-                        <div>
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EBF2FF] text-base font-extrabold text-[#0056C8]">
-                              {companyInitial}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void toggleSave(job.id)}
-                              aria-label="Bookmark job"
-                              className={`rounded-lg p-1.5 transition ${
-                                isSaved
-                                  ? "bg-[#EBF2FF] text-[#0056C8]"
-                                  : "text-[var(--mastry-muted)] hover:bg-[#F5F8FF]"
-                              }`}
-                            >
-                              <Bookmark size={15} fill={isSaved ? "currentColor" : "none"} />
-                            </button>
-                          </div>
-
-                          <Link
-                            href={`/dashboard/jobs/${job.id}`}
-                            className="mt-3 block truncate text-[15px] font-extrabold text-[var(--mastry-text)] hover:text-[#0056C8]"
-                          >
-                            {job.title}
-                          </Link>
-                          <p className="mt-0.5 truncate text-xs text-[var(--mastry-muted)]">
-                            {job.company_name} • {job.city || job.work_mode || "India"}
-                          </p>
-
-                          <div className="mt-3 flex flex-wrap gap-1.5">
-                            {tags.map((tag: string) => (
-                              <span
-                                key={tag}
-                                className="rounded-md bg-[#F5F8FF] px-2 py-0.5 text-[11px] font-semibold capitalize text-[var(--mastry-muted)] dark:bg-[#132852]"
-                              >
-                                {tag.replaceAll("_", " ")}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 border-t border-[var(--mastry-border)] pt-3">
-                          {typeof score === "number" ? (
-                            <span className="tabular-nums rounded-full bg-[#138A62]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#138A62]">
-                              {score}% Match
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-[#EBF2FF] px-2.5 py-0.5 text-[11px] font-bold text-[#0056C8]">
-                              Verified
-                            </span>
-                          )}
-                          <Link
-                            href={`/dashboard/ai-agent?jobId=${job.id}`}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#EBF2FF] px-2.5 py-1 text-[11px] font-bold text-[#0056C8] transition hover:bg-[#0056C8] hover:text-white"
-                          >
-                            <Bot size={12} /> Tailor
-                          </Link>
-                        </div>
-                      </Card>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Recent Applications */}
-              <Card>
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="text-base font-extrabold">Recent Applications</h3>
-                  <Link href="/dashboard/applications" className="text-xs font-bold text-[#0056C8] hover:underline">
-                    View tracker →
-                  </Link>
-                </div>
-                {apps.length === 0 ? (
-                  <p className="text-sm text-[var(--mastry-muted)]">
-                    No applications submitted yet. Launch AI Career Agent to tailor your resume and apply cleanly.
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {apps.slice(0, 4).map((app) => (
-                      <Link
-                        key={app.id}
-                        href={`/dashboard/applications/${app.id}`}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-[var(--mastry-border)] px-3.5 py-2.5 transition hover:border-[#0056C8]"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-bold">{app.job_title}</div>
-                          <div className="truncate text-xs text-[var(--mastry-muted)]">{app.company_name}</div>
-                        </div>
-                        <StatusBadge status={app.status} />
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </Card>
+            ))}
+          </div>
+        </div>
+      ) : tab === "applications" ? (
+        <div className="mt-6 space-y-3">
+          {applications.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-[#C7D7EE] bg-white p-8 text-center text-sm text-[#5A6B8C]">
+              No applications submitted yet.{" "}
+              <Link href="/jobs" className="font-bold text-[#075BCC] underline">
+                Browse verified jobs →
+              </Link>
             </div>
-
-            {/* Right Column: Your Career Progress (inline progress bars!), Upcoming, Join Communities */}
-            <div className="space-y-4">
-              <Card className="space-y-3.5">
-                <h3 className="text-base font-extrabold">Your Career Progress</h3>
-                <div className="space-y-3">
-                  {progressSteps.map((step) => (
-                    <Link
-                      key={step.label}
-                      href={step.href}
-                      className="grid grid-cols-12 items-center gap-2 rounded-xl px-1.5 py-1 text-xs transition hover:bg-[#F5F8FF] dark:hover:bg-[#132852]"
-                    >
-                      <span className="col-span-6 flex items-center gap-2 font-semibold text-[var(--mastry-text)]">
-                        <CheckCircle2
-                          size={15}
-                          className={`shrink-0 ${step.done ? "text-[#138A62]" : "text-[#CBD5E1]"}`}
-                        />
-                        <span className="truncate">{step.label}</span>
-                      </span>
-                      <div className="col-span-4 h-1.5 overflow-hidden rounded-full bg-[#E2E8F0] dark:bg-[#1E325C]">
-                        <div
-                          className={`h-full rounded-full ${
-                            step.done ? "bg-[#0056C8]" : "bg-[#0297ED]/75"
-                          }`}
-                          style={{ width: `${step.pct}%` }}
-                        />
-                      </div>
-                      <span className="col-span-2 text-right font-bold text-[var(--mastry-muted)]">
-                        {step.done ? (
-                          <CheckCircle2 size={14} className="ml-auto text-[#138A62]" />
-                        ) : (
-                          `${step.pct}%`
-                        )}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              </Card>
-
-              <Card className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-extrabold">Upcoming</h3>
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EBF2FF] text-[#0056C8]">
-                    <CalendarDays size={15} />
-                  </span>
-                </div>
-                {interviewApps.length > 0 ? (
-                  <div className="space-y-2">
-                    {interviewApps.slice(0, 2).map((app) => (
-                      <Link
-                        key={app.id}
-                        href={`/dashboard/applications/${app.id}`}
-                        className="block rounded-xl border border-[var(--mastry-border)] bg-[#F5F8FF] p-3 transition hover:border-[#0056C8] dark:bg-[#132852]"
-                      >
-                        <div className="text-xs font-bold text-[#0056C8]">Interview Scheduled</div>
-                        <div className="mt-0.5 text-sm font-extrabold">{app.job_title}</div>
-                        <div className="text-xs text-[var(--mastry-muted)]">{app.company_name}</div>
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-[var(--mastry-border)] bg-[#F5F8FF] p-3.5 dark:bg-[#132852]">
-                    <div className="text-xs font-extrabold">AI Mock Interview Practice</div>
-                    <p className="mt-1 text-xs text-[var(--mastry-muted)]">
-                      Sharpen technical &amp; HR answers ahead of campus rounds.
+          ) : (
+            applications.map((a) => (
+              <div
+                key={a.id}
+                className="rounded-2xl border border-[#DCE6F5] bg-white p-5 space-y-3"
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-base font-extrabold text-[#061A48]">{a.job_title}</p>
+                    <p className="text-xs text-[#5A6B8C]">
+                      {a.company_name}
+                      {a.resume_title ? ` · Resume: ${a.resume_title}` : ""}
+                      {typeof a.ats_score === "number" ? ` · ATS ${a.ats_score}/100` : ""}
                     </p>
-                    <Link
-                      href="/dashboard/interviews"
-                      className="mt-2 inline-block text-xs font-bold text-[#0056C8] hover:underline"
-                    >
-                      Start practice →
-                    </Link>
                   </div>
-                )}
-              </Card>
-
-              <Card className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-extrabold">Join Communities</h3>
-                  <Link href="/community" className="text-xs font-bold text-[#0056C8] hover:underline">
-                    View All
-                  </Link>
-                </div>
-                {featuredCommunity ? (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--mastry-border)] bg-[#F5F8FF] p-3 dark:bg-[#132852]">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#0056C8] shadow-xs">
-                        <Users size={16} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-extrabold">{featuredCommunity.name}</div>
-                        <div className="tabular-nums text-[11px] text-[var(--mastry-muted)]">
-                          {featuredCommunity.members_count} members
-                        </div>
-                      </div>
-                    </div>
-                    {featuredCommunity.is_member ? (
-                      <Link
-                        href={`/community/${featuredCommunity.id}`}
-                        className="shrink-0 rounded-lg bg-[#0056C8] px-3.5 py-1.5 text-xs font-bold text-white"
-                      >
-                        Open
-                      </Link>
-                    ) : (
+                  <div className="flex items-center gap-3">
+                    <span className="rounded-lg bg-[#EFF7FF] px-3 py-1 font-mono text-xs font-bold uppercase text-[#075BCC]">
+                      {a.status.replace("_", " ")}
+                    </span>
+                    {!["withdrawn", "rejected", "selected"].includes(a.status) && (
                       <button
                         type="button"
-                        onClick={() => void joinCommunity(featuredCommunity.id)}
-                        className="shrink-0 rounded-lg bg-[#0056C8] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#031B4E]"
+                        onClick={() => void withdrawApp(a.id)}
+                        className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:text-red-600"
                       >
-                        Join
+                        Withdraw
                       </button>
                     )}
                   </div>
-                ) : (
-                  <Link
-                    href="/community/create"
-                    className="block rounded-xl border border-dashed border-[var(--mastry-border)] p-3 text-center text-xs font-bold text-[#0056C8]"
-                  >
-                    + Create a Student Server
-                  </Link>
+                </div>
+
+                {/* Scheduled Interviews */}
+                {a.interviews && a.interviews.length > 0 && (
+                  <div className="rounded-xl border border-[#079BEA]/30 bg-[#EFF7FF] p-3 text-xs space-y-1">
+                    <p className="font-bold text-[#061A48]">Scheduled Interview</p>
+                    {a.interviews.map((iv) => (
+                      <div key={iv.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <strong>{iv.title}</strong> — {new Date(iv.scheduled_at).toLocaleString()}
+                        </span>
+                        {iv.meeting_link && (
+                          <a
+                            href={iv.meeting_link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-bold text-[#075BCC] underline"
+                          >
+                            Join Meeting →
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </Card>
+
+                {/* Recruiter Replies & Timeline */}
+                {a.events && a.events.length > 0 && (
+                  <div className="rounded-xl bg-[#F8FAFE] p-3 space-y-1.5 text-xs">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#5A6B8C]">
+                      Updates &amp; Recruiter Replies
+                    </p>
+                    {a.events.map((ev) => (
+                      <div key={ev.id} className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="text-[#111F3F]">
+                          <strong className="uppercase text-[#075BCC]">
+                            {(ev.new_status || ev.event_type).replace("_", " ")}:
+                          </strong>{" "}
+                          {ev.note || "Updated"}
+                        </span>
+                        <span className="text-[10px] text-[#5A6B8C]">
+                          {new Date(ev.created_at).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      ) : (
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          {savedJobs.length === 0 ? (
+            <div className="col-span-full rounded-3xl border border-dashed border-[#C7D7EE] bg-white p-8 text-center text-sm text-[#5A6B8C]">
+              No saved jobs yet.
             </div>
-          </div>
+          ) : (
+            savedJobs.map((j) => (
+              <Link
+                key={j.id}
+                href={`/jobs/${j.slug || j.id}`}
+                className="rounded-2xl border border-[#DCE6F5] bg-white p-4 hover:border-[#075BCC]"
+              >
+                <p className="text-xs font-semibold text-[#5A6B8C]">{j.company_name}</p>
+                <p className="mt-1 text-base font-bold text-[#061A48]">{j.title}</p>
+              </Link>
+            ))
+          )}
         </div>
       )}
-    </WorkspaceShell>
+    </div>
   );
 }

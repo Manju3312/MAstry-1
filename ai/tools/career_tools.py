@@ -176,26 +176,42 @@ def compare_resume_versions(default_resume: Resume | None, version: ResumeVersio
 def generate_application_answers(user: Profile, job: Job, db: Session) -> dict[str, str]:
     student = db.get(StudentProfile, user.id)
     skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=user.id).all() if us.skill]
+    resume = resolve_default_resume(user.id, db)
+    resume_excerpt = (resume.raw_text or "")[:3000] if resume else ""
     org = db.get(Organization, job.organization_id)
     company_name = org.name if org else "your organization"
-    fallback = {
+    screening_qs = [str(q).strip() for q in (job.screening_questions or []) if str(q).strip()]
+    answers: dict[str, str] = {
         "why_this_role": f"I am applying for {job.title} at {company_name} because my background in {', '.join(skills[:4]) or 'relevant coursework and projects'} aligns directly with the role's requirements.",
         "availability": f"Graduating in {student.graduation_year if student and student.graduation_year else 2027}; available for {job.work_mode} engagement.",
     }
+    sq_block = "\n".join(f"- {q}" for q in screening_qs) if screening_qs else "(None)"
     ai_ans = chat_json(
         MASTRY_APPLICATION_ANSWERS_PROMPT,
         (
             f"Candidate: {user.full_name}, Degree: {student.degree if student else ''} {student.branch if student else ''}, "
             f"Grad Year: {student.graduation_year if student else 'N/A'}, CGPA: {student.cgpa if student else 'N/A'}, "
-            f"Skills: {', '.join(skills)}\nTarget Job: {job.title} at {company_name} ({job.work_mode})\nJD: {job.description[:1500]}"
+            f"Skills: {', '.join(skills)}\n"
+            f"Default Resume Excerpt:\n{resume_excerpt}\n\n"
+            f"Target Job: {job.title} at {company_name} ({job.work_mode})\nJD: {job.description[:1500]}\n"
+            f"Company Screening Questions to Answer:\n{sq_block}"
         ),
     )
-    if ai_ans and isinstance(ai_ans.get("why_this_role"), str) and isinstance(ai_ans.get("availability"), str):
-        return {
-            "why_this_role": ai_ans["why_this_role"].strip(),
-            "availability": ai_ans["availability"].strip(),
-        }
-    return fallback
+    if ai_ans:
+        if isinstance(ai_ans.get("why_this_role"), str) and ai_ans["why_this_role"].strip():
+            answers["why_this_role"] = ai_ans["why_this_role"].strip()
+        if isinstance(ai_ans.get("availability"), str) and ai_ans["availability"].strip():
+            answers["availability"] = ai_ans["availability"].strip()
+        ai_sq = ai_ans.get("screening_answers")
+        if isinstance(ai_sq, dict):
+            for q in screening_qs:
+                val = ai_sq.get(q)
+                if isinstance(val, str) and val.strip():
+                    answers[q] = val.strip()
+    for q in screening_qs:
+        if q not in answers:
+            answers[q] = answers["why_this_role"]
+    return answers
 
 
 def prepare_application(
@@ -286,10 +302,29 @@ def apply_to_verified_job(
         kind="application",
         action_url=f"/dashboard/applications/{app_row.id}",
     ))
+    from app.models.entities import OrganizationMember
+    for member in db.query(OrganizationMember).filter_by(organization_id=job.organization_id, status="active").all():
+        if member.user_id != user.id:
+            db.add(Notification(
+                user_id=member.user_id,
+                title="New application received",
+                body=f"{user.full_name} applied for {job.title}.",
+                kind="application",
+                action_url=f"/recruiter/jobs/{job.id}/applicants",
+            ))
     approval.status = "submitted"
     approval.decided_at = now
     db.commit()
     db.refresh(app_row)
+    from app.api.v1.applications import _notify_application_emails
+    from app.services.realtime import realtime_hub
+    _notify_application_emails(db, app_row, job, user)
+    realtime_hub.emit(f"user:{user.id}", "application.created", {"id": app_row.id, "job_id": job.id, "job_title": job.title, "status": app_row.status})
+    realtime_hub.emit(
+        f"org:{job.organization_id}",
+        "applicant.received",
+        {"application_id": app_row.id, "job_id": job.id, "job_title": job.title, "candidate_name": user.full_name},
+    )
     return app_row
 
 

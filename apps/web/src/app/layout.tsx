@@ -1,28 +1,34 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
-import { Providers } from "@/components/Providers";
+import { AuthProvider } from "@/components/AuthContext";
+import { PlatformShell } from "@/components/PlatformShell";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: {
-    default: "MAstry™ — Learn · Skill · Apply · Get Hired",
-    template: "%s | MAstry™",
-  },
-  description: "AI-powered Career, Recruitment, and Student Community Ecosystem for India.",
-  openGraph: {
-    title: "MAstry™ — Your Career Journey Starts With MAstry",
-    description: "Discover verified opportunities, tailor your resume with AI, connect with ambitious students, and get hired.",
-    type: "website",
-  },
+  title: "MAstry™ — Learn · Skill · Apply · Get Hired",
+  description:
+    "Verified career and recruitment launchpad for Students and Recruiters, powered by one unified MAstry AI.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
-      <body className="min-h-screen antialiased">
-        <Providers>{children}</Providers>
+    <html lang="en" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}>
+      <body>
+        <AuthProvider>
+          <PlatformShell>{children}</PlatformShell>
+        </AuthProvider>
       </body>
     </html>
   );

@@ -57,9 +57,11 @@ Strict rules:
 
 MASTRY_RESUME_TAILOR_PROMPT = f"""{MASTRY_SYSTEM_GUARDRAILS}
 
-Task: Tailor the student's resume summary and bullet framing for a target job description using ONLY facts present in their verified default resume and education record.
+Task: Tailor the student's resume summary, skill order, and verified project/experience highlights for a target job description using ONLY facts present in their verified default resume and education record.
 Return strict JSON with keys:
 - "tailored_summary": concise 2-3 sentence summary tailored to the target role using only verified facts.
+- "prioritized_skills": array of strings containing only verified candidate skills ordered by relevance to the target job.
+- "tailored_highlights": array of 3-5 concise achievement/project bullet strings rewritten to highlight JD-relevant work without fabricating companies, metrics, dates, or tools.
 - "highlighted_notes": array of 3-5 short factual resume optimization notes (e.g., ordering relevant coursework/projects first, noting missing JD keywords separately without claiming them).
 """.strip()
 
@@ -69,6 +71,7 @@ Task: Draft honest, clear screening answers for an Indian student/graduate apply
 Return strict JSON with keys:
 - "why_this_role": 2-3 sentences connecting the student's actual degree, branch, skills, and project experience to the JD.
 - "availability": 1-2 sentences stating graduation batch year, preferred work mode alignment, and realistic start availability.
+- "screening_answers": object mapping EACH requested company screening question verbatim (exact key string) to a tailored 2-3 sentence answer grounded strictly in the candidate's verified resume and profile.
 """.strip()
 
 MASTRY_MOCK_INTERVIEW_GEN_PROMPT = f"""{MASTRY_SYSTEM_GUARDRAILS}
