@@ -64,6 +64,100 @@ export interface PublicStats {
   students: number;
 }
 
+export type RequirementMode = "required" | "optional" | "hidden";
+
+export type QuestionType =
+  | "short_answer"
+  | "long_answer"
+  | "yes_no"
+  | "single_select"
+  | "multiple_select"
+  | "number"
+  | "url"
+  | "date";
+
+export interface ApplicationRequirements {
+  standard: Record<string, RequirementMode>;
+  education: Record<string, RequirementMode>;
+  professional: Record<string, RequirementMode>;
+}
+
+export interface CustomQuestionItem {
+  id?: string;
+  job_id?: string;
+  question_text: string;
+  question_description?: string | null;
+  question_type: QuestionType;
+  options: string[];
+  is_required: boolean;
+  display_order: number;
+  is_locked?: boolean;
+}
+
+export interface ApplicationSnapshot {
+  job_title?: string;
+  personal?: {
+    full_name?: string;
+    email?: string;
+    phone?: string;
+    linkedin_url?: string;
+    github_url?: string;
+    portfolio_url?: string;
+  };
+  education?: {
+    college_name?: string;
+    degree?: string;
+    branch?: string;
+    current_year?: string;
+    current_semester?: string;
+    graduation_year?: string | number | null;
+    cgpa?: string | number | null;
+    backlogs?: string;
+  };
+  professional?: {
+    experience_level?: string;
+    previous_company?: string;
+    previous_role?: string;
+    work_experience?: string;
+    internship_experience?: string;
+    technical_skills?: string;
+    certifications?: string;
+    projects?: string;
+  };
+}
+
+export const DEFAULT_APPLICATION_REQUIREMENTS: ApplicationRequirements = {
+  standard: {
+    full_name: "required",
+    email: "required",
+    phone: "required",
+    resume: "required",
+    linkedin_url: "optional",
+    github_url: "optional",
+    portfolio_url: "optional",
+  },
+  education: {
+    college_name: "optional",
+    degree: "optional",
+    branch: "optional",
+    current_year: "optional",
+    current_semester: "optional",
+    graduation_year: "optional",
+    cgpa: "optional",
+    backlogs: "optional",
+  },
+  professional: {
+    experience_level: "optional",
+    previous_company: "optional",
+    previous_role: "optional",
+    work_experience: "optional",
+    internship_experience: "optional",
+    technical_skills: "optional",
+    certifications: "optional",
+    projects: "optional",
+  },
+};
+
 export interface JobItem {
   id: string;
   organization_id: string;
@@ -88,6 +182,8 @@ export interface JobItem {
   experience_max_months?: number | null;
   graduation_years?: number[];
   eligibility_rules?: Record<string, unknown>;
+  application_requirements?: ApplicationRequirements;
+  custom_questions?: CustomQuestionItem[];
   screening_questions?: string[];
   deadline_at?: string | null;
   status: string;

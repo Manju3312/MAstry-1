@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 from uuid import uuid4
 from sqlalchemy import (
     Boolean,
@@ -143,8 +144,10 @@ class StudentProfile(Base):
     degree: Mapped[str | None] = mapped_column(String(120))
     branch: Mapped[str | None] = mapped_column(String(120))
     current_year: Mapped[str | None] = mapped_column(String(40))
+    current_semester: Mapped[str | None] = mapped_column(String(40))
     graduation_year: Mapped[int | None] = mapped_column(Integer)
     cgpa: Mapped[float | None] = mapped_column(Numeric(4, 2))
+    has_backlogs: Mapped[bool | None] = mapped_column(Boolean)
     preferred_roles: Mapped[list] = mapped_column(JSON, default=list)
     preferred_locations: Mapped[list] = mapped_column(JSON, default=list)
     work_arrangement: Mapped[str] = mapped_column(String(24), default="any")
@@ -301,6 +304,7 @@ class Job(Base):
     country: Mapped[str] = mapped_column(String(80), default="India")
     graduation_years: Mapped[list] = mapped_column(JSON, default=list)
     eligibility_rules: Mapped[dict] = mapped_column(JSON, default=dict)
+    application_requirements: Mapped[dict] = mapped_column(JSON, default=dict)
     screening_questions: Mapped[list] = mapped_column(JSON, default=list)
     application_channel: Mapped[str] = mapped_column(String(24), default="native")
     external_url: Mapped[str | None] = mapped_column(Text)
@@ -313,6 +317,25 @@ class Job(Base):
     organization: Mapped["Organization"] = relationship()
     source: Mapped["JobSource | None"] = relationship()
     skills: Mapped[list["JobSkill"]] = relationship(cascade="all, delete-orphan")
+    custom_questions: Mapped[list["JobApplicationQuestion"]] = relationship(
+        cascade="all, delete-orphan",
+        order_by="JobApplicationQuestion.display_order",
+    )
+
+
+class JobApplicationQuestion(Base):
+    __tablename__ = "job_application_questions"
+    __table_args__ = (Index("ix_job_app_questions_job_order", "job_id", "display_order"),)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
+    question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    question_description: Mapped[str | None] = mapped_column(Text)
+    question_type: Mapped[str] = mapped_column(String(32), default="short_answer", nullable=False)
+    options: Mapped[list] = mapped_column(JSON, default=list)
+    is_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class JobSkill(Base):
@@ -504,7 +527,9 @@ class Application(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    resume_id: Mapped[str | None] = mapped_column(ForeignKey("resumes.id", ondelete="SET NULL"))
     resume_version_id: Mapped[str | None] = mapped_column(ForeignKey("resume_versions.id", ondelete="SET NULL"))
+    application_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
     source: Mapped[str] = mapped_column(String(32), default="native")
     submission_channel: Mapped[str] = mapped_column(String(32), default="native")
     idempotency_key: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
@@ -519,9 +544,13 @@ class ApplicationAnswer(Base):
     __tablename__ = "application_answers"
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     application_id: Mapped[str] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
+    question_id: Mapped[str | None] = mapped_column(ForeignKey("job_application_questions.id", ondelete="SET NULL"))
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    question_text_snapshot: Mapped[str | None] = mapped_column(Text)
     answer_text: Mapped[str] = mapped_column(Text, nullable=False)
+    answer_json: Mapped[Any | None] = mapped_column(JSON)
     ai_assisted: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ApplicationEvent(Base):

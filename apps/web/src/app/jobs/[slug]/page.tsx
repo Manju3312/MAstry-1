@@ -4,21 +4,16 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, BadgeCheck, CheckCircle2, MapPin, Rocket, Sparkles } from "lucide-react";
-import { apiFetch, type JobItem, type ResumeItem } from "@/lib/api";
+import { apiFetch, type JobItem } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
+import { JobApplicationForm } from "@/components/JobApplicationForm";
 
 export default function JobDetailPage() {
   const params = useParams<{ slug: string }>();
   const { user } = useAuth();
   const [job, setJob] = useState<JobItem | null>(null);
-  const [resumes, setResumes] = useState<ResumeItem[]>([]);
-  const [selectedResumeId, setSelectedResumeId] = useState<string>("");
-  const [answersMap, setAnswersMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [consent, setConsent] = useState(true);
-  const [coverNote, setCoverNote] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [autoApplying, setAutoApplying] = useState(false);
   const [appliedMsg, setAppliedMsg] = useState("");
 
@@ -29,14 +24,6 @@ export default function JobDetailPage() {
       try {
         const data = await apiFetch<JobItem>(`/jobs/${params.slug}`, { skipAuth: true });
         if (active) setJob(data);
-        if (user) {
-          const resList = await apiFetch<ResumeItem[]>("/resumes").catch(() => []);
-          if (active && resList.length > 0) {
-            setResumes(resList);
-            const def = resList.find((r) => r.is_default) || resList[0];
-            setSelectedResumeId(def.id);
-          }
-        }
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : "Job not found.");
       } finally {
@@ -47,43 +34,7 @@ export default function JobDetailPage() {
     return () => {
       active = false;
     };
-  }, [params.slug, user]);
-
-  async function applyNow(e: React.FormEvent) {
-    e.preventDefault();
-    if (!job) return;
-    setSubmitting(true);
-    setError("");
-    setAppliedMsg("");
-    try {
-      const allAnswers: Record<string, string> = {};
-      for (const q of job.screening_questions || []) {
-        const ans = (answersMap[q] || "").trim();
-        if (!ans) {
-          setError(`Please answer the company question: "${q}"`);
-          setSubmitting(false);
-          return;
-        }
-        allAnswers[q] = ans;
-      }
-      if (coverNote.trim()) {
-        allAnswers["Candidate Note"] = coverNote.trim();
-      }
-      await apiFetch(`/applications/jobs/${job.id}/apply`, {
-        method: "POST",
-        body: JSON.stringify({
-          resume_id: selectedResumeId || null,
-          consented: consent,
-          answers: allAnswers,
-        }),
-      });
-      setAppliedMsg("Application submitted! Track status and recruiter replies in Student Hub.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not submit application.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  }, [params.slug]);
 
   async function handleAiAutoApply() {
     if (!job) return;
@@ -95,7 +46,6 @@ export default function JobDetailPage() {
         method: "POST",
         body: JSON.stringify({
           job_id: job.id,
-          resume_id: selectedResumeId || null,
           consented: true,
         }),
       });
@@ -264,82 +214,14 @@ export default function JobDetailPage() {
                 Sign in as Student to Apply
               </Link>
             ) : (
-              <form onSubmit={applyNow} className="space-y-3.5 border-t border-[#EEF3FB] pt-4">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#495A7A]">
-                    Select Resume
-                  </label>
-                  {resumes.length > 0 ? (
-                    <select
-                      value={selectedResumeId}
-                      onChange={(e) => setSelectedResumeId(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2 text-xs font-semibold text-[#061A48]"
-                    >
-                      {resumes.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.title} ({r.file_name}){r.is_default ? " — Default" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <p className="mt-1 text-xs text-amber-700">
-                      No uploaded resume found—upload one in{" "}
-                      <Link href="/dashboard" className="font-bold underline">Student Hub</Link> or use AI Auto-Apply above.
-                    </p>
-                  )}
-                </div>
-
-                {(job.screening_questions || []).map((question) => (
-                  <div key={question}>
-                    <label className="block text-xs font-bold text-[#061A48]">
-                      {question} <span className="text-red-500">*</span>
-                    </label>
-                    <textarea
-                      rows={2}
-                      required
-                      value={answersMap[question] || ""}
-                      onChange={(e) =>
-                        setAnswersMap((prev) => ({ ...prev, [question]: e.target.value }))
-                      }
-                      placeholder="Your answer for the recruiter..."
-                      className="mt-1 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-2.5 text-xs text-[#061A48] outline-none focus:border-[#075BCC]"
-                    />
-                  </div>
-                ))}
-
-                <div>
-                  <label className="block text-xs font-bold text-[#495A7A]">
-                    Additional Note for Recruiter (Optional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={coverNote}
-                    onChange={(e) => setCoverNote(e.target.value)}
-                    placeholder="Highlight relevant projects, availability, or links..."
-                    className="mt-1 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-2.5 text-xs text-[#061A48] outline-none focus:border-[#075BCC]"
-                  />
-                </div>
-
-                <label className="flex items-start gap-2 text-[11px] text-[#5A6B8C]">
-                  <input
-                    type="checkbox"
-                    checked={consent}
-                    onChange={(e) => setConsent(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300"
-                  />
-                  I consent to share my profile, mobile contact, answers, and resume with {job.company_name}.
-                </label>
-
-                {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
-
-                <button
-                  type="submit"
-                  disabled={submitting || !consent}
-                  className="w-full rounded-xl bg-[#061A48] py-3 text-xs font-bold text-white hover:bg-[#075BCC] disabled:opacity-50"
-                >
-                  {submitting ? "Submitting Application..." : "Submit Application to Recruiter"}
-                </button>
-              </form>
+              <JobApplicationForm
+                jobId={job.id}
+                companyName={job.company_name}
+                onSubmitted={(msg) => setAppliedMsg(msg)}
+              />
+            )}
+            {error && !appliedMsg && (
+              <p className="text-xs font-semibold text-red-600">{error}</p>
             )}
           </div>
         </aside>

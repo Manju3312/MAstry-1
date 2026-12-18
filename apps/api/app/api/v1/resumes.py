@@ -72,6 +72,8 @@ async def upload_resume(file: UploadFile = File(...), user: Profile = Depends(re
     content = await file.read()
     if not content:
         raise HTTPException(400, "Uploaded file is empty.")
+    if ext == ".pdf" and not content.startswith(b"%PDF-"):
+        raise HTTPException(415, "Invalid PDF file. Please upload a valid PDF resume.")
     if len(content) > settings.max_upload_mb * 1024 * 1024:
         raise HTTPException(413, f"Maximum resume size is {settings.max_upload_mb} MB.")
 

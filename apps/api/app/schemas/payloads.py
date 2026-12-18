@@ -59,8 +59,10 @@ class StudentProfileUpdate(BaseModel):
     degree: str | None = None
     branch: str | None = None
     current_year: str | None = None
+    current_semester: str | None = None
     graduation_year: int | None = None
     cgpa: float | None = None
+    has_backlogs: bool | None = None
     preferred_roles: list[str] | None = None
     preferred_locations: list[str] | None = None
     work_arrangement: str | None = None
@@ -70,6 +72,20 @@ class StudentProfileUpdate(BaseModel):
     onboarding_step: int | None = None
     social_links: dict[str, Any] | None = None
     skills: list[str] | None = None
+
+
+class JobQuestionPayload(BaseModel):
+    id: str | None = None
+    question_text: str = Field(min_length=2, max_length=500)
+    question_description: str | None = None
+    question_type: str = "short_answer"
+    options: list[str] = Field(default_factory=list)
+    is_required: bool = False
+    display_order: int = 0
+
+
+class JobQuestionsReorderRequest(BaseModel):
+    ordered_ids: list[str] = Field(default_factory=list)
 
 
 class JobCreateRequest(BaseModel):
@@ -90,6 +106,8 @@ class JobCreateRequest(BaseModel):
     salary_max: float | None = None
     graduation_years: list[int] = Field(default_factory=list)
     eligibility_rules: dict[str, Any] = Field(default_factory=dict)
+    application_requirements: dict[str, Any] | None = None
+    custom_questions: list[JobQuestionPayload] = Field(default_factory=list)
     screening_questions: list[str] = Field(default_factory=list)
     application_channel: str = "native"
     external_url: str | None = None
@@ -116,10 +134,21 @@ class AutoApplyRequest(BaseModel):
     consented: bool = True
 
 
+class QuestionAnswerPayload(BaseModel):
+    question_id: str | None = None
+    question_text: str | None = None
+    answer: Any = None
+
+
 class ApplyRequest(BaseModel):
     resume_version_id: str | None = None
     resume_id: str | None = None
+    personal: dict[str, Any] | None = None
+    education: dict[str, Any] | None = None
+    professional: dict[str, Any] | None = None
+    question_answers: list[QuestionAnswerPayload] = Field(default_factory=list)
     answers: dict[str, str] = Field(default_factory=dict)
+    save_to_profile: bool = False
     consented: bool = True
 
 
@@ -250,8 +279,11 @@ class JobUpdateRequest(BaseModel):
     salary_max: float | None = None
     graduation_years: list[int] | None = None
     eligibility_rules: dict[str, Any] | None = None
+    application_requirements: dict[str, Any] | None = None
+    custom_questions: list[JobQuestionPayload] | None = None
     application_channel: str | None = None
     external_url: str | None = None
+    deadline_at: str | None = None
 
 
 class NotificationPreferencesUpdate(BaseModel):

@@ -24,6 +24,7 @@ from app.models.entities import (
     Education,
     Experience,
     Job,
+    JobApplicationQuestion,
     JobSkill,
     JobStatusHistory,
     JobVerification,
@@ -45,9 +46,16 @@ logger = logging.getLogger("mastry.recruiter")
 from app.schemas.payloads import (
     CompanyUpdateRequest,
     JobCreateRequest,
+    JobQuestionPayload,
+    JobQuestionsReorderRequest,
     JobUpdateRequest,
     OrgVerificationRequest,
     StageUpdateRequest,
+)
+from app.services.application_requirements import (
+    normalize_application_requirements,
+    serialize_custom_question,
+    validate_custom_question_fields,
 )
 from app.services.realtime import realtime_hub
 
@@ -92,7 +100,7 @@ def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "empl
             "jobs": [],
         }
     jobs = db.query(Job).filter_by(organization_id=org.id).order_by(Job.created_at.desc()).all()
-    apps = db.query(Application).filter_by(organization_id=org.id).all()
+    apps = [a for a in db.query(Application).filter_by(organization_id=org.id).all() if a.status != "draft"]
     return {
         "organization": {"id": org.id, "name": org.name, "verification_status": org.verification_status},
         "pending_verification": False,
@@ -152,7 +160,7 @@ def list_recruiter_jobs(user: Profile = Depends(require_roles("recruiter", "empl
             "city": j.city,
             "status": j.status,
             "verification_status": j.verification_status,
-            "applicants_count": db.query(Application).filter_by(job_id=j.id).count(),
+            "applicants_count": db.query(Application).filter(Application.job_id == j.id, Application.status != "draft").count(),
             "created_at": j.created_at.isoformat(),
         }
         for j in jobs
@@ -178,7 +186,14 @@ def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles(
             deadline_dt = datetime.fromisoformat(payload.deadline_at.replace("Z", "+00:00"))
         except ValueError:
             deadline_dt = None
-    clean_questions = [q.strip() for q in (payload.screening_questions or []) if q and q.strip()][:10]
+    clean_reqs = normalize_application_requirements(payload.application_requirements)
+    clean_questions_in = payload.custom_questions or []
+    mirrored_screening: list[str] = []
+    if clean_questions_in:
+        mirrored_screening = [q.question_text.strip() for q in clean_questions_in if q.question_text.strip()][:25]
+    else:
+        mirrored_screening = [q.strip() for q in (payload.screening_questions or []) if q and q.strip()][:10]
+
     job = Job(
         organization_id=org.id,
         created_by=user.id,
@@ -198,7 +213,8 @@ def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles(
         salary_max=payload.salary_max,
         graduation_years=payload.graduation_years,
         eligibility_rules=payload.eligibility_rules,
-        screening_questions=clean_questions,
+        application_requirements=clean_reqs,
+        screening_questions=mirrored_screening,
         application_channel=payload.application_channel,
         external_url=payload.external_url,
         deadline_at=deadline_dt,
@@ -207,6 +223,37 @@ def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles(
     )
     db.add(job)
     db.flush()
+
+    created_q_rows: list[JobApplicationQuestion] = []
+    if clean_questions_in:
+        for idx, q_in in enumerate(clean_questions_in):
+            try:
+                qtxt, qtype, qopts = validate_custom_question_fields(q_in.question_text, q_in.question_type, q_in.options)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            qr = JobApplicationQuestion(
+                job_id=job.id,
+                question_text=qtxt,
+                question_description=(q_in.question_description or "").strip() or None,
+                question_type=qtype,
+                options=qopts,
+                is_required=bool(q_in.is_required),
+                display_order=int(q_in.display_order if q_in.display_order is not None else idx),
+            )
+            db.add(qr)
+            created_q_rows.append(qr)
+    else:
+        for idx, qstr in enumerate(mirrored_screening):
+            qr = JobApplicationQuestion(
+                job_id=job.id,
+                question_text=qstr,
+                question_type="long_answer",
+                options=[],
+                is_required=True,
+                display_order=idx,
+            )
+            db.add(qr)
+            created_q_rows.append(qr)
     for s in payload.required_skills:
         if s.strip():
             db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=True))
@@ -257,6 +304,14 @@ def update_recruiter_job(
         if val is not None:
             setattr(job, field, val.strip() if isinstance(val, str) else val)
 
+    if payload.application_requirements is not None:
+        job.application_requirements = normalize_application_requirements(payload.application_requirements)
+    if payload.deadline_at is not None:
+        try:
+            job.deadline_at = datetime.fromisoformat(payload.deadline_at.replace("Z", "+00:00")) if payload.deadline_at else None
+        except ValueError:
+            pass
+
     if payload.required_skills is not None or payload.preferred_skills is not None:
         db.query(JobSkill).filter_by(job_id=job.id).delete()
         for s in (payload.required_skills or []):
@@ -265,6 +320,52 @@ def update_recruiter_job(
         for s in (payload.preferred_skills or []):
             if s.strip():
                 db.add(JobSkill(job_id=job.id, skill_name=s.strip(), is_required=False))
+
+    # Safe sync of custom_questions without overwriting historical answers
+    if payload.custom_questions is not None:
+        existing_rows = {
+            q.id: q for q in db.query(JobApplicationQuestion).filter_by(job_id=job.id).all()
+        }
+        answered_qids = {
+            r[0]
+            for r in db.query(ApplicationAnswer.question_id)
+            .filter(ApplicationAnswer.question_id.in_(list(existing_rows.keys())))
+            .all()
+            if r[0]
+        } if existing_rows else set()
+        seen_ids: set[str] = set()
+        mirrored: list[str] = []
+        for idx, q_in in enumerate(payload.custom_questions):
+            try:
+                qtxt, qtype, qopts = validate_custom_question_fields(q_in.question_text, q_in.question_type, q_in.options)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            mirrored.append(qtxt)
+            if q_in.id and q_in.id in existing_rows:
+                row = existing_rows[q_in.id]
+                seen_ids.add(row.id)
+                if row.id not in answered_qids:
+                    row.question_text = qtxt
+                    row.question_description = (q_in.question_description or "").strip() or None
+                    row.question_type = qtype
+                    row.options = qopts
+                    row.is_required = bool(q_in.is_required)
+                row.display_order = idx
+            else:
+                nr = JobApplicationQuestion(
+                    job_id=job.id,
+                    question_text=qtxt,
+                    question_description=(q_in.question_description or "").strip() or None,
+                    question_type=qtype,
+                    options=qopts,
+                    is_required=bool(q_in.is_required),
+                    display_order=idx,
+                )
+                db.add(nr)
+        for qid, row in existing_rows.items():
+            if qid not in seen_ids and qid not in answered_qids:
+                db.delete(row)
+        job.screening_questions = mirrored
 
     # Editing an approved/published or rejected job requires re-verification; recruiter cannot self-publish.
     if job.status == "published" or job.verification_status in {"verified", "rejected", "changes_requested"}:
@@ -332,9 +433,9 @@ def list_applicants(job_id: str | None = None, user: Profile = Depends(require_r
     org, is_verified = get_member_org(user, db, "employer")
     if not is_verified:
         return []
-    q = db.query(Application).filter_by(organization_id=org.id)
+    q = db.query(Application).filter(Application.organization_id == org.id, Application.status != "draft")
     if job_id:
-        q = q.filter_by(job_id=job_id)
+        q = q.filter(Application.job_id == job_id)
     rows = q.order_by(Application.created_at.desc()).all()
     out = []
     for a in rows:
@@ -343,20 +444,32 @@ def list_applicants(job_id: str | None = None, user: Profile = Depends(require_r
         job = db.get(Job, a.job_id)
         rv = db.get(ResumeVersion, a.resume_version_id) if a.resume_version_id else None
         answers = db.query(ApplicationAnswer).filter_by(application_id=a.id).all()
+        snap = a.application_snapshot or {}
+        snap_p = snap.get("personal") or {}
         out.append({
             "id": a.id,
             "job_id": a.job_id,
             "job_title": job.title if job else "Role",
             "candidate_id": a.user_id,
-            "candidate_name": cand.full_name if cand else "Candidate",
-            "candidate_email": cand.email if cand else "",
-            "candidate_phone": cand.phone if cand else None,
+            "candidate_name": snap_p.get("full_name") or (cand.full_name if cand else "Candidate"),
+            "candidate_email": snap_p.get("email") or (cand.email if cand else ""),
+            "candidate_phone": snap_p.get("phone") or (cand.phone if cand else None),
             "headline": sp.headline if sp else None,
             "status": a.status,
+            "resume_id": a.resume_id,
             "resume_version_id": a.resume_version_id,
             "resume_title": rv.title if rv else None,
             "ats_score": rv.ats_score if rv else None,
-            "answers": [{"question": ans.question_text, "answer": ans.answer_text} for ans in answers],
+            "application_snapshot": snap,
+            "answers": [
+                {
+                    "question_id": ans.question_id,
+                    "question": ans.question_text_snapshot or ans.question_text,
+                    "answer": ans.answer_text,
+                    "answer_json": ans.answer_json,
+                }
+                for ans in answers
+            ],
             "submitted_at": a.submitted_at.isoformat() if a.submitted_at else a.created_at.isoformat(),
         })
     return out
@@ -507,6 +620,25 @@ def get_recruiter_job(job_id: str, user: Profile = Depends(require_roles("recrui
         .order_by(JobVerification.submitted_at.desc())
         .all()
     )
+    questions = (
+        db.query(JobApplicationQuestion)
+        .filter_by(job_id=job.id)
+        .order_by(JobApplicationQuestion.display_order.asc(), JobApplicationQuestion.created_at.asc())
+        .all()
+    )
+    q_ids = [q.id for q in questions]
+    answered_ids = (
+        {
+            r[0]
+            for r in db.query(ApplicationAnswer.question_id)
+            .filter(ApplicationAnswer.question_id.in_(q_ids))
+            .all()
+            if r[0]
+        }
+        if q_ids
+        else set()
+    )
+    apps_count = db.query(Application).filter(Application.job_id == job.id, Application.status != "draft").count()
     return {
         "id": job.id,
         "title": job.title,
@@ -525,13 +657,19 @@ def get_recruiter_job(job_id: str, user: Profile = Depends(require_roles("recrui
         "salary_max": float(job.salary_max) if job.salary_max is not None else None,
         "graduation_years": job.graduation_years or [],
         "eligibility_rules": job.eligibility_rules or {},
+        "application_requirements": normalize_application_requirements(job.application_requirements),
+        "custom_questions": [{**serialize_custom_question(q), "is_locked": q.id in answered_ids} for q in questions],
+        "screening_questions": job.screening_questions or [],
+        "deadline_at": job.deadline_at.isoformat() if job.deadline_at else None,
         "application_channel": job.application_channel,
         "external_url": job.external_url,
         "status": job.status,
         "verification_status": job.verification_status,
         "required_skills": [s.skill_name for s in skills if s.is_required],
         "preferred_skills": [s.skill_name for s in skills if not s.is_required],
-        "applicants_count": db.query(Application).filter_by(job_id=job.id).count(),
+        "applicants_count": apps_count,
+        "applications_count": apps_count,
+        "has_applications": apps_count > 0,
         "verifications": [
             {
                 "id": v.id,
@@ -623,8 +761,18 @@ def get_applicant_detail(application_id: str, user: Profile = Depends(require_ro
             "experiences": [{"company_name": x.company_name, "title": x.title, "description": x.description} for x in exps],
             "projects": [{"title": p.title, "description": p.description, "tech_stack": p.tech_stack} for p in projs],
         },
+        "resume_id": app_row.resume_id,
         "resume_version": {"id": rv.id, "title": rv.title, "ats_score": rv.ats_score, "content_markdown": rv.content_markdown} if rv else None,
-        "answers": [{"question": a.question_text, "answer": a.answer_text} for a in answers],
+        "application_snapshot": app_row.application_snapshot or {},
+        "answers": [
+            {
+                "question_id": a.question_id,
+                "question": a.question_text_snapshot or a.question_text,
+                "answer": a.answer_text,
+                "answer_json": a.answer_json,
+            }
+            for a in answers
+        ],
         "notes": [{"id": n.id, "note": n.note, "created_at": n.created_at.isoformat()} for n in notes],
         "interviews": [{"id": iv.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat(), "meeting_link": iv.meeting_link, "status": iv.status} for iv in interviews],
     }
@@ -638,6 +786,27 @@ def download_applicant_resume(application_id: str, user: Profile = Depends(requi
     app_row = db.get(Application, application_id)
     if not app_row or app_row.organization_id != org.id:
         raise HTTPException(404, "Application not found in your organization.")
+    if app_row.resume_id:
+        direct_resume = db.get(Resume, app_row.resume_id)
+        if direct_resume:
+            if direct_resume.storage_path.startswith("supabase://"):
+                _, rest = direct_resume.storage_path.split("supabase://", 1)
+                bucket, obj_key = rest.split("/", 1)
+                client = get_supabase_admin()
+                if client:
+                    raw = client.storage.from_(bucket).download(obj_key)
+                    return Response(
+                        content=raw,
+                        media_type=direct_resume.file_type or "application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{direct_resume.file_name}"'},
+                    )
+            dp = Path(direct_resume.storage_path)
+            if dp.exists():
+                return Response(
+                    content=dp.read_bytes(),
+                    media_type=direct_resume.file_type or "application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{direct_resume.file_name}"'},
+                )
     if app_row.resume_version_id:
         rv = db.get(ResumeVersion, app_row.resume_version_id)
         if rv and rv.content_markdown:
@@ -737,3 +906,178 @@ def recruiter_analytics(user: Profile = Depends(require_roles("recruiter", "empl
         for j in jobs
     ]
     return {"total_jobs": len(jobs), "total_applications": len(apps), "stages": stages, "per_job": per_job}
+
+
+@router.get("/jobs/{job_id}/questions")
+def list_job_questions(
+    job_id: str,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+    questions = (
+        db.query(JobApplicationQuestion)
+        .filter_by(job_id=job.id)
+        .order_by(JobApplicationQuestion.display_order.asc(), JobApplicationQuestion.created_at.asc())
+        .all()
+    )
+    q_ids = [q.id for q in questions]
+    answered_ids = (
+        {
+            r[0]
+            for r in db.query(ApplicationAnswer.question_id)
+            .filter(ApplicationAnswer.question_id.in_(q_ids))
+            .all()
+            if r[0]
+        }
+        if q_ids
+        else set()
+    )
+    return [{**serialize_custom_question(q), "is_locked": q.id in answered_ids} for q in questions]
+
+
+@router.post("/jobs/{job_id}/questions", status_code=201)
+def add_job_question(
+    job_id: str,
+    payload: JobQuestionPayload,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+    try:
+        qtxt, qtype, qopts = validate_custom_question_fields(payload.question_text, payload.question_type, payload.options)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    max_order = (
+        db.query(JobApplicationQuestion)
+        .filter_by(job_id=job.id)
+        .count()
+    )
+    qr = JobApplicationQuestion(
+        job_id=job.id,
+        question_text=qtxt,
+        question_description=(payload.question_description or "").strip() or None,
+        question_type=qtype,
+        options=qopts,
+        is_required=bool(payload.is_required),
+        display_order=max_order,
+    )
+    db.add(qr)
+    db.flush()
+    job.screening_questions = [
+        q.question_text
+        for q in db.query(JobApplicationQuestion)
+        .filter_by(job_id=job.id)
+        .order_by(JobApplicationQuestion.display_order.asc())
+        .all()
+    ]
+    db.commit()
+    return {**serialize_custom_question(qr), "is_locked": False}
+
+
+@router.patch("/jobs/{job_id}/questions/{question_id}")
+def update_job_question(
+    job_id: str,
+    question_id: str,
+    payload: JobQuestionPayload,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+    qr = db.get(JobApplicationQuestion, question_id)
+    if not qr or qr.job_id != job.id:
+        raise HTTPException(404, "Question not found.")
+    has_answers = db.query(ApplicationAnswer).filter_by(question_id=qr.id).first() is not None
+    if has_answers:
+        raise HTTPException(
+            409,
+            "This question already has submitted candidate answers and is locked to preserve historical integrity.",
+        )
+    try:
+        qtxt, qtype, qopts = validate_custom_question_fields(payload.question_text, payload.question_type, payload.options)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    qr.question_text = qtxt
+    qr.question_description = (payload.question_description or "").strip() or None
+    qr.question_type = qtype
+    qr.options = qopts
+    qr.is_required = bool(payload.is_required)
+    qr.display_order = int(payload.display_order)
+    db.flush()
+    job.screening_questions = [
+        q.question_text
+        for q in db.query(JobApplicationQuestion)
+        .filter_by(job_id=job.id)
+        .order_by(JobApplicationQuestion.display_order.asc())
+        .all()
+    ]
+    db.commit()
+    return {**serialize_custom_question(qr), "is_locked": False}
+
+
+@router.delete("/jobs/{job_id}/questions/{question_id}")
+def delete_job_question(
+    job_id: str,
+    question_id: str,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+    qr = db.get(JobApplicationQuestion, question_id)
+    if not qr or qr.job_id != job.id:
+        raise HTTPException(404, "Question not found.")
+    if db.query(ApplicationAnswer).filter_by(question_id=qr.id).first() is not None:
+        raise HTTPException(
+            409,
+            "Cannot delete a question that already has submitted candidate answers.",
+        )
+    db.delete(qr)
+    db.flush()
+    job.screening_questions = [
+        q.question_text
+        for q in db.query(JobApplicationQuestion)
+        .filter_by(job_id=job.id)
+        .order_by(JobApplicationQuestion.display_order.asc())
+        .all()
+    ]
+    db.commit()
+    return {"deleted": True, "id": question_id}
+
+
+@router.put("/jobs/{job_id}/questions/reorder")
+def reorder_job_questions(
+    job_id: str,
+    payload: JobQuestionsReorderRequest,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+    rows = {q.id: q for q in db.query(JobApplicationQuestion).filter_by(job_id=job.id).all()}
+    for idx, qid in enumerate(payload.ordered_ids):
+        if qid in rows:
+            rows[qid].display_order = idx
+    db.flush()
+    ordered = (
+        db.query(JobApplicationQuestion)
+        .filter_by(job_id=job.id)
+        .order_by(JobApplicationQuestion.display_order.asc())
+        .all()
+    )
+    job.screening_questions = [q.question_text for q in ordered]
+    db.commit()
+    return [serialize_custom_question(q) for q in ordered]

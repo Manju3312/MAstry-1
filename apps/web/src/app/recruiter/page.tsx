@@ -8,17 +8,25 @@ import {
   Download,
   Mail,
   Phone,
-  Plus,
   PlusCircle,
   Send,
   ShieldAlert,
   Sparkles,
-  Trash2,
   Users,
 } from "lucide-react";
-import { API_V1, ApiError, apiFetch, getStoredToken } from "@/lib/api";
+import {
+  API_V1,
+  ApiError,
+  apiFetch,
+  type ApplicationRequirements,
+  type ApplicationSnapshot,
+  type CustomQuestionItem,
+  DEFAULT_APPLICATION_REQUIREMENTS,
+  getStoredToken,
+} from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import { useRealtimeTopics } from "@/lib/realtime";
+import { ApplicationRequirementsBuilder } from "@/components/ApplicationRequirementsBuilder";
 
 interface RecruiterDashboardData {
   organization: { id: string; name: string; verification_status: string };
@@ -48,10 +56,12 @@ interface ApplicantRow {
   candidate_phone?: string | null;
   headline?: string | null;
   status: string;
+  resume_id?: string | null;
   resume_version_id?: string | null;
   resume_title?: string | null;
   ats_score?: number | null;
-  answers?: Array<{ question: string; answer: string }>;
+  application_snapshot?: ApplicationSnapshot;
+  answers?: Array<{ question_id?: string | null; question: string; answer: string }>;
   submitted_at: string;
 }
 
@@ -88,11 +98,18 @@ export default function RecruiterHubPage() {
   const [salaryMax, setSalaryMax] = useState("");
   const [skillsCsv, setSkillsCsv] = useState("");
   const [prefSkillsCsv, setPrefSkillsCsv] = useState("");
-  const [screeningQuestions, setScreeningQuestions] = useState<string[]>([
-    "Why are you interested in this role?",
-    "Share your portfolio, GitHub, or relevant project summary.",
+  const [appRequirements, setAppRequirements] = useState<ApplicationRequirements>(
+    DEFAULT_APPLICATION_REQUIREMENTS
+  );
+  const [customQuestions, setCustomQuestions] = useState<CustomQuestionItem[]>([
+    {
+      question_text: "Why are you interested in this role?",
+      question_type: "long_answer",
+      options: [],
+      is_required: true,
+      display_order: 0,
+    },
   ]);
-  const [newQuestion, setNewQuestion] = useState("");
 
   // Applicant review & reply state
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
@@ -204,7 +221,12 @@ export default function RecruiterHubPage() {
           eligibility_rules: eligibilityRules,
           required_skills: skillsCsv.split(",").map((s) => s.trim()).filter(Boolean),
           preferred_skills: prefSkillsCsv.split(",").map((s) => s.trim()).filter(Boolean),
-          screening_questions: screeningQuestions.filter((q) => q.trim()),
+          application_requirements: appRequirements,
+          custom_questions: customQuestions.map((q, idx) => ({
+            ...q,
+            display_order: idx,
+          })),
+          screening_questions: customQuestions.map((q) => q.question_text).filter(Boolean),
           publish_immediately: true,
         }),
       });
@@ -650,50 +672,12 @@ export default function RecruiterHubPage() {
             />
           </div>
 
-          {/* Screening Questions for Applicants */}
-          <div className="rounded-2xl border border-[#DCE6F5] bg-[#F8FAFE] p-4 space-y-2.5">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-[#061A48]">
-              Application Questions (Applicants Must Answer)
-            </p>
-            {screeningQuestions.map((q, idx) => (
-              <div key={idx} className="flex items-center gap-2">
-                <input
-                  value={q}
-                  onChange={(e) =>
-                    setScreeningQuestions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
-                  }
-                  className="flex-1 rounded-xl border border-[#DCE6F5] bg-white px-3 py-1.5 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => setScreeningQuestions((prev) => prev.filter((_, i) => i !== idx))}
-                  className="p-1.5 text-[#5A6B8C] hover:text-red-600"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
-            <div className="flex gap-2">
-              <input
-                value={newQuestion}
-                onChange={(e) => setNewQuestion(e.target.value)}
-                placeholder="Add another question for applicants..."
-                className="flex-1 rounded-xl border border-[#DCE6F5] bg-white px-3 py-1.5 text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  if (newQuestion.trim()) {
-                    setScreeningQuestions((prev) => [...prev, newQuestion.trim()]);
-                    setNewQuestion("");
-                  }
-                }}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#075BCC]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#075BCC]"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add
-              </button>
-            </div>
-          </div>
+          <ApplicationRequirementsBuilder
+            requirements={appRequirements}
+            onChangeRequirements={setAppRequirements}
+            questions={customQuestions}
+            onChangeQuestions={setCustomQuestions}
+          />
 
           <button type="submit" className="mastry-ribbon-gradient rounded-xl px-6 py-3 text-xs font-bold text-white">
             Publish Job to Student Portal
@@ -764,6 +748,56 @@ export default function RecruiterHubPage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Submitted Candidate Profile Snapshot */}
+                {a.application_snapshot && (
+                  <div className="grid gap-3 rounded-xl border border-[#EEF3FB] bg-[#F8FAFE] p-3.5 text-xs sm:grid-cols-3">
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#075BCC]">
+                        Links &amp; Contact
+                      </p>
+                      <p className="text-[#2C3B59]">{a.application_snapshot.personal?.phone || a.candidate_phone || "—"}</p>
+                      {a.application_snapshot.personal?.linkedin_url && (
+                        <a href={a.application_snapshot.personal.linkedin_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#075BCC] hover:underline">LinkedIn ↗</a>
+                      )}
+                      {a.application_snapshot.personal?.github_url && (
+                        <a href={a.application_snapshot.personal.github_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#075BCC] hover:underline">GitHub ↗</a>
+                      )}
+                      {a.application_snapshot.personal?.portfolio_url && (
+                        <a href={a.application_snapshot.personal.portfolio_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#075BCC] hover:underline">Portfolio ↗</a>
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#075BCC]">
+                        Education
+                      </p>
+                      <p className="font-semibold text-[#061A48]">{a.application_snapshot.education?.college_name || "—"}</p>
+                      <p className="text-[#2C3B59]">
+                        {[a.application_snapshot.education?.degree, a.application_snapshot.education?.branch].filter(Boolean).join(" · ") || "—"}
+                      </p>
+                      <p className="text-[#495A7A]">
+                        {a.application_snapshot.education?.graduation_year ? `Batch ${a.application_snapshot.education.graduation_year}` : ""}
+                        {a.application_snapshot.education?.cgpa ? ` · CGPA ${a.application_snapshot.education.cgpa}` : ""}
+                        {a.application_snapshot.education?.backlogs ? ` · Backlogs: ${a.application_snapshot.education.backlogs}` : ""}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#075BCC]">
+                        Experience &amp; Skills
+                      </p>
+                      <p className="font-semibold capitalize text-[#061A48]">
+                        {a.application_snapshot.professional?.experience_level || "fresher"}
+                        {a.application_snapshot.professional?.previous_company ? ` · ${a.application_snapshot.professional.previous_company}` : ""}
+                      </p>
+                      {a.application_snapshot.professional?.technical_skills && (
+                        <p className="text-[#2C3B59]">{a.application_snapshot.professional.technical_skills}</p>
+                      )}
+                      {a.application_snapshot.professional?.projects && (
+                        <p className="line-clamp-2 text-[#495A7A]">{a.application_snapshot.professional.projects}</p>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Company Screening Question Answers */}
                 {a.answers && a.answers.length > 0 && (

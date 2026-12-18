@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.auth.dependencies import get_current_user, get_optional_user, require_roles
 from app.core.database import get_db
-from app.models.entities import Job, Opportunity, Organization, Profile, SavedJob, StudentProfile, UserSkill
+from app.models.entities import Job, JobApplicationQuestion, Opportunity, Organization, Profile, SavedJob, StudentProfile, UserSkill
+from app.services.application_requirements import normalize_application_requirements, serialize_custom_question
 from app.services.ats import calculate_job_match_score, resolve_default_resume
 
 router = APIRouter(tags=["jobs"])
@@ -44,6 +45,14 @@ def serialize_job(job: Job, db: Session, viewer: Profile | None = None) -> dict:
         "experience_max_months": job.experience_max_months,
         "graduation_years": job.graduation_years or [],
         "eligibility_rules": job.eligibility_rules or {},
+        "application_requirements": normalize_application_requirements(job.application_requirements),
+        "custom_questions": [
+            serialize_custom_question(q)
+            for q in db.query(JobApplicationQuestion)
+            .filter_by(job_id=job.id)
+            .order_by(JobApplicationQuestion.display_order.asc(), JobApplicationQuestion.created_at.asc())
+            .all()
+        ],
         "screening_questions": job.screening_questions or [],
         "application_channel": job.application_channel,
         "external_url": job.external_url,

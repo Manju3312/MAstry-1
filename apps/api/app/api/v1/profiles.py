@@ -61,8 +61,10 @@ def _serialize_student_profile(user: Profile, db: Session) -> dict:
         "degree": sp.degree if sp else None,
         "branch": sp.branch if sp else None,
         "current_year": sp.current_year if sp else None,
+        "current_semester": sp.current_semester if sp else None,
         "graduation_year": sp.graduation_year if sp else None,
         "cgpa": float(sp.cgpa) if sp and sp.cgpa is not None else None,
+        "has_backlogs": sp.has_backlogs if sp else None,
         "preferred_roles": sp.preferred_roles if sp else [],
         "preferred_locations": sp.preferred_locations if sp else [],
         "work_arrangement": sp.work_arrangement if sp else "any",
@@ -100,7 +102,8 @@ def update_my_profile(payload: StudentProfileUpdate, user: Profile = Depends(req
         user.phone = payload.phone
     for field in (
         "college_name", "headline", "bio", "degree", "branch", "current_year",
-        "graduation_year", "cgpa", "preferred_roles", "preferred_locations",
+        "current_semester", "graduation_year", "cgpa", "has_backlogs",
+        "preferred_roles", "preferred_locations",
         "work_arrangement", "experience_months", "visibility",
         "onboarding_completed", "onboarding_step", "social_links",
     ):
