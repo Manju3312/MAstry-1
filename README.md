@@ -87,7 +87,7 @@ apps/
   api/           FastAPI backend (REST v1, WebSocket hub, SQLAlchemy models, Alembic)
   worker/        Optional background worker
 ai/              LangGraph career agent, allowlisted tools, prompts, truthfulness evaluators
-supabase/        PostgreSQL migrations (0001–0013) + RLS policies + Realtime publication
+supabase/        Versioned PostgreSQL migrations + RLS policies + Realtime publication
 infrastructure/  Local runner and smoke scripts
 docs/            Architecture, schema, API, and security documentation
 packages/        Workspace packages
@@ -108,7 +108,7 @@ Copy `.env.example` to `.env` (backend) and create `apps/web/.env.local` (fronte
 
 ```env
 # apps/web/.env.local
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 NEXT_PUBLIC_SUPABASE_URL=https://<your-project>.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-or-anon-key>
 ```
@@ -116,7 +116,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-or-anon-key>
 ### 3. Run backend and frontend locally
 ```powershell
 # Terminal 1 — FastAPI Backend + WebSocket Hub
-uv run uvicorn app.main:app --host 0.0.0.0 --port 8001 --app-dir apps/api
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --app-dir apps/api
 
 # Terminal 2 — Next.js Frontend (development)
 pnpm --filter web dev
@@ -127,8 +127,8 @@ pnpm --filter web start
 ```
 
 - Frontend: `http://localhost:3001`
-- Backend API Docs: `http://localhost:8001/docs`
-- Health Check: `http://localhost:8001/health`
+- Backend API Docs: `http://localhost:8000/docs`
+- Health Check: `http://localhost:8000/health`
 - WebSocket Endpoint: `ws://localhost:8001/api/v1/ws`
 
 ---
