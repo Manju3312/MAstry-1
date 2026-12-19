@@ -1043,6 +1043,8 @@ class AICoverLetter(Base):
     __tablename__ = "ai_cover_letters"
     __table_args__ = (
         Index("ix_ai_cover_letters_user_updated", "user_id", desc("updated_at")),
+        Index("ix_ai_cover_letters_job_id", "job_id"),
+        Index("ix_ai_cover_letters_resume_id", "resume_id"),
         CheckConstraint("status IN ('draft', 'approved', 'archived')", name="ai_cover_letters_status_check"),
     )
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
@@ -1062,6 +1064,7 @@ class AIToolExecutionLog(Base):
     __table_args__ = (
         Index("ix_ai_tool_logs_user_created", "user_id", desc("created_at")),
         Index("ix_ai_tool_logs_tool_created", "tool_name", desc("created_at")),
+        Index("ix_ai_tool_execution_logs_conversation_id", "conversation_id"),
         CheckConstraint("status IN ('ok', 'denied', 'error')", name="ai_tool_execution_logs_status_check"),
     )
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
