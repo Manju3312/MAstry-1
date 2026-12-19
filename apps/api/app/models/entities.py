@@ -5,6 +5,7 @@ from typing import Any
 from uuid import uuid4
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -15,10 +16,13 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    desc,
 )
 
 UUIDStr = Uuid(as_uuid=False)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.schema import FetchedValue
+from sqlalchemy.types import UserDefinedType
 from app.core.database import Base
 
 
@@ -28,6 +32,27 @@ def uid() -> str:
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class VectorType(UserDefinedType):
+    """PostgreSQL pgvector column type without a runtime pgvector dependency."""
+
+    cache_ok = True
+
+    def __init__(self, dimensions: int):
+        self.dimensions = dimensions
+
+    def get_col_spec(self, **_kw) -> str:
+        return f"vector({self.dimensions})"
+
+
+class TSVectorType(UserDefinedType):
+    """PostgreSQL full-text search vector type."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **_kw) -> str:
+        return "tsvector"
 
 
 # ----------------------------- IDENTITY -----------------------------
@@ -312,6 +337,9 @@ class Job(Base):
     status: Mapped[str] = mapped_column(String(24), default="draft")
     verification_status: Mapped[str] = mapped_column(String(24), default="pending")
     freshness_checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Generated/stored PostgreSQL search fields; ranking uses SQL, not ORM writes.
+    embedding: Mapped[str | None] = mapped_column(VectorType(1536))
+    search_tsv: Mapped[str | None] = mapped_column(TSVectorType(), server_default=FetchedValue())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     organization: Mapped["Organization"] = relationship()
@@ -854,12 +882,16 @@ class MockInterviewSession(Base):
 # ----------------------------- AI ASSISTANT -----------------------------
 class AIConversation(Base):
     __tablename__ = "ai_conversations"
-    __table_args__ = (Index("ix_ai_conv_user", "user_id", "updated_at"),)
+    __table_args__ = (
+        Index("ix_ai_conv_user", "user_id", "updated_at"),
+        Index("ix_ai_conversations_user_agent", "user_id", "agent_id", desc("updated_at")),
+    )
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(220), default="New conversation")
     role_context: Mapped[str] = mapped_column(String(40), default="student")
     status: Mapped[str] = mapped_column(String(20), default="active")  # active|archived
+    agent_id: Mapped[str] = mapped_column(Text, default="orchestrator", server_default="'orchestrator'")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -870,6 +902,7 @@ class AIMessage(Base):
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     conversation_id: Mapped[str] = mapped_column(ForeignKey("ai_conversations.id", ondelete="CASCADE"), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # user|assistant|system|tool
+    agent_id: Mapped[str | None] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     sources_json: Mapped[list] = mapped_column(JSON, default=list)
     model: Mapped[str | None] = mapped_column(String(80))
@@ -938,8 +971,135 @@ class AIKnowledgeChunk(Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Embeddings are written/read through PostgreSQL vector SQL in the knowledge service.
+    embedding: Mapped[str | None] = mapped_column(VectorType(768))
     embedding_model: Mapped[str | None] = mapped_column(String(80))
     page_number: Mapped[int | None] = mapped_column(Integer)
     section: Mapped[str | None] = mapped_column(String(200))
     token_estimate: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+
+# ----------------------------- COMMUNITY ACCESS CONTROL -----------------------------
+class ChannelPermission(Base):
+    __tablename__ = "channel_permissions"
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    channel_id: Mapped[str] = mapped_column(ForeignKey("community_channels.id", ondelete="CASCADE"), nullable=False)
+    role_name: Mapped[str] = mapped_column(Text, nullable=False)
+    can_read: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    can_post: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+# ----------------------------- AI MEMORY & LEARNING -----------------------------
+class AIMemoryItem(Base):
+    __tablename__ = "ai_memory_items"
+    __table_args__ = (
+        Index("ix_ai_memory_user_active", "user_id", "is_active", desc("updated_at")),
+        CheckConstraint("provenance IN ('verified', 'user_stated', 'inferred')", name="ai_memory_items_provenance_check"),
+    )
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    category: Mapped[str] = mapped_column(Text, default="goal", nullable=False)
+    memory_key: Mapped[str] = mapped_column(Text, nullable=False)
+    memory_value: Mapped[str] = mapped_column(Text, nullable=False)
+    provenance: Mapped[str] = mapped_column(Text, default="user_stated", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AILearningProgress(Base):
+    __tablename__ = "ai_learning_progress"
+    __table_args__ = (
+        Index("ix_ai_learning_user_updated", "user_id", desc("updated_at")),
+        CheckConstraint("mastery_percent >= 0 AND mastery_percent <= 100", name="ai_learning_progress_mastery_percent_check"),
+        CheckConstraint("mode IN ('beginner', 'intermediate', 'advanced', 'exam', 'interview', 'project')", name="ai_learning_progress_mode_check"),
+    )
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    subject: Mapped[str] = mapped_column(Text, nullable=False)
+    topic: Mapped[str] = mapped_column(Text, nullable=False)
+    mode: Mapped[str] = mapped_column(Text, default="beginner", nullable=False)
+    mastery_percent: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completed_lessons: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    weak_areas: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    last_studied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AIPracticeTest(Base):
+    __tablename__ = "ai_practice_tests"
+    __table_args__ = (
+        Index("ix_ai_practice_tests_user_created", "user_id", desc("created_at")),
+        CheckConstraint("status IN ('generated', 'submitted', 'evaluated')", name="ai_practice_tests_status_check"),
+    )
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    subject: Mapped[str] = mapped_column(Text, nullable=False)
+    topic: Mapped[str] = mapped_column(Text, nullable=False)
+    exam_pattern: Mapped[str] = mapped_column(Text, default="mcq", nullable=False)
+    difficulty: Mapped[str] = mapped_column(Text, default="intermediate", nullable=False)
+    questions_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    answers_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    evaluation_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    score: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, default="generated", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AICoverLetter(Base):
+    __tablename__ = "ai_cover_letters"
+    __table_args__ = (
+        Index("ix_ai_cover_letters_user_updated", "user_id", desc("updated_at")),
+        CheckConstraint("status IN ('draft', 'approved', 'archived')", name="ai_cover_letters_status_check"),
+    )
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
+    resume_id: Mapped[str | None] = mapped_column(ForeignKey("resumes.id", ondelete="SET NULL"))
+    company_name: Mapped[str] = mapped_column(Text, nullable=False)
+    job_title: Mapped[str] = mapped_column(Text, nullable=False)
+    content_markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, default="draft", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AIToolExecutionLog(Base):
+    __tablename__ = "ai_tool_execution_logs"
+    __table_args__ = (
+        Index("ix_ai_tool_logs_tool_created", "tool_name", desc("created_at")),
+        Index("ix_ai_tool_logs_user_created", "user_id", desc("created_at")),
+        CheckConstraint("status IN ('ok', 'denied', 'error')", name="ai_tool_execution_logs_status_check"),
+    )
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="SET NULL"))
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("ai_conversations.id", ondelete="SET NULL"))
+    agent_id: Mapped[str | None] = mapped_column(String(60))
+    tool_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    args_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="ok", nullable=False)
+    result_summary: Mapped[str | None] = mapped_column(Text)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AIEvaluationRecord(Base):
+    __tablename__ = "ai_evaluation_records"
+    __table_args__ = (Index("ix_ai_eval_records_created", desc("created_at")),)
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    run_label: Mapped[str] = mapped_column(String(120), nullable=False)
+    dataset_version: Mapped[str | None] = mapped_column(String(80))
+    model: Mapped[str | None] = mapped_column(String(80))
+    rag_hit_rate: Mapped[float | None] = mapped_column(Numeric)
+    safety_pass_rate: Mapped[float | None] = mapped_column(Numeric)
+    judge_avg_score: Mapped[float | None] = mapped_column(Numeric)
+    router_accuracy: Mapped[float | None] = mapped_column(Numeric)
+    avg_latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cases_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    details_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
