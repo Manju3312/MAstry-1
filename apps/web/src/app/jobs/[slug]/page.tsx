@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, CheckCircle2, MapPin, Rocket, Sparkles } from "lucide-react";
+import { ArrowLeft, BadgeCheck, CheckCircle2, MapPin, Rocket, Sparkles, XCircle } from "lucide-react";
 import { apiFetch, type JobItem } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import { JobApplicationForm } from "@/components/JobApplicationForm";
@@ -16,6 +16,18 @@ export default function JobDetailPage() {
   const [error, setError] = useState("");
   const [autoApplying, setAutoApplying] = useState(false);
   const [appliedMsg, setAppliedMsg] = useState("");
+  const [pendingPreview, setPendingPreview] = useState<{
+    approval_id: string;
+    job_title: string;
+    company_name: string;
+    ats_score: number;
+    resume_title?: string | null;
+    resume_preview?: string | null;
+    answers: Record<string, string>;
+    payload_hash?: string | null;
+    expires_at?: string | null;
+  } | null>(null);
+  const [submittingApproval, setSubmittingApproval] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -36,26 +48,67 @@ export default function JobDetailPage() {
     };
   }, [params.slug]);
 
-  async function handleAiAutoApply() {
+  async function handlePrepareAiApplication() {
     if (!job) return;
     setAutoApplying(true);
     setError("");
     setAppliedMsg("");
+    setPendingPreview(null);
     try {
-      const res = await apiFetch<{ ats_score: number }>("/agent/auto-apply", {
+      const res = await apiFetch<{
+        approval_id: string;
+        job_title: string;
+        company_name: string;
+        ats_score: number;
+        resume_title?: string | null;
+        resume_preview?: string | null;
+        answers: Record<string, string>;
+        payload_hash?: string | null;
+        expires_at?: string | null;
+      }>("/agent/auto-apply", {
         method: "POST",
         body: JSON.stringify({
           job_id: job.id,
-          consented: true,
         }),
       });
-      setAppliedMsg(
-        `AI tailored your resume (ATS ${res.ats_score}/100), answered company questions, and applied! Check Student Hub.`
-      );
+      setPendingPreview(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "AI auto-apply failed.");
+      setError(err instanceof Error ? err.message : "Could not prepare AI application preview.");
     } finally {
       setAutoApplying(false);
+    }
+  }
+
+  async function handleApprovalDecision(approve: boolean) {
+    if (!pendingPreview) return;
+    setSubmittingApproval(true);
+    setError("");
+    try {
+      const res = await apiFetch<{
+        approval_id: string;
+        application_id?: string | null;
+        status: string;
+      }>(`/agent/approvals/${pendingPreview.approval_id}/${approve ? "approve" : "reject"}`, {
+        method: "POST",
+        ...(approve ? { body: JSON.stringify({ payload_hash: pendingPreview.payload_hash || null }) } : {}),
+      });
+      if (approve) {
+        if (res.application_id && res.status === "submitted") {
+          setAppliedMsg(
+            `Application submitted & confirmed (ID: ${res.application_id.slice(0, 8)}). Track progress in Student Hub.`
+          );
+          setPendingPreview(null);
+        } else {
+          setError("Application submission was not confirmed by the server. Please check Student Hub.");
+        }
+      } else {
+        setPendingPreview(null);
+        setError("Draft application rejected. Nothing was submitted.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approval action failed.");
+    } finally {
+      setSubmittingApproval(false);
     }
   }
 
@@ -187,14 +240,72 @@ export default function JobDetailPage() {
                 <button
                   type="button"
                   disabled={autoApplying}
-                  onClick={() => void handleAiAutoApply()}
+                  onClick={() => void handlePrepareAiApplication()}
                   className="mastry-ribbon-gradient flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-white disabled:opacity-50"
                 >
                   <Rocket className="h-4 w-4" />
-                  {autoApplying ? "Auto-Applying..." : "AI Auto-Apply"}
+                  {autoApplying ? "Preparing Preview..." : "Tailor & Review Application"}
                 </button>
               )}
             </div>
+
+            {pendingPreview && !appliedMsg && (
+              <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-4 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                      Review Required — Not Submitted Yet
+                    </p>
+                    <p className="text-sm font-bold text-[#061A48]">
+                      {pendingPreview.job_title} · {pendingPreview.company_name}
+                    </p>
+                  </div>
+                  <span className="rounded-lg bg-emerald-50 px-2 py-0.5 font-mono font-bold text-emerald-700">
+                    ATS {pendingPreview.ats_score}/100
+                  </span>
+                </div>
+                {pendingPreview.resume_preview && (
+                  <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl border border-amber-200 bg-white p-2.5 font-sans text-[#2C3B59]">
+                    {pendingPreview.resume_preview}
+                  </pre>
+                )}
+                {pendingPreview.answers && Object.keys(pendingPreview.answers).length > 0 && (
+                  <div className="space-y-1.5">
+                    {Object.entries(pendingPreview.answers).map(([q, a]) => (
+                      <div key={q} className="rounded-lg border border-amber-200 bg-white p-2">
+                        <p className="font-semibold text-[#061A48]">{q}</p>
+                        <p className="text-[#495A7A] mt-0.5">{a}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {pendingPreview.payload_hash && (
+                  <p className="font-mono text-[10px] text-[#5A6B8C]">
+                    Integrity hash: {pendingPreview.payload_hash.slice(0, 12)}…
+                    {pendingPreview.expires_at ? ` · Expires ${new Date(pendingPreview.expires_at).toLocaleString()}` : ""}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={submittingApproval}
+                    onClick={() => void handleApprovalDecision(true)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {submittingApproval ? "Submitting..." : "Approve & Submit"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingApproval}
+                    onClick={() => void handleApprovalDecision(false)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <XCircle className="h-3.5 w-3.5" /> Reject
+                  </button>
+                </div>
+              </div>
+            )}
 
             {appliedMsg ? (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-semibold text-emerald-800 space-y-2">

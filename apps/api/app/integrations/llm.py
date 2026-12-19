@@ -60,14 +60,8 @@ def chat_json(system_prompt: str, user_prompt: str, timeout: float = 12.0) -> di
             return None
 
     if settings.gemini_api_key:
-        candidates: list[str] = []
-        for configured in (settings.gemini_model, settings.llm_model):
-            if configured and configured not in candidates:
-                candidates.append(configured)
-        for default_m in ("gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"):
-            if default_m not in candidates:
-                candidates.append(default_m)
-        for candidate in candidates:
+        from app.integrations.gemini import _candidate_models, classify_gemini_error
+        for candidate in _candidate_models():
             try:
                 gen_cfg: dict[str, Any] = {"responseMimeType": "application/json", "temperature": 0.2}
                 if "lite" not in candidate:
@@ -82,13 +76,17 @@ def chat_json(system_prompt: str, user_prompt: str, timeout: float = 12.0) -> di
                     },
                     timeout=timeout,
                 )
-                if resp.status_code in {404, 429, 503}:
+                if resp.status_code >= 400:
+                    cat, _, try_next = classify_gemini_error(resp.status_code, resp.text or "")
+                    logger.warning("Gemini JSON HTTP status=%d category=%s model=%s", resp.status_code, cat, candidate)
+                    if not try_next:
+                        return None
                     continue
-                resp.raise_for_status()
-                text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                parts = ((resp.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+                text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
                 return _parse_json_payload(text)
             except Exception as exc:
-                logger.warning("Gemini LLM request failed (%s): %s", candidate, exc)
+                logger.warning("Gemini JSON request failed model=%s type=%s", candidate, type(exc).__name__)
                 continue
 
     if settings.groq_api_key:

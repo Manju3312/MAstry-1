@@ -88,16 +88,37 @@ def list_memory(user: Profile = Depends(get_current_user), db: Session = Depends
 
 @router.post("/memory", status_code=201)
 def create_memory(payload: MemoryCreateRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    from sqlalchemy import func
     prov = payload.provenance if payload.provenance in {"verified", "user_stated", "inferred"} else "user_stated"
-    row = AIMemoryItem(
-        user_id=user.id,
-        category=payload.category.strip() or "goal",
-        memory_key=payload.memory_key.strip(),
-        memory_value=payload.memory_value.strip(),
-        provenance=prov,
-        is_active=True,
+    clean_key = payload.memory_key.strip()
+    clean_val = payload.memory_value.strip()
+    clean_cat = payload.category.strip() or "goal"
+    existing = (
+        db.query(AIMemoryItem)
+        .filter(
+            AIMemoryItem.user_id == user.id,
+            AIMemoryItem.is_active.is_(True),
+            func.lower(AIMemoryItem.memory_key) == clean_key.lower(),
+        )
+        .first()
     )
-    db.add(row)
+    if existing:
+        existing.memory_key = clean_key
+        existing.memory_value = clean_val
+        existing.category = clean_cat
+        existing.provenance = prov
+        existing.updated_at = datetime.now(timezone.utc)
+        row = existing
+    else:
+        row = AIMemoryItem(
+            user_id=user.id,
+            category=clean_cat,
+            memory_key=clean_key,
+            memory_value=clean_val,
+            provenance=prov,
+            is_active=True,
+        )
+        db.add(row)
     db.commit()
     db.refresh(row)
     return _serialize_memory(row)

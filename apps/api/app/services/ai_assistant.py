@@ -41,6 +41,9 @@ logger = logging.getLogger("mastry.ai")
 
 DAILY_MESSAGE_LIMIT = 300
 MAX_TOOL_ROUNDS = 2
+MAX_TOOL_CALLS_TOTAL = 4
+MAX_SYSTEM_CONTEXT_CHARS = 16000
+LOW_CONFIDENCE_SIMILARITY = 0.45
 HISTORY_LIMIT = 12
 KNOWLEDGE_DOC_LIMIT = 4
 KNOWLEDGE_CHARS = 1600
@@ -121,16 +124,26 @@ def _t_search_jobs(db: Session, user: Profile, args: dict) -> dict:
 
 def _t_get_job_details(db: Session, user: Profile, args: dict) -> dict:
     ref = (args.get("ref") or "").strip()
-    job = db.query(Job).filter(Job.slug == ref).first()
+    job = _resolve_job(db, ref)
     if not job:
-        try:
-            job = db.get(Job, ref)
-        except Exception:
-            job = None
-    if not job:
-        return {"error": "Job not found."}
+        return {"error": "Published, verified job not found."}
     org = db.get(Organization, job.organization_id)
-    return {"id": job.id, "title": job.title, "company": org.name if org else None, "description": (job.description or "")[:2000], "skills": [s.skill_name for s in job.skills], "screening_questions": job.screening_questions or [], "location": job.city, "work_mode": job.work_mode, "salary_min": job.salary_min, "salary_max": job.salary_max, "status": job.status, "url": f"/jobs/{job.slug}"}
+    return {
+        "id": job.id,
+        "title": job.title,
+        "company": org.name if org else None,
+        "description": (job.description or "")[:2000],
+        "skills": [s.skill_name for s in job.skills],
+        "screening_questions": job.screening_questions or [],
+        "location": job.city,
+        "work_mode": job.work_mode,
+        "salary_min": job.salary_min,
+        "salary_max": job.salary_max,
+        "status": job.status,
+        "verification_status": job.verification_status,
+        "deadline_at": job.deadline_at.isoformat() if job.deadline_at else None,
+        "url": f"/jobs/{job.slug}",
+    }
 
 
 def _t_my_applications(db: Session, user: Profile, args: dict) -> dict:
@@ -167,17 +180,36 @@ def _t_my_profile(db: Session, user: Profile, args: dict) -> dict:
 
 
 def _resolve_job(db: Session, ref: str) -> Job | None:
+    """Resolve ONLY published, verified jobs so drafts/unverified listings never leak."""
     ref = (ref or "").strip()
     if not ref:
         return None
-    job = db.query(Job).filter(Job.slug == ref).first()
+    job = (
+        db.query(Job)
+        .filter(
+            Job.slug == ref,
+            Job.status == "published",
+            Job.verification_status == "verified",
+        )
+        .first()
+    )
     if not job:
         try:
-            job = db.get(Job, ref)
+            candidate = db.get(Job, ref)
+            if candidate and candidate.status == "published" and candidate.verification_status == "verified":
+                job = candidate
         except Exception:
             job = None
     if not job:
-        job = db.query(Job).filter(Job.status == "published", Job.verification_status == "verified", Job.title.ilike(f"%{ref}%")).first()
+        job = (
+            db.query(Job)
+            .filter(
+                Job.status == "published",
+                Job.verification_status == "verified",
+                Job.title.ilike(f"%{ref}%"),
+            )
+            .first()
+        )
     return job
 
 
@@ -230,6 +262,19 @@ def _t_calculate_job_eligibility(db: Session, user: Profile, args: dict) -> dict
                 hard_failed = True
         else:
             checks.append({"criterion": "min_cgpa", "status": "unknown", "detail": f"CGPA missing from profile; job requires >= {min_cgpa}."})
+            has_unknown = True
+
+    # 4. Backlogs rule (if configured inside eligibility_rules)
+    no_backlogs_required = bool(rules.get("no_backlogs")) or (rules.get("max_backlogs") == 0)
+    if no_backlogs_required:
+        has_bl = getattr(student, "has_backlogs", None) if student else None
+        if has_bl is False:
+            checks.append({"criterion": "backlogs", "status": "pass", "detail": "No active backlogs recorded on profile."})
+        elif has_bl is True:
+            checks.append({"criterion": "backlogs", "status": "fail", "detail": "Active backlogs recorded; job requires no backlogs."})
+            hard_failed = True
+        else:
+            checks.append({"criterion": "backlogs", "status": "unknown", "detail": "Backlog status missing from profile; job requires no backlogs."})
             has_unknown = True
 
     match = calculate_job_match_score(resume.raw_text if resume else "", job, student=student, user_skills=skills)
@@ -316,10 +361,12 @@ def _t_learning_progress(db: Session, user: Profile, args: dict) -> dict:
 def _t_search_platform_docs(db: Session, user: Profile, args: dict) -> dict:
     q = str(args.get("query") or "").strip()
     if not q:
-        return {"documents": []}
+        return {"documents": [], "low_confidence": False}
     from app.services import ai_knowledge
     hits = ai_knowledge.retrieve_chunks(db, q, limit=4)
+    top_sim = max((float(h.get("similarity") or 0) for h in hits), default=0.0)
     return {
+        "low_confidence": bool(hits) and top_sim < LOW_CONFIDENCE_SIMILARITY,
         "documents": [
             {
                 "title": h["doc_title"],
@@ -328,7 +375,7 @@ def _t_search_platform_docs(db: Session, user: Profile, args: dict) -> dict:
                 "excerpt": (h.get("content") or "")[:500],
             }
             for h in hits
-        ]
+        ],
     }
 
 
@@ -439,7 +486,7 @@ def _t_my_resumes(db: Session, user: Profile, args: dict) -> dict:
                 "title": v.title,
                 "ats_score": v.ats_score,
                 "job_id": v.job_id,
-                "is_approved": v.is_approved,
+                "is_approved": bool(v.approved_by_student),
             }
             for v in versions
         ],
@@ -454,15 +501,8 @@ def _t_analyze_resume_ats(db: Session, user: Profile, args: dict) -> dict:
         return {"error": "No resume uploaded yet. Ask the student to upload or create a resume first."}
     student = db.get(StudentProfile, user.id)
     user_skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=user.id).all() if us.skill]
-    job = None
-    if job_ref:
-        job = db.query(Job).filter(Job.slug == job_ref).first()
-        if not job:
-            try:
-                job = db.get(Job, job_ref)
-            except Exception:
-                job = None
-    if not job:
+    job = _resolve_job(db, job_ref) if job_ref else None
+    if not job and not job_ref:
         job = db.query(Job).filter(Job.status == "published", Job.verification_status == "verified").order_by(Job.created_at.desc()).first()
     if not job:
         return {
@@ -845,18 +885,28 @@ def _prepare_turn(db: Session, user: Profile, message: str, conversation_id: str
         addendum += f"\n\nSpecialized mode: {ctx_spec['focus']}"
     system = BASE_SYSTEM.format(today=datetime.now(timezone.utc).date().isoformat()) + "\n\n" + addendum
     if memory_block:
-        system += f"\n\n{memory_block}"
+        remaining = max(0, MAX_SYSTEM_CONTEXT_CHARS - len(system) - 200)
+        if remaining > 0:
+            system += f"\n\n{memory_block[:remaining]}"
+    low_confidence_rag = bool(sources) and max(float(s.get("similarity") or 0) for s in sources) < LOW_CONFIDENCE_SIMILARITY
     if knowledge:
-        system += f"\n\nVerified MAstry product knowledge (use when relevant, cite by title):\n{knowledge}"
+        remaining = max(0, MAX_SYSTEM_CONTEXT_CHARS - len(system) - 200)
+        if remaining > 0:
+            system += f"\n\nVerified MAstry product knowledge (use when relevant, cite by title):\n{knowledge[:remaining]}"
+        if low_confidence_rag:
+            system += "\n\nNote: Retrieved knowledge similarity is low; treat excerpts cautiously and clearly state what cannot be verified."
 
     # Multi-step controlled tool execution loop:
-    # 1) Native Gemini functionDeclarations / functionCall (up to MAX_TOOL_ROUNDS)
+    # 1) Native Gemini functionDeclarations / functionCall (up to MAX_TOOL_ROUNDS / MAX_TOOL_CALLS_TOTAL)
     # 2) Fallback to lightweight JSON tool selector if needed
-    # Every attempt is RBAC-checked server-side and logged in ai_tool_execution_logs.
+    # Deduplicates repeated (tool_name, args) calls. Every attempt is RBAC-checked & logged.
     tool_exchanges: list[dict[str, Any]] = []
     tools_used: list[str] = []
+    seen_calls: set[str] = set()
     decls = _tool_declarations(tools)
     for _round in range(MAX_TOOL_ROUNDS):
+        if len(tool_exchanges) >= MAX_TOOL_CALLS_TOTAL:
+            break
         calls, _ = gemini_request_tool_calls(
             system,
             message,
@@ -869,8 +919,15 @@ def _prepare_turn(db: Session, user: Profile, message: str, conversation_id: str
             break
         executed_any = False
         for call in calls[:2]:
+            if len(tool_exchanges) >= MAX_TOOL_CALLS_TOTAL:
+                break
             cname = call["name"]
             cargs = call.get("args") or {}
+            sig = json.dumps({"name": cname, "args": cargs}, sort_keys=True, default=str)
+            if sig in seen_calls:
+                logger.info("Skipping duplicate AI tool call %s", cname)
+                continue
+            seen_calls.add(sig)
             spec = TOOLS_BY_NAME.get(cname)
             t0 = time.perf_counter()
             if not spec or not (role_set & set(spec["roles"])):
@@ -1034,8 +1091,9 @@ def stream_chat(db: Session, user: Profile, message: str, conversation_id: str |
     chunks: list[str] = []
     model_used = ""
     usage_meta: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
+    stream_meta: dict[str, Any] = {}
     try:
-        for delta, model in gemini_generate_stream(ctx["system"], ctx["answer_prompt"], history=ctx["history"], timeout=45.0, usage_out=usage_meta):
+        for delta, model in gemini_generate_stream(ctx["system"], ctx["answer_prompt"], history=ctx["history"], timeout=45.0, usage_out=usage_meta, meta_out=stream_meta):
             model_used = model or model_used
             chunks.append(delta)
             yield {"type": "text_delta", "request_id": request_id, "delta": delta}
@@ -1056,6 +1114,9 @@ def stream_chat(db: Session, user: Profile, message: str, conversation_id: str |
     pt = usage_meta.get("prompt_tokens") or max(1, (len(ctx["system"]) + len(ctx["answer_prompt"])) // 4)
     ct = usage_meta.get("completion_tokens") or max(1, len(answer_text) // 4)
     result = _finalize_turn(db, ctx, user, message, answer_text, model_used or None, pt, ct, latency)
+    if stream_meta.get("truncated"):
+        result["truncated"] = True
+        result["finish_reason"] = stream_meta.get("finish_reason")
     yield {"type": "message_complete", "request_id": request_id, "result": result}
 
 

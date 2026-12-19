@@ -70,6 +70,18 @@ export function AiWorkspaceTools({
   const [tailoring, setTailoring] = useState(false);
   const [autoApplying, setAutoApplying] = useState(false);
   const [tailored, setTailored] = useState<ResumeVersionItem | null>(null);
+  const [pendingPreview, setPendingPreview] = useState<{
+    approval_id: string;
+    job_id: string;
+    job_title: string;
+    company_name: string;
+    ats_score: number;
+    resume_title?: string | null;
+    resume_preview?: string | null;
+    answers: Record<string, string>;
+    payload_hash?: string | null;
+    expires_at?: string | null;
+  } | null>(null);
 
   // Cover letter state
   const [clCompany, setClCompany] = useState("");
@@ -135,19 +147,35 @@ export function AiWorkspaceTools({
     }
   }
 
-  async function runAutoApply() {
+  async function runPrepareApplication() {
     if (!selectedJobId) return onError("Select a verified job first.");
     setAutoApplying(true);
+    setPendingPreview(null);
     try {
       const def = resumes.find((r) => r.is_default) || resumes[0];
-      const res = await apiFetch<{ job_title: string; ats_score: number }>("/agent/auto-apply", {
+      const res = await apiFetch<{
+        approval_id: string;
+        job_id: string;
+        job_title: string;
+        company_name: string;
+        ats_score: number;
+        resume_title?: string | null;
+        resume_preview?: string | null;
+        answers: Record<string, string>;
+        payload_hash?: string | null;
+        expires_at?: string | null;
+        status: string;
+      }>("/agent/auto-apply", {
         method: "POST",
-        body: JSON.stringify({ job_id: selectedJobId, resume_id: def?.id || null, consented: true }),
+        body: JSON.stringify({ job_id: selectedJobId, resume_id: def?.id || null }),
       });
-      onNotice(`Tailored (ATS ${res.ats_score}/100) and applied to "${res.job_title}".`);
+      setPendingPreview(res);
+      onNotice(
+        `Draft ready for "${res.job_title}" (ATS ${res.ats_score}/100). Review everything below before approving submission.`
+      );
       await onRefreshAll();
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Auto-apply failed.");
+      onError(err instanceof Error ? err.message : "Could not prepare application preview.");
     } finally {
       setAutoApplying(false);
     }
@@ -262,15 +290,31 @@ export function AiWorkspaceTools({
     }
   }
 
-  async function decideApproval(approvalId: string, approve: boolean) {
+  async function decideApproval(approvalId: string, approve: boolean, payloadHash?: string | null) {
     try {
-      await apiFetch(`/agent/approvals/${approvalId}/${approve ? "approve" : "reject"}`, {
+      const res = await apiFetch<{
+        approval_id: string;
+        application_id?: string | null;
+        status: string;
+      }>(`/agent/approvals/${approvalId}/${approve ? "approve" : "reject"}`, {
         method: "POST",
+        ...(approve ? { body: JSON.stringify({ payload_hash: payloadHash || null }) } : {}),
       });
-      onNotice(approve ? "Application approved and submitted!" : "Draft application rejected.");
+      if (approve) {
+        if (res.application_id && res.status === "submitted") {
+          onNotice(`Application submitted & confirmed (ID: ${res.application_id.slice(0, 8)}).`);
+          if (pendingPreview?.approval_id === approvalId) setPendingPreview(null);
+        } else {
+          onError("Backend did not confirm application submission. Please refresh Approvals to verify status.");
+        }
+      } else {
+        onNotice("Draft application rejected. Nothing was submitted.");
+        if (pendingPreview?.approval_id === approvalId) setPendingPreview(null);
+      }
       await onRefreshAll();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Action failed.");
+      await onRefreshAll();
     }
   }
 
@@ -280,10 +324,10 @@ export function AiWorkspaceTools({
         <div className="rounded-3xl border border-[#DCE6F5] bg-white p-6 space-y-4">
           <div className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-[#075BCC]" />
-            <h2 className="text-lg font-extrabold text-[#061A48]">Resume Optimizer &amp; Auto-Apply</h2>
+            <h2 className="text-lg font-extrabold text-[#061A48]">Resume Optimizer &amp; Application Prep</h2>
           </div>
           <p className="text-xs text-[#5A6B8C]">
-            Select any verified job to design a company-specific ATS resume grounded strictly in your master resume.
+            Select any verified job to design a company-specific ATS resume grounded strictly in your master resume. Applications are never submitted without your explicit final review and approval.
           </p>
           <select
             value={selectedJobId}
@@ -309,13 +353,73 @@ export function AiWorkspaceTools({
             <button
               type="button"
               disabled={autoApplying || !selectedJobId}
-              onClick={() => void runAutoApply()}
+              onClick={() => void runPrepareApplication()}
               className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
             >
               <Rocket className="h-3.5 w-3.5" />
-              {autoApplying ? "Applying..." : "Tailor & Auto-Apply"}
+              {autoApplying ? "Preparing Preview..." : "Prepare & Preview Application"}
             </button>
           </div>
+          {pendingPreview && (
+            <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-amber-800">
+                    Review Required — Not Yet Submitted
+                  </p>
+                  <p className="text-sm font-bold text-[#061A48]">
+                    {pendingPreview.job_title} — {pendingPreview.company_name}
+                  </p>
+                </div>
+                <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-emerald-700">
+                  ATS {pendingPreview.ats_score}/100
+                </span>
+              </div>
+              {pendingPreview.resume_preview && (
+                <div>
+                  <p className="text-[11px] font-bold text-[#061A48] mb-1">
+                    Tailored Resume ({pendingPreview.resume_title || "Draft"})
+                  </p>
+                  <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-amber-200 bg-white p-3 font-sans text-xs text-[#2C3B59]">
+                    {pendingPreview.resume_preview}
+                  </pre>
+                </div>
+              )}
+              {pendingPreview.answers && Object.keys(pendingPreview.answers).length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[#061A48]">Prepared Answers to Share</p>
+                  {Object.entries(pendingPreview.answers).map(([q, a]) => (
+                    <div key={q} className="rounded-lg border border-amber-200 bg-white p-2 text-xs">
+                      <p className="font-semibold text-[#061A48]">{q}</p>
+                      <p className="text-[#495A7A] mt-0.5">{a}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5A6B8C]">
+                <span>
+                  {pendingPreview.payload_hash ? `Integrity hash: ${pendingPreview.payload_hash.slice(0, 12)}…` : ""}
+                  {pendingPreview.expires_at ? ` · Expires ${new Date(pendingPreview.expires_at).toLocaleString()}` : ""}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void decideApproval(pendingPreview.approval_id, true, pendingPreview.payload_hash)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Submit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void decideApproval(pendingPreview.approval_id, false)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    <XCircle className="h-3.5 w-3.5" /> Reject
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           {tailored && (
             <div className="rounded-2xl border border-[#DCE6F5] bg-[#F8FAFE] p-4 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -488,20 +592,63 @@ export function AiWorkspaceTools({
           </div>
         ) : (
           items.map((ap) => (
-            <div key={ap.approval_id} className="rounded-2xl border border-[#DCE6F5] bg-white p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-bold text-[#061A48]">{ap.job_title} — {ap.company_name}</p>
-                <p className="text-xs text-[#5A6B8C]">ATS {ap.ats_score}/100 · Status: {ap.status}</p>
-              </div>
-              {ap.status === "pending" && (
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => void decideApproval(ap.approval_id, true)} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Submit
-                  </button>
-                  <button type="button" onClick={() => void decideApproval(ap.approval_id, false)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600">
-                    <XCircle className="h-3.5 w-3.5" /> Reject
-                  </button>
+            <div key={ap.approval_id} className="rounded-2xl border border-[#DCE6F5] bg-white p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-[#061A48]">{ap.job_title} — {ap.company_name}</p>
+                  <p className="text-xs text-[#5A6B8C]">
+                    ATS {ap.ats_score}/100 · Status:{" "}
+                    <span className="font-semibold capitalize">{ap.status}</span>
+                    {ap.application_id ? ` · Confirmed ID: ${ap.application_id.slice(0, 8)}` : ""}
+                  </p>
+                  {(ap.payload_hash || ap.expires_at) && (
+                    <p className="mt-0.5 text-[11px] font-mono text-[#5A6B8C]">
+                      {ap.payload_hash ? `hash:${ap.payload_hash.slice(0, 12)}` : ""}
+                      {ap.expires_at ? ` · expires ${new Date(ap.expires_at).toLocaleString()}` : ""}
+                    </p>
+                  )}
+                  {ap.invalidated_reason && (
+                    <p className="mt-1 text-xs font-semibold text-amber-700">{ap.invalidated_reason}</p>
+                  )}
                 </div>
+                {ap.status === "pending" && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void decideApproval(ap.approval_id, true, ap.payload_hash)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Submit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void decideApproval(ap.approval_id, false)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600"
+                    >
+                      <XCircle className="h-3.5 w-3.5" /> Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+              {ap.status === "pending" && ap.resume_preview && (
+                <details className="rounded-xl bg-[#F8FAFE] p-3 text-xs">
+                  <summary className="cursor-pointer font-bold text-[#075BCC]">
+                    Preview tailored resume &amp; prepared answers
+                  </summary>
+                  <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white p-2.5 font-sans text-[#2C3B59]">
+                    {ap.resume_preview}
+                  </pre>
+                  {ap.prepared_answers && Object.keys(ap.prepared_answers).length > 0 && (
+                    <div className="mt-2 space-y-1.5">
+                      {Object.entries(ap.prepared_answers).map(([q, a]) => (
+                        <div key={q} className="rounded-lg bg-white p-2">
+                          <p className="font-semibold text-[#061A48]">{q}</p>
+                          <p className="text-[#495A7A]">{a}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </details>
               )}
             </div>
           ))

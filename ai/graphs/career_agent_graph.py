@@ -160,6 +160,8 @@ def run_career_agent_workflow(
                 "ats_score": version.ats_score,
                 "resume_version_id": version.id,
                 "resume_title": version.title,
+                "payload_hash": approval.payload_hash,
+                "expires_at": approval.expires_at.isoformat() if approval.expires_at else None,
                 "status": approval.status,
                 "matched_keywords": item["matched_keywords"],
                 "missing_keywords": item["missing_keywords"],

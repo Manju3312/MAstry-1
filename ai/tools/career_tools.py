@@ -1,9 +1,11 @@
 """Allowlisted tools for the MAstry™ LangGraph Career Agent."""
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from sqlalchemy.orm import Session
 from ai.prompts.education_domain import (
@@ -19,6 +21,7 @@ from app.models.entities import (
     ApplicationAnswer,
     ApplicationConsent,
     ApplicationEvent,
+    AuditLog,
     Job,
     JobMatch,
     Notification,
@@ -34,6 +37,41 @@ from app.services.ats import (
     calculate_job_match_score,
     resolve_default_resume,
 )
+
+APPROVAL_TTL_HOURS = 24
+
+
+class ApprovalConflictError(ValueError):
+    """Raised when an approval cannot be submitted due to expiry, change, duplicate, or invalid state."""
+
+
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def compute_approval_payload_hash(
+    user_id: str,
+    job_id: str,
+    resume_version_id: str | None,
+    resume_markdown: str | None,
+    prepared_answers: dict[str, Any] | None,
+) -> str:
+    """Deterministic SHA-256 hash binding approval to the exact reviewed payload."""
+    canonical = json.dumps(
+        {
+            "user_id": str(user_id),
+            "job_id": str(job_id),
+            "resume_version_id": str(resume_version_id or ""),
+            "resume_markdown": (resume_markdown or ""),
+            "prepared_answers": {str(k): str(v) for k, v in sorted((prepared_answers or {}).items())},
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 ALLOWLISTED_TOOLS = {
     "check_candidate_readiness",
@@ -222,12 +260,22 @@ def prepare_application(
     answers: dict[str, str],
     db: Session,
 ) -> AgentApproval:
+    now = datetime.now(timezone.utc)
+    payload_hash = compute_approval_payload_hash(
+        user_id=user.id,
+        job_id=job.id,
+        resume_version_id=version.id,
+        resume_markdown=version.content_markdown,
+        prepared_answers=answers,
+    )
     approval = AgentApproval(
         run_id=run_id,
         user_id=user.id,
         job_id=job.id,
         resume_version_id=version.id,
         prepared_answers=answers,
+        payload_hash=payload_hash,
+        expires_at=now + timedelta(hours=APPROVAL_TTL_HOURS),
         status="pending",
     )
     db.add(approval)
@@ -236,7 +284,13 @@ def prepare_application(
 
 
 def request_user_approval(approval: AgentApproval) -> dict[str, Any]:
-    return {"approval_id": approval.id, "status": approval.status, "requires_human_confirmation": True}
+    return {
+        "approval_id": approval.id,
+        "status": approval.status,
+        "payload_hash": approval.payload_hash,
+        "expires_at": approval.expires_at.isoformat() if approval.expires_at else None,
+        "requires_human_confirmation": True,
+    }
 
 
 def apply_to_verified_job(
@@ -244,27 +298,114 @@ def apply_to_verified_job(
     approval: AgentApproval,
     db: Session,
     idempotency_key: str | None = None,
+    *,
+    expected_payload_hash: str | None = None,
+    explicit_approval: bool = False,
 ) -> Application:
-    if approval.status not in {"approved", "pending"}:
-        raise ValueError("Approval record cannot be submitted.")
+    now = datetime.now(timezone.utc)
+
+    # 1. Ownership & explicit consent gate
+    if approval.user_id != user.id:
+        raise PermissionError("You are not authorized to submit this approval.")
+    if not explicit_approval:
+        raise PermissionError("Explicit student approval via the approval endpoint is required before submission.")
     if not user.email_verified:
         raise PermissionError("Verify your email before submitting applications.")
-    existing = db.query(Application).filter_by(user_id=user.id, job_id=approval.job_id).first()
-    if existing:
-        return existing
 
-    job = db.get(Job, approval.job_id)
-    if not job or job.status != "published" or job.verification_status != "verified":
-        raise ValueError("Target job is not published and verified.")
+    # 2. Idempotency handling (safe retries return the original confirmed record)
+    clean_idem = (idempotency_key or "").strip() or None
+    if clean_idem:
+        idem_app = db.query(Application).filter_by(idempotency_key=clean_idem).first()
+        if idem_app:
+            if idem_app.user_id == user.id and idem_app.job_id == approval.job_id:
+                return idem_app
+            raise ApprovalConflictError("Idempotency key is already associated with a different application.")
 
+    # 3. Approval state & reuse checks
+    if approval.status == "submitted":
+        raise ApprovalConflictError("This approval has already been used to submit an application.")
+    if approval.status != "pending":
+        raise ApprovalConflictError(f"Approval record is '{approval.status}' and cannot be submitted.")
+
+    # 4. Expiry check
+    exp = _as_utc(approval.expires_at)
+    if exp is not None and exp < now:
+        approval.status = "expired"
+        approval.invalidated_reason = "Approval window expired before submission."
+        approval.decided_at = now
+        db.add(AuditLog(
+            actor_user_id=user.id,
+            action="agent_approval_expired",
+            resource_type="agent_approval",
+            resource_id=approval.id,
+            detail={"job_id": approval.job_id},
+        ))
+        db.commit()
+        raise ApprovalConflictError("This approval has expired. Please prepare and review a fresh application.")
+
+    # 5. Resume ownership & payload integrity check (invalidate on any material change)
+    rv: ResumeVersion | None = None
     if approval.resume_version_id:
         rv = db.get(ResumeVersion, approval.resume_version_id)
-        if rv and rv.user_id == user.id:
-            rv.approved_by_student = True
-            rv.status = "approved"
-            rv.approved_at = datetime.now(timezone.utc)
+        if not rv or rv.user_id != user.id:
+            approval.status = "invalidated"
+            approval.invalidated_reason = "Referenced resume version is missing or unauthorized."
+            approval.decided_at = now
+            db.commit()
+            raise PermissionError("Tailored resume version does not belong to this student.")
+        if rv.job_id and rv.job_id != approval.job_id:
+            approval.status = "invalidated"
+            approval.invalidated_reason = "Tailored resume version does not match the target job."
+            approval.decided_at = now
+            db.commit()
+            raise ApprovalConflictError("Tailored resume version does not match the target job.")
 
-    now = datetime.now(timezone.utc)
+    current_hash = compute_approval_payload_hash(
+        user_id=user.id,
+        job_id=approval.job_id,
+        resume_version_id=approval.resume_version_id,
+        resume_markdown=rv.content_markdown if rv else "",
+        prepared_answers=approval.prepared_answers,
+    )
+    if not approval.payload_hash or current_hash != approval.payload_hash:
+        approval.status = "invalidated"
+        approval.invalidated_reason = "Resume content or application answers changed after preview was created."
+        approval.decided_at = now
+        db.add(AuditLog(
+            actor_user_id=user.id,
+            action="agent_approval_invalidated",
+            resource_type="agent_approval",
+            resource_id=approval.id,
+            detail={"job_id": approval.job_id, "reason": approval.invalidated_reason},
+        ))
+        db.commit()
+        raise ApprovalConflictError(
+            "Approval invalidated because the resume or application answers changed. Please prepare and review a fresh application."
+        )
+
+    if expected_payload_hash is not None and expected_payload_hash.strip() != approval.payload_hash:
+        raise ApprovalConflictError(
+            "Submitted payload hash does not match the prepared approval preview. Refresh and review before approving."
+        )
+
+    # 6. Duplicate application prevention
+    existing = db.query(Application).filter_by(user_id=user.id, job_id=approval.job_id).first()
+    if existing:
+        raise ApprovalConflictError("You have already applied to this job.")
+
+    # 7. Recheck live job status, verification & deadline immediately before submission
+    job = db.get(Job, approval.job_id)
+    if not job or job.status != "published" or job.verification_status != "verified":
+        raise ApprovalConflictError("Target job is not published and verified.")
+    dl = _as_utc(job.deadline_at)
+    if dl is not None and dl < now:
+        raise ApprovalConflictError("The application deadline for this job has passed.")
+
+    if rv:
+        rv.approved_by_student = True
+        rv.status = "approved"
+        rv.approved_at = now
+
     app_row = Application(
         user_id=user.id,
         job_id=job.id,
@@ -272,7 +413,7 @@ def apply_to_verified_job(
         resume_version_id=approval.resume_version_id,
         source="ai_career_agent",
         submission_channel=job.application_channel,
-        idempotency_key=idempotency_key or str(uuid.uuid4()),
+        idempotency_key=clean_idem or str(uuid.uuid4()),
         status="submitted",
         submitted_at=now,
     )
@@ -280,12 +421,21 @@ def apply_to_verified_job(
     db.flush()
 
     for q, a in (approval.prepared_answers or {}).items():
-        db.add(ApplicationAnswer(application_id=app_row.id, question_text=q, answer_text=str(a), ai_assisted=True))
+        db.add(ApplicationAnswer(
+            application_id=app_row.id,
+            question_text=q,
+            question_text_snapshot=q,
+            answer_text=str(a),
+            ai_assisted=True,
+        ))
     db.add(ApplicationConsent(
         application_id=app_row.id,
         user_id=user.id,
         consented=True,
-        consent_text="Student explicitly reviewed and approved AI Career Agent application submission.",
+        consent_text=(
+            f"Student explicitly reviewed and approved AI Career Agent application submission "
+            f"(approval_id={approval.id}, payload_hash={approval.payload_hash})."
+        ),
     ))
     db.add(ApplicationEvent(
         application_id=app_row.id,
@@ -293,7 +443,7 @@ def apply_to_verified_job(
         new_status="submitted",
         actor_user_id=user.id,
         source="ai_career_agent",
-        note="Submitted after explicit student approval.",
+        note="Submitted after explicit payload-verified student approval.",
     ))
     db.add(Notification(
         user_id=user.id,
@@ -312,20 +462,42 @@ def apply_to_verified_job(
                 kind="application",
                 action_url=f"/recruiter/jobs/{job.id}/applicants",
             ))
+
     approval.status = "submitted"
+    approval.application_id = app_row.id
     approval.decided_at = now
+    db.add(AuditLog(
+        actor_user_id=user.id,
+        action="agent_application_submitted",
+        resource_type="application",
+        resource_id=app_row.id,
+        detail={
+            "approval_id": approval.id,
+            "job_id": job.id,
+            "resume_version_id": approval.resume_version_id,
+            "payload_hash": approval.payload_hash,
+        },
+    ))
     db.commit()
     db.refresh(app_row)
-    from app.api.v1.applications import _notify_application_emails
-    from app.services.realtime import realtime_hub
-    _notify_application_emails(db, app_row, job, user)
-    realtime_hub.emit(f"user:{user.id}", "application.created", {"id": app_row.id, "job_id": job.id, "job_title": job.title, "status": app_row.status})
-    realtime_hub.emit(
-        f"org:{job.organization_id}",
-        "applicant.received",
-        {"application_id": app_row.id, "job_id": job.id, "job_title": job.title, "candidate_name": user.full_name},
-    )
-    return app_row
+
+    persisted = db.get(Application, app_row.id)
+    if not persisted or persisted.status != "submitted":
+        raise RuntimeError("Application record could not be confirmed after submission.")
+
+    try:
+        from app.api.v1.applications import _notify_application_emails
+        from app.services.realtime import realtime_hub
+        _notify_application_emails(db, persisted, job, user)
+        realtime_hub.emit(f"user:{user.id}", "application.created", {"id": persisted.id, "job_id": job.id, "job_title": job.title, "status": persisted.status})
+        realtime_hub.emit(
+            f"org:{job.organization_id}",
+            "applicant.received",
+            {"application_id": persisted.id, "job_id": job.id, "job_title": job.title, "candidate_name": user.full_name},
+        )
+    except Exception:
+        pass
+    return persisted
 
 
 def list_my_applications(user: Profile, db: Session) -> list[dict[str, Any]]:

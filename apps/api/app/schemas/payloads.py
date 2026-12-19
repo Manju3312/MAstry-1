@@ -131,7 +131,13 @@ class AgentRunRequest(BaseModel):
 class AutoApplyRequest(BaseModel):
     job_id: str
     resume_id: str | None = None
-    consented: bool = True
+    # Deprecated client flag retained solely for backward-compatible parsing;
+    # server NEVER treats this boolean as proof of submission consent.
+    consented: bool | None = None
+
+
+class ApproveSubmissionRequest(BaseModel):
+    payload_hash: str | None = Field(default=None, max_length=64)
 
 
 class QuestionAnswerPayload(BaseModel):

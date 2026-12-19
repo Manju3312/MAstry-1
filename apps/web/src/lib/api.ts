@@ -318,6 +318,11 @@ export interface AgentRunItem {
     resume_version_id?: string | null;
     resume_title?: string | null;
     resume_preview?: string | null;
+    prepared_answers?: Record<string, string>;
+    payload_hash?: string | null;
+    expires_at?: string | null;
+    application_id?: string | null;
+    invalidated_reason?: string | null;
     status: string;
   }>;
 }
