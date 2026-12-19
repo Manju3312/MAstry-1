@@ -5,29 +5,34 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   BookOpen,
-  Bot,
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   Code2,
   Compass,
   Copy,
   FileText,
   GraduationCap,
+  LayoutGrid,
   Mail,
   MessageSquarePlus,
   PanelLeftClose,
   PanelLeftOpen,
   Paperclip,
   RotateCcw,
+  Search,
   Send,
+  Settings,
   Sparkles,
   Square,
   Target,
   ThumbsDown,
   ThumbsUp,
   Trash2,
+  User,
   Wrench,
   X,
 } from "lucide-react";
@@ -35,7 +40,6 @@ import { useAuth } from "@/components/AuthContext";
 import { AiMarkdown } from "@/components/AiMarkdown";
 import {
   AiWorkspaceTools,
-  type WorkspaceToolTab,
 } from "@/components/AiWorkspaceTools";
 import {
   type AgentRunItem,
@@ -79,14 +83,15 @@ function AgentGlyph({ id, className }: { id: string; className?: string }) {
   }
 }
 
-const TOOL_TABS: Array<{ id: WorkspaceToolTab; label: string; icon: React.ElementType; studentOnly?: boolean }> = [
-  { id: "chat", label: "Chat", icon: Sparkles },
-  { id: "resumes", label: "Resumes", icon: FileText, studentOnly: true },
-  { id: "cover-letters", label: "Cover Letters", icon: Mail, studentOnly: true },
-  { id: "exams", label: "Exams", icon: ClipboardCheck, studentOnly: true },
-  { id: "approvals", label: "Approvals", icon: CheckCircle2, studentOnly: true },
-  { id: "memory", label: "Memory", icon: Brain },
-  { id: "learning", label: "Learning", icon: BookOpen },
+const WELCOME_SUGGESTIONS = [
+  { id: "jobs", label: "Find suitable jobs", prompt: "Find suitable jobs for me based on my profile and skills" },
+  { id: "resume", label: "Build or improve my resume", prompt: "Help me build or improve my resume to be more ATS-friendly" },
+  { id: "learn", label: "Learn a new subject", prompt: "Teach me a new subject step by step" },
+  { id: "exams", label: "Prepare for examinations", prompt: "Help me prepare for my upcoming examinations" },
+  { id: "code", label: "Write and debug code", prompt: "Help me write and debug code" },
+  { id: "project", label: "Build a software project", prompt: "Guide me through building a software project" },
+  { id: "interview", label: "Prepare for interviews", prompt: "Help me prepare for job interviews" },
+  { id: "profile", label: "Analyze my career profile", prompt: "Analyze my career profile and suggest improvements" },
 ];
 
 const FOLLOW_UP_MAP: Record<string, string[]> = {
@@ -142,7 +147,11 @@ function MastryAiInner() {
   const isRecruiter = isRecruiterAccount(user);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [activeTab, setActiveTab] = useState<WorkspaceToolTab>("chat");
+  const [assistantsExpanded, setAssistantsExpanded] = useState(false);
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
+  const [conversationSearch, setConversationSearch] = useState("");
+  const [sidebarDrawerOpen, setSidebarDrawerOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"chat" | "resumes" | "cover-letters" | "exams" | "approvals" | "memory" | "learning">("chat");
   const [agents, setAgents] = useState<SpecialistAgentItem[]>([]);
   const [activeAgentId, setActiveAgentId] = useState<string>(prefillAgent || "orchestrator");
 
@@ -152,6 +161,7 @@ function MastryAiInner() {
   const [input, setInput] = useState(prefillPrompt);
   const [streaming, setStreaming] = useState(false);
   const [activeTool, setActiveTool] = useState<string | null>(null);
+  const [activityStatus, setActivityStatus] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Attachment state (multimodal extraction)
@@ -347,6 +357,7 @@ function MastryAiInner() {
     setAttachment(null);
     setStreaming(true);
     setActiveTool(null);
+    setActivityStatus("Thinking...");
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -358,6 +369,23 @@ function MastryAiInner() {
             setActiveConvId(ev.conversation_id);
           } else if (ev.type === "tool_started" && ev.tool) {
             setActiveTool(ev.tool);
+            // Map tool names to human-readable activity statuses
+            const statusMap: Record<string, string> = {
+              "search_jobs": "Searching MAstry jobs...",
+              "get_job_details": "Reading job details...",
+              "calculate_job_eligibility": "Comparing eligibility...",
+              "get_my_profile": "Reading your profile...",
+              "get_my_resumes": "Reading your resume...",
+              "analyze_resume_ats": "Analyzing resume ATS score...",
+              "get_my_applications": "Reading your applications...",
+              "get_my_interviews": "Reading your interviews...",
+              "get_learning_progress": "Reading learning progress...",
+              "search_platform_documentation": "Retrieving knowledge...",
+              "get_recruiter_pipeline": "Reading recruiter pipeline...",
+              "get_my_org_jobs": "Reading organization jobs...",
+              "get_recent_applicants": "Reading recent applicants...",
+            };
+            setActivityStatus(statusMap[ev.tool] || `Using ${ev.tool}...`);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === tempAiId
@@ -366,6 +394,7 @@ function MastryAiInner() {
               )
             );
           } else if (ev.type === "text_delta" && ev.delta) {
+            setActivityStatus("Generating response...");
             setMessages((prev) =>
               prev.map((m) => (m.id === tempAiId ? { ...m, content: m.content + ev.delta } : m))
             );
@@ -384,9 +413,11 @@ function MastryAiInner() {
             );
             setActiveConvId(ev.result.conversation_id);
             setActiveTool(null);
+            setActivityStatus("");
           } else if (ev.type === "error") {
             setError(ev.error || "MAstry AI encountered an error.");
             setActiveTool(null);
+            setActivityStatus("");
           }
         },
         controller.signal
@@ -403,6 +434,7 @@ function MastryAiInner() {
       abortRef.current = null;
       setStreaming(false);
       setActiveTool(null);
+      setActivityStatus("");
     }
   }
 
@@ -414,6 +446,14 @@ function MastryAiInner() {
     if (streaming) return;
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     if (!lastUser) return;
+    // Remove the last assistant message to avoid duplication
+    setMessages((prev) => {
+      const lastIdx = prev.length - 1;
+      if (lastIdx >= 0 && prev[lastIdx].role === "assistant") {
+        return prev.slice(0, lastIdx);
+      }
+      return prev;
+    });
     await sendMessage(lastUser.content);
   }
 
@@ -465,109 +505,286 @@ function MastryAiInner() {
     return acc;
   }, {});
 
-  const visibleTools = TOOL_TABS.filter((t) => !(t.studentOnly && isRecruiter));
+  const groupedConversations = conversations.reduce<Record<string, AIConversationItem[]>>((acc, conv) => {
+    const date = new Date(conv.updated_at || "2024-01-01");
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const weekAgo = new Date(today);
+    weekAgo.setDate(weekAgo.getDate() - 7);
+
+    let group = "Older";
+    if (date >= today) group = "Today";
+    else if (date >= yesterday) group = "Yesterday";
+    else if (date >= weekAgo) group = "Previous 7 Days";
+
+    (acc[group] = acc[group] || []).push(conv);
+    return acc;
+  }, {});
 
   return (
     <div className="relative flex h-[calc(100vh-72px)] overflow-hidden bg-[#F8FAFE]">
       {/* Mobile backdrop for sidebar drawer */}
-      {sidebarOpen && (
+      {(sidebarOpen || sidebarDrawerOpen) && (
         <div
           className="fixed inset-0 z-20 bg-[#061A48]/40 md:hidden"
-          onClick={() => setSidebarOpen(false)}
+          onClick={() => { setSidebarOpen(false); setSidebarDrawerOpen(false); }}
           aria-hidden="true"
         />
       )}
-      {/* ChatGPT-style Collapsible Left Sidebar in MAstry Navy */}
-      {sidebarOpen && (
+      {/* ChatGPT-style Collapsible Left Sidebar */}
+      {(sidebarOpen || sidebarDrawerOpen) && (
         <aside className="fixed inset-y-0 left-0 z-30 flex w-72 shrink-0 flex-col border-r border-[#DCE6F5] bg-[#061A48] text-white md:static md:z-auto">
+          {/* Header with Logo and New Chat */}
           <div className="flex items-center justify-between border-b border-white/10 p-3.5">
+            <div className="flex items-center gap-2">
+              <div className="mastry-ribbon-gradient flex h-8 w-8 items-center justify-center rounded-xl text-white">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <span className="text-sm font-extrabold">MAstry AI</span>
+            </div>
             <button
               type="button"
-              onClick={() => startNewChat()}
-              className="mastry-ribbon-gradient flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95"
-            >
-              <MessageSquarePlus className="h-4 w-4" />
-              New Chat
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(false)}
+              onClick={() => { setSidebarOpen(false); setSidebarDrawerOpen(false); }}
               title="Close sidebar"
-              className="ml-2 rounded-lg p-2 text-blue-200 hover:bg-white/10"
+              className="rounded-lg p-2 text-blue-200 hover:bg-white/10 md:hidden"
             >
               <PanelLeftClose className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
-            {/* Specialist Agents Selector */}
-            <div className="space-y-3">
-              {Object.entries(groupedAgents).map(([group, list]) => (
-                <div key={group} className="space-y-1">
-                  <p className="px-2 text-[10px] font-bold uppercase tracking-widest text-blue-300/80">
-                    {group}
-                  </p>
-                  {list.map((ag) => {
-                    const isActive = activeTab === "chat" && activeAgentId === ag.id;
-                    return (
-                      <button
-                        key={ag.id}
-                        type="button"
-                        onClick={() => startNewChat(ag.id)}
-                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition ${
-                          isActive
-                            ? "bg-[#075BCC] text-white shadow-sm"
-                            : "text-blue-100 hover:bg-white/10"
-                        }`}
-                      >
-                        <AgentGlyph id={ag.id} className="h-3.5 w-3.5 shrink-0 text-[#079BEA]" />
-                        <span className="truncate">{ag.name}</span>
-                      </button>
-                    );
-                  })}
+          {/* New Chat Button */}
+          <div className="p-3">
+            <button
+              type="button"
+              onClick={() => { startNewChat(); setSidebarDrawerOpen(false); }}
+              className="mastry-ribbon-gradient flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold text-white shadow-sm hover:opacity-95"
+            >
+              <MessageSquarePlus className="h-4 w-4" />
+              New Chat
+            </button>
+          </div>
+
+          {/* Conversation Search */}
+          <div className="px-3 pb-2">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-300" />
+              <input
+                type="text"
+                value={conversationSearch}
+                onChange={(e) => setConversationSearch(e.target.value)}
+                placeholder="Search conversations..."
+                className="w-full rounded-xl bg-white/10 pl-9 pr-3 py-2 text-xs text-white placeholder-blue-300/60 outline-none focus:bg-white/20"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-3 py-2 space-y-4">
+            {/* Workspace Navigation (Collapsible) */}
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => setWorkspaceExpanded(!workspaceExpanded)}
+                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-200 hover:bg-white/10"
+              >
+                <div className="flex items-center gap-2">
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span>Workspace</span>
                 </div>
-              ))}
+                {workspaceExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              </button>
+              {workspaceExpanded && (
+                <div className="ml-5 space-y-1">
+                  {!isRecruiter && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => { setActiveTab("resumes"); setSidebarDrawerOpen(false); }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-blue-200 hover:bg-white/10 ${activeTab === "resumes" ? "bg-white/15" : ""}`}
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        My Resumes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setActiveTab("cover-letters"); setSidebarDrawerOpen(false); }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-blue-200 hover:bg-white/10 ${activeTab === "cover-letters" ? "bg-white/15" : ""}`}
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        Cover Letters
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setActiveTab("exams"); setSidebarDrawerOpen(false); }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-blue-200 hover:bg-white/10 ${activeTab === "exams" ? "bg-white/15" : ""}`}
+                      >
+                        <ClipboardCheck className="h-3.5 w-3.5" />
+                        Assessments
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setActiveTab("approvals"); setSidebarDrawerOpen(false); }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-blue-200 hover:bg-white/10 ${activeTab === "approvals" ? "bg-white/15" : ""}`}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        My Applications
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab("memory"); setSidebarDrawerOpen(false); }}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-blue-200 hover:bg-white/10 ${activeTab === "memory" ? "bg-white/15" : ""}`}
+                  >
+                    <Brain className="h-3.5 w-3.5" />
+                    Memory
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab("learning"); setSidebarDrawerOpen(false); }}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-blue-200 hover:bg-white/10 ${activeTab === "learning" ? "bg-white/15" : ""}`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Study Plans
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Recent Conversations */}
-            <div className="space-y-1 border-t border-white/10 pt-3">
-              <p className="px-2 text-[10px] font-bold uppercase tracking-widest text-blue-300/80">
-                Recent Chats
-              </p>
-              {conversations.length === 0 ? (
-                <p className="px-2 py-1 text-[11px] text-blue-200/60">No chats yet.</p>
-              ) : (
-                conversations.slice(0, 18).map((c) => (
-                  <div
-                    key={c.id}
-                    onClick={() => void openConversation(c.id)}
-                    className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition ${
-                      activeConvId === c.id && activeTab === "chat"
-                        ? "bg-white/15 text-white"
-                        : "text-blue-100/90 hover:bg-white/10"
-                    }`}
-                  >
-                    <span className="truncate">{c.title || "Conversation"}</span>
-                    <button
-                      type="button"
-                      onClick={(e) => void deleteConversation(c.id, e)}
-                      className="opacity-0 group-hover:opacity-100 text-blue-200 hover:text-red-300"
+            {/* Recent Conversations (Grouped) */}
+            <div className="space-y-2">
+              {Object.entries(groupedConversations).map(([group, convs]) => {
+                const filtered = convs.filter(c => c.title?.toLowerCase().includes(conversationSearch.toLowerCase()));
+                if (filtered.length === 0) return null;
+                return (
+                  <div key={group} className="space-y-1">
+                    <p className="px-2 text-[10px] font-bold uppercase tracking-widest text-blue-300/80">
+                      {group}
+                    </p>
+                    {filtered.slice(0, 6).map((c) => (
+                    <div
+                      key={c.id}
+                      onClick={() => { openConversation(c.id); setSidebarDrawerOpen(false); }}
+                      className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition ${
+                        activeConvId === c.id && activeTab === "chat"
+                          ? "bg-white/15 text-white"
+                          : "text-blue-100/90 hover:bg-white/10"
+                      }`}
                     >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))
+                      <span className="truncate">{c.title || "Conversation"}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => void deleteConversation(c.id, e)}
+                        className="opacity-0 group-hover:opacity-100 text-blue-200 hover:text-red-300"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                );
+              })}
+              {Object.values(groupedConversations).flat().filter(c => c.title?.toLowerCase().includes(conversationSearch.toLowerCase())).length === 0 && conversationSearch && (
+                <p className="px-2 py-1 text-[11px] text-blue-200/60">No conversations found.</p>
               )}
+            </div>
+
+            {/* Explore Assistants (Collapsible) */}
+            <div className="space-y-1 border-t border-white/10 pt-4">
+              <button
+                type="button"
+                onClick={() => setAssistantsExpanded(!assistantsExpanded)}
+                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-200 hover:bg-white/10"
+              >
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Explore Assistants</span>
+                </div>
+                {assistantsExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              </button>
+              {assistantsExpanded && (
+                <div className="ml-5 space-y-1">
+                  {Object.entries(groupedAgents).map(([group, list]) => (
+                    <div key={group} className="space-y-1">
+                      <p className="px-2 text-[10px] font-bold uppercase tracking-widest text-blue-300/80">
+                        {group}
+                      </p>
+                      {list.map((ag) => {
+                        const isActive = activeTab === "chat" && activeAgentId === ag.id;
+                        return (
+                          <button
+                            key={ag.id}
+                            type="button"
+                            onClick={() => { startNewChat(ag.id); setSidebarDrawerOpen(false); }}
+                            className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition ${
+                              isActive
+                                ? "bg-[#075BCC] text-white shadow-sm"
+                                : "text-blue-100 hover:bg-white/10"
+                            }`}
+                          >
+                            <AgentGlyph id={ag.id} className="h-3.5 w-3.5 shrink-0 text-[#079BEA]" />
+                            <span className="truncate">{ag.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* User Profile Section */}
+          <div className="border-t border-white/10 p-3">
+            <div className="flex items-center gap-2 rounded-xl px-2 py-2 hover:bg-white/10 cursor-pointer">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20">
+                <User className="h-4 w-4" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold truncate">{user?.full_name || "User"}</p>
+                <p className="text-[10px] text-blue-300 truncate">{user?.email || ""}</p>
+              </div>
             </div>
           </div>
         </aside>
       )}
 
+      {/* Collapsed Sidebar (Icon-only) */}
+      {!sidebarOpen && (
+        <aside className="hidden md:flex flex-col w-14 shrink-0 border-r border-[#DCE6F5] bg-[#061A48] items-center py-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            title="Open sidebar"
+            className="rounded-lg p-2 text-blue-200 hover:bg-white/10"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => startNewChat()}
+            title="New Chat"
+            className="rounded-lg p-2 text-blue-200 hover:bg-white/10"
+          >
+            <MessageSquarePlus className="h-4 w-4" />
+          </button>
+          <div className="flex-1" />
+          <button
+            type="button"
+            title="Settings"
+            className="rounded-lg p-2 text-blue-200 hover:bg-white/10"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </aside>
+      )}
+
       {/* Main ChatGPT-style Center Pane */}
       <main className="flex flex-1 flex-col overflow-hidden">
-        {/* Top Bar with Active Specialist Badge & Workspace Tool Tabs */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE6F5] bg-white px-4 py-2.5">
-          <div className="flex items-center gap-2.5">
+        {/* Compact Header */}
+        <header className="flex items-center justify-between border-b border-[#DCE6F5] bg-white px-4 py-3">
+          <div className="flex items-center gap-3">
             {!sidebarOpen && (
               <button
                 type="button"
@@ -578,35 +795,49 @@ function MastryAiInner() {
                 <PanelLeftOpen className="h-4 w-4" />
               </button>
             )}
-            <div className="mastry-ribbon-gradient flex h-8 w-8 items-center justify-center rounded-xl text-white">
-              <AgentGlyph id={activeAgent.id} className="h-4 w-4" />
-            </div>
-            <div>
-              <h1 className="text-sm font-extrabold text-[#061A48]">{activeAgent.name}</h1>
-              <p className="hidden text-[11px] text-[#5A6B8C] sm:block">{activeAgent.description}</p>
+            <div className="flex items-center gap-2.5">
+              <div className="mastry-ribbon-gradient flex h-8 w-8 items-center justify-center rounded-xl text-white">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div>
+                <h1 className="text-sm font-extrabold text-[#061A48]">MAstry AI</h1>
+                <p className="text-[11px] text-[#5A6B8C]">{activeAgent.name}</p>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 overflow-x-auto">
-            {visibleTools.map((t) => {
-              const Icon = t.icon;
-              const active = activeTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                    active
-                      ? "bg-[#EFF7FF] text-[#075BCC]"
-                      : "text-[#495A7A] hover:bg-slate-100 hover:text-[#061A48]"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
-                </button>
-              );
-            })}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => { setSidebarDrawerOpen(true); }}
+              className="md:hidden rounded-lg p-2 text-[#061A48] hover:bg-[#EFF7FF]"
+              title="Menu"
+            >
+              <LayoutGrid className="h-4 w-4" />
+            </button>
+            <div className="hidden md:flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab("resumes")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "resumes" ? "bg-[#EFF7FF] text-[#075BCC]" : "text-[#495A7A] hover:bg-slate-100"}`}
+              >
+                Resumes
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("memory")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "memory" ? "bg-[#EFF7FF] text-[#075BCC]" : "text-[#495A7A] hover:bg-slate-100"}`}
+              >
+                Memory
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("learning")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "learning" ? "bg-[#EFF7FF] text-[#075BCC]" : "text-[#495A7A] hover:bg-slate-100"}`}
+              >
+                Learning
+              </button>
+            </div>
           </div>
         </header>
 
@@ -647,25 +878,25 @@ function MastryAiInner() {
                 {messages.length === 0 ? (
                   <div className="py-10 text-center space-y-6">
                     <div className="mastry-ribbon-gradient mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-md">
-                      <AgentGlyph id={activeAgent.id} className="h-7 w-7" />
+                      <Sparkles className="h-7 w-7" />
                     </div>
                     <div>
                       <h2 className="text-2xl font-extrabold text-[#061A48]">
-                        {activeAgent.name}
+                        What can I help you with today?
                       </h2>
                       <p className="mx-auto mt-1 max-w-lg text-sm text-[#5A6B8C]">
-                        {activeAgent.description}
+                        Your personal AI assistant for learning, career growth, job opportunities and professional development.
                       </p>
                     </div>
-                    <div className="grid gap-3 text-left sm:grid-cols-2">
-                      {activeAgent.quick_prompts.map((qp) => (
+                    <div className="grid gap-3 text-left sm:grid-cols-2 lg:grid-cols-4">
+                      {WELCOME_SUGGESTIONS.map((s) => (
                         <button
-                          key={qp}
+                          key={s.id}
                           type="button"
-                          onClick={() => void sendMessage(qp)}
+                          onClick={() => void sendMessage(s.prompt)}
                           className="rounded-2xl border border-[#DCE6F5] bg-white p-4 text-xs font-semibold text-[#061A48] transition hover:border-[#075BCC] hover:bg-[#EFF7FF]"
                         >
-                          {qp}
+                          {s.label}
                         </button>
                       ))}
                     </div>
@@ -676,20 +907,20 @@ function MastryAiInner() {
                       m.role === "assistant" && msgIdx === messages.length - 1;
                     const followUps = FOLLOW_UP_MAP[activeAgentId] || FOLLOW_UP_MAP.default;
                     return (
-                    <div key={m.id} className="space-y-2">
+                    <div key={m.id} className="space-y-3">
                     <div
                       className={`flex ${m.role === "user" ? "justify-end" : "justify-start gap-3"}`}
                     >
                       {m.role === "assistant" && (
-                        <div className="mastry-ribbon-gradient flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white">
-                          <Bot className="h-4 w-4" />
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#075BCC] text-white">
+                          <Sparkles className="h-4 w-4" />
                         </div>
                       )}
                       <div
-                        className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[85%] ${
+                        className={`max-w-[min(88%,820px)] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                           m.role === "user"
                             ? "bg-[#061A48] text-white"
-                            : "border border-[#DCE6F5] bg-white text-[#111F3F] shadow-xs"
+                            : "bg-white text-[#111F3F]"
                         }`}
                       >
                         {m.role === "assistant" ? (
@@ -702,33 +933,33 @@ function MastryAiInner() {
                           <div className="whitespace-pre-wrap">{m.content}</div>
                         )}
                         {m.tools_used && m.tools_used.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5 border-t border-[#EEF3FB] pt-2">
+                          <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EEF3FB] pt-2">
                             {m.tools_used.map((tn) => (
                               <span
                                 key={tn}
                                 className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700"
                               >
                                 <Wrench className="h-2.5 w-2.5" />
-                                Live tool: {tn}
+                                {tn}
                               </span>
                             ))}
                           </div>
                         )}
                         {m.sources && m.sources.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5 border-t border-[#EEF3FB] pt-2">
+                          <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EEF3FB] pt-2">
                             {m.sources.map((s, idx) => (
                               <span
                                 key={idx}
                                 title={`${s.category}${s.version ? ` v${s.version}` : ""}${typeof s.similarity === "number" ? ` · relevance ${Math.round(s.similarity * 100)}%` : ""}`}
                                 className="rounded-md bg-[#EFF7FF] px-2 py-0.5 text-[10px] font-bold text-[#075BCC]"
                               >
-                                Source: {s.title}
+                                {s.title}
                               </span>
                             ))}
                           </div>
                         )}
                         {m.role === "assistant" && m.content && !m.id.startsWith("a-") && (
-                          <div className="mt-2 flex items-center gap-2.5 border-t border-[#EEF3FB] pt-2 text-[#5A6B8C]">
+                          <div className="mt-3 flex items-center gap-3 text-[#5A6B8C]">
                             <button
                               type="button"
                               onClick={() => {
@@ -740,6 +971,7 @@ function MastryAiInner() {
                               title="Copy response"
                             >
                               {copiedId === m.id ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                              {copiedId === m.id ? "Copied" : "Copy"}
                             </button>
                             {isLastAssistant && !streaming && (
                               <button
@@ -749,6 +981,7 @@ function MastryAiInner() {
                                 title="Regenerate response"
                               >
                                 <RotateCcw className="h-3.5 w-3.5" />
+                                Regenerate
                               </button>
                             )}
                             <button type="button" onClick={() => void sendFeedback(m.id, "up")} className="hover:text-emerald-600" title="Helpful">
@@ -768,7 +1001,7 @@ function MastryAiInner() {
                             key={fq}
                             type="button"
                             onClick={() => void sendMessage(fq)}
-                            className="rounded-full border border-[#DCE6F5] bg-white px-3 py-1 text-[11px] font-semibold text-[#075BCC] transition hover:border-[#075BCC] hover:bg-[#EFF7FF]"
+                            className="rounded-full border border-[#DCE6F5] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#075BCC] transition hover:border-[#075BCC] hover:bg-[#EFF7FF]"
                           >
                             {fq}
                           </button>
@@ -780,24 +1013,24 @@ function MastryAiInner() {
                   })
                 )}
 
-                {activeTool && (
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF7FF] px-3 py-1 text-xs font-bold text-[#075BCC]">
-                    <Wrench className="h-3.5 w-3.5 animate-spin" />
-                    Using live tool: {activeTool}
+                {(activeTool || activityStatus) && (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF7FF] px-3 py-1.5 text-xs font-semibold text-[#075BCC]">
+                    {activeTool && <Wrench className="h-3.5 w-3.5 animate-spin" />}
+                    {activityStatus || `Using ${activeTool}...`}
                   </div>
                 )}
                 <div ref={bottomRef} />
               </div>
             </div>
 
-            {/* Bottom ChatGPT-style Composer */}
-            <div className="border-t border-[#DCE6F5] bg-white px-4 py-3">
+            {/* Floating Message Composer */}
+            <div className="px-4 py-4 bg-gradient-to-t from-white via-white to-transparent">
               <div className="mx-auto max-w-3xl space-y-2">
                 {attachment && (
-                  <div className="inline-flex items-center gap-2 rounded-xl border border-[#075BCC]/30 bg-[#EFF7FF] px-3 py-1 text-xs font-semibold text-[#075BCC]">
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-[#075BCC]/30 bg-[#EFF7FF] px-3 py-1.5 text-xs font-semibold text-[#075BCC]">
                     <Paperclip className="h-3.5 w-3.5" />
                     <span>{attachment.file_name}</span>
-                    <button type="button" onClick={() => setAttachment(null)}>
+                    <button type="button" onClick={() => setAttachment(null)} className="hover:text-red-500">
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -807,11 +1040,11 @@ function MastryAiInner() {
                     e.preventDefault();
                     void sendMessage();
                   }}
-                  className="flex items-end gap-2 rounded-3xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2 shadow-xs focus-within:border-[#075BCC]"
+                  className="flex items-end gap-2 rounded-3xl border border-[#DCE6F5] bg-white px-4 py-3 shadow-lg focus-within:border-[#075BCC] focus-within:shadow-xl transition-shadow"
                 >
                   <label
                     title="Attach PDF, DOCX, PPTX, TXT, CSV, JSON, MD"
-                    className="cursor-pointer rounded-xl p-2 text-[#5A6B8C] hover:bg-white hover:text-[#075BCC]"
+                    className="cursor-pointer rounded-xl p-2 text-[#5A6B8C] hover:bg-[#F8FAFE] hover:text-[#075BCC] transition-colors"
                   >
                     <Paperclip className="h-4 w-4" />
                     <input
@@ -835,15 +1068,15 @@ function MastryAiInner() {
                         void sendMessage();
                       }
                     }}
-                    placeholder={`Message ${activeAgent.name}...`}
-                    className="max-h-36 flex-1 resize-none bg-transparent py-2 text-sm text-[#061A48] outline-none"
+                    placeholder="Message MAstry AI..."
+                    className="max-h-40 flex-1 resize-none bg-transparent py-2 text-sm text-[#061A48] outline-none leading-relaxed"
                   />
                   {streaming ? (
                     <button
                       type="button"
                       onClick={stopStreaming}
                       title="Stop generating"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#061A48] text-white hover:bg-red-600"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#061A48] text-white hover:bg-red-600 transition-colors"
                     >
                       <Square className="h-3.5 w-3.5 fill-current" />
                     </button>
@@ -851,7 +1084,7 @@ function MastryAiInner() {
                     <button
                       type="submit"
                       disabled={!input.trim()}
-                      className="mastry-ribbon-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white disabled:opacity-40"
+                      className="mastry-ribbon-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white disabled:opacity-40 transition-opacity"
                     >
                       <Send className="h-4 w-4" />
                     </button>
