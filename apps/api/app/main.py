@@ -60,7 +60,9 @@ async def _reminder_loop(interval: int):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     realtime_hub.bind_loop(asyncio.get_running_loop())
-    Base.metadata.create_all(bind=engine)
+    # Production schema changes are applied through versioned Supabase migrations.
+    if settings.app_env.lower() != "production":
+        Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         if settings.demo_seed:
             seed_platform_data(db)
