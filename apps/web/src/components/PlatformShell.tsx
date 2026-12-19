@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { BrandLogo } from "@/components/BrandLogo";
+import { FloatingAiButton } from "@/components/FloatingAiButton";
 import { isAdminAccount, isRecruiterAccount } from "@/lib/api";
 import { useRealtimeStatus } from "@/lib/realtime";
 
@@ -236,6 +237,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </footer>
+      <FloatingAiButton />
     </div>
   );
 }

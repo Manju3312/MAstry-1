@@ -177,7 +177,7 @@ export default function JobDetailPage() {
 
             <div className="grid gap-2 sm:grid-cols-2">
               <Link
-                href={`/ai?jobId=${encodeURIComponent(job.id)}&prompt=${encodeURIComponent(`Check my resume ATS score and design a tailored resume for "${job.title}" at ${job.company_name}.`)}`}
+                href={`/ai?agent=resume-optimizer&jobId=${encodeURIComponent(job.id)}&prompt=${encodeURIComponent(`Check my resume ATS score and design a tailored resume for "${job.title}" at ${job.company_name}.`)}`}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-[#075BCC]/30 bg-[#EFF7FF] px-3 py-2.5 text-xs font-bold text-[#075BCC] hover:bg-[#DCEBFF]"
               >
                 <Sparkles className="h-4 w-4" />

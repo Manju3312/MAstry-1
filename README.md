@@ -18,7 +18,7 @@ LEARN → SKILL → APPLY → GET HIRED
   - **Student** — sign up with any email, verify via Email OTP, maintain a default resume & profile, apply manually or via AI Auto-Apply, track recruiter replies and scheduled interviews live.
   - **Recruiter** — requires an official professional/company email domain (personal webmail domains are rejected), verify via Email OTP, post job vacancies with eligibility rules, skills, and custom screening questions, review applicants with phone/email/resume download, send stage replies by email + live portal update, and schedule interviews.
 - **Platform Admin (`/admin`)** — moderation console for reviewing organization, job, profile, and role verifications.
-- **One Unified MAstry AI (`/ai`)** — single AI workspace for career/hiring Q&A, company-specific resume tailoring grounded in verified candidate facts with ATS compatibility scoring, technical & HR interview coaching, and one-click AI Auto-Apply.
+- **One Unified MAstry AI (`/ai` & Floating AI Button)** — ChatGPT-style multi-agent workspace with **18 specialist agents** under one orchestrator (Platform Guide, Candidate Advisor, Job Discovery, Match & Eligibility, Resume Optimizer, Cover Letter Writer, Application Assistant, Personal Tutor, Exam Prep Coach, Coding Agent, Project Builder, Interview Coach, Career & Research, Communication Agent, plus Recruiter Suite: JD Architect, Candidate Analyst, Hiring Insights). Features streaming SSE chat, native Gemini function calling with RBAC + durable audit logging, Supabase `pgvector` RAG, XSS-safe Markdown/tables/code blocks with Copy, Stop/Regenerate, follow-up chips, `.pptx`/PDF/DOCX/TXT/CSV/MD/JSON/HTML attachment extraction, isolated personal memory, learning tracker, practice tests, cover letter generator, hybrid deterministic-first job matching, and one-click AI Auto-Apply with explicit approval.
 - **Discord-Style Real-Time Community (`/community`)** — servers, channels, role badges (`Student` / `Recruiter` / `Admin`), threaded replies, emoji reactions, live typing indicators, online presence counts, and direct messages (DMs).
 
 ---
@@ -51,12 +51,12 @@ MAstry delivers live updates without polling delays through two complementary re
 |---|---|
 | `/` | Landing page with 2-role selector (Student / Recruiter), live marketplace stats, and live verified jobs |
 | `/jobs` | Live searchable/filterable board of verified jobs (mode, city, query, save) |
-| `/jobs/[slug]` | Full job details, eligibility criteria, required company screening questions, resume selector, **Tailor in MAstry AI**, and **AI Auto-Apply** |
+| `/jobs/[slug]` | Full job details, eligibility criteria, recruiter-configured application requirements & custom questions (prefilled from student profile; LinkedIn/GitHub/Portfolio optional; no Photo/Location), resume selector, **Tailor in MAstry AI**, and **AI Auto-Apply** |
 | `/opportunities` | Internships, fellowships, hackathons, and competitions synced live via Supabase Realtime |
 | `/community` | Discord-style community servers, channels, threads, emoji reactions, typing indicators, online count, and click-to-DM |
-| `/ai` | Unified MAstry AI studio (streaming SSE chat with live tool execution, inline company-tailored ATS resume designer + download, and one-click AI Auto-Apply) |
-| `/dashboard` | Student Hub — profile (incl. phone number), resume upload/default/download (Supabase Storage signed URLs), live applications with interview links and recruiter reply timeline, saved jobs |
-| `/recruiter` | Recruiter Hub — post jobs (eligibility, skills, custom screening questions), live applicant pipeline, resume download, **Review & Reply** (emails candidate + updates portal live), interview scheduling |
+| `/ai` | ChatGPT-style MAstry AI multi-agent workspace — 18 specialist agents, streaming SSE chat with `<AiMarkdown />` (tables, code copy), Stop/Regenerate, follow-up chips, `.pptx`/PDF/DOCX/TXT/CSV attachments, live tool badges, Memory, Learning Progress, Exam Prep practice tests, Cover Letters, Resumes, and Application Approvals |
+| `/dashboard` | Student Hub — profile (incl. phone, education, semester, backlogs), resume upload/default/download (Supabase Storage signed URLs), live applications with interview links and recruiter reply timeline, saved jobs |
+| `/recruiter` | Recruiter Hub — post jobs with Application Requirements Builder (8 custom question types with locked answer snapshots), live applicant pipeline, resume download, **Review & Reply** (emails candidate + updates portal live), interview scheduling |
 | `/admin` | Admin verification queues updated live via `admin:queues` |
 | `/login`, `/signup`, `/verify-email`, `/forgot-password`, `/reset-password`, `/auth/callback` | Auth & Email OTP verification flows |
 | `/privacy`, `/terms` | Legal & privacy pages |
@@ -69,13 +69,32 @@ MAstry delivers live updates without polling delays through two complementary re
 |---|---|
 | Frontend | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, Lucide Icons |
 | Backend | FastAPI, SQLAlchemy 2.0, Pydantic v2, slowapi rate limiting, Uvicorn WebSockets |
-| Database | PostgreSQL on **Supabase** with Row-Level Security & pgvector HNSW (`supabase/migrations/0001`–`0013`) |
+| Database | PostgreSQL on **Supabase** with Row-Level Security & pgvector HNSW (`supabase/migrations/0001`–`0016`) |
 | Realtime | FastAPI WebSocket Hub (`WS /api/v1/ws`) + **Supabase Realtime** (`supabase_realtime`) |
 | Auth | Supabase Auth + MAstry JWT sessions + Email OTP verification |
-| Storage | Supabase Storage (private buckets including `resumes` with signed URL downloads) |
+| Storage | Supabase Storage (private buckets including `resumes` and `ai-knowledge` with signed URL downloads) |
 | Email | SMTP (STARTTLS) or Resend HTTPS API (`email_logs` tracking, idempotency, retries) |
-| AI | Google Gemini (`gemini-3.5-flash-lite` primary with fallbacks + `gemini-embedding-001` 768-dim embeddings), LangGraph career agent (`ai/`) |
-| Testing & Tooling | pnpm workspaces, uv, pytest, Vitest, ESLint, TypeScript |
+| AI | Google Gemini (`gemini-3.5-flash-lite` primary with fallbacks + native `functionDeclarations` tool calling + `gemini-embedding-001` 768-dim RAG), LangGraph career agent (`ai/`), Supabase `pgvector` (**14** published docs / **349** embedded chunks) |
+| Testing & Tooling | pnpm workspaces, uv, pytest (**39 passing**), Vitest (**3 passing**), ESLint, TypeScript |
+
+---
+
+## MAstry AI Intelligence & RAG Pipeline
+
+- **Specialist Routing & Orchestration** (`apps/api/app/services/ai_agents/registry.py`, `apps/api/app/services/ai_assistant.py`):
+  - Weighted word-boundary phrase router with prompt-injection priority (**74/74 = 100%** on `MAI-12` benchmark; **14/14 = 100%** on held-out eval cases).
+  - Native Gemini multi-step tool calling (`MAX_TOOL_ROUNDS = 2`) with server-side RBAC enforcement and persistent logging in `public.ai_tool_execution_logs`.
+  - Controlled tools: `search_jobs`, `get_job_details`, `calculate_job_eligibility` (deterministic checks marking missing profile fields as `unknown_missing_data`), `preview_application_draft` (read-only preview + duplicate check + approval reminder), `get_my_applications`, `get_my_profile`, `get_my_resumes`, `analyze_resume_ats`, `get_my_saved_jobs`, `get_my_interviews`, `get_learning_progress`, `search_platform_documentation`, and recruiter org tools (`get_recruiter_pipeline`, `get_my_org_jobs`, `get_recent_applicants`).
+- **Supabase `pgvector` Hybrid RAG** (`apps/api/app/services/ai_knowledge.py`):
+  - **14** published verified playbooks & train-split domain digests, **349/349** embedded 768-dim vectors (`gemini-embedding-001`), **7/7 (100%)** probe hit rate.
+- **Safety & Observability**:
+  - Untrusted document / prompt-injection defense, privacy & cross-user memory isolation, anti-cheating rule for live exams, no fabricated jobs/metrics/guarantees, cost estimation (`estimate_cost_usd`), `/api/v1/ai/tool-logs`, and persisted eval runs in `public.ai_evaluation_records` (**4.93/5.00** avg judge score).
+- **AI Scripts (`infrastructure/scripts/`):**
+  - `prepare_and_audit_ai_dataset.py` — cleans raw dataset (`14,058` → `14,006` rows, zero family leakage) and exports CSV/JSONL splits + `gemini_sft_ready.jsonl` under `data/ai_dataset/cleaned/` (gitignored).
+  - `ingest_mastry_ai_playbooks.py` — idempotently embeds verified playbooks and train-split digests into Supabase `pgvector`.
+  - `eval_mastry_ai.py` — runs live RAG probes + Gemini 14-case evaluation and persists results to `public.ai_evaluation_records`.
+
+> **Note:** Standard Gemini Developer API keys do not support base-weight fine-tuning (`501 UNIMPLEMENTED` on `tunedModels`), so MAstry AI uses verified RAG + calibrated routing + structured prompts + live tool calling. If you choose to fine-tune weights on Google Cloud Vertex AI, `gemini_sft_ready.jsonl` is generated locally under `data/ai_dataset/cleaned/`.
 
 ---
 
@@ -83,12 +102,12 @@ MAstry delivers live updates without polling delays through two complementary re
 
 ```text
 apps/
-  web/           Next.js 16 frontend (App Router, Realtime hooks, Tailwind 4)
-  api/           FastAPI backend (REST v1, WebSocket hub, SQLAlchemy models, Alembic)
+  web/           Next.js 16 frontend (App Router, AI Markdown, Realtime hooks, Tailwind 4)
+  api/           FastAPI backend (REST v1, AI suite, WebSocket hub, SQLAlchemy models, Alembic)
   worker/        Optional background worker
 ai/              LangGraph career agent, allowlisted tools, prompts, truthfulness evaluators
-supabase/        PostgreSQL migrations (0001–0013) + RLS policies + Realtime publication
-infrastructure/  Local runner and smoke scripts
+supabase/        PostgreSQL migrations (0001–0016) + RLS policies + Realtime publication
+infrastructure/  Local runner, smoke tests, AI dataset/ingestion/evaluation scripts
 docs/            Architecture, schema, API, and security documentation
 packages/        Workspace packages
 ```
@@ -159,11 +178,16 @@ pnpm --filter web test
 pnpm --filter web typecheck
 pnpm --filter web lint
 pnpm --filter web build
+# AI dataset audit, RAG ingestion & evaluation (optional)
+uv run python infrastructure/scripts/prepare_and_audit_ai_dataset.py
+uv run python infrastructure/scripts/ingest_mastry_ai_playbooks.py
+uv run python infrastructure/scripts/eval_mastry_ai.py
 ```
 
 ---
 
 ## Security Notes
-- Never commit `.env`, `.env.local`, service/secret keys, or local token files — all are excluded by `.gitignore`.
+- Never commit `.env`, `.env.local`, service/secret keys, local datasets (`data/`), or token files — all are excluded by `.gitignore`.
 - Recruiter accounts must use verified official organization email domains.
 - Private WebSocket topics (`user:*`, `org:*`, `dm:*`, `admin:queues`, private `channel:*`) enforce server-side JWT and database authorization before subscription.
+- All AI memory items, learning progress, practice tests, cover letters, and tool execution logs enforce owner-isolated Row-Level Security and server-side RBAC.

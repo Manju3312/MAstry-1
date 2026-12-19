@@ -21,6 +21,7 @@ from app.api.v1 import (
     admin,
     agent,
     ai,
+    ai_suite,
     applications,
     auth,
     billing,
@@ -133,6 +134,7 @@ for router in (
     admin.router,
     billing.router,
     realtime.router,
+    ai_suite.router,
     ai.router,
     ai.admin_router,
 ):

@@ -98,7 +98,7 @@ export default function JobsPage() {
           </p>
         </div>
         <Link
-          href="/ai?prompt=Match%20my%20resume%20to%20the%20best%20verified%20jobs%20currently%20open"
+          href="/ai?agent=job-matching&prompt=Match%20my%20resume%20to%20the%20best%20verified%20jobs%20currently%20open"
           className="mastry-ribbon-gradient inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm"
         >
           <Sparkles className="h-4 w-4" />

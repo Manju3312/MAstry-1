@@ -398,7 +398,7 @@ export default function RecruiterHubPage() {
             Community
           </Link>
           <Link
-            href="/ai?prompt=Summarize%20my%20organization%20hiring%20pipeline%20and%20suggest%20next%20steps"
+            href="/ai?agent=hiring-insights&prompt=Summarize%20my%20organization%20hiring%20pipeline%20and%20suggest%20next%20steps"
             className="mastry-ribbon-gradient inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white"
           >
             <Sparkles className="h-4 w-4" />
@@ -547,7 +547,7 @@ export default function RecruiterHubPage() {
               </p>
             </div>
             <Link
-              href="/ai?prompt=Draft%20a%20clear%20job%20description%20with%20responsibilities%20and%20skills%20for%20our%20open%20role"
+              href="/ai?agent=jd-assistant&prompt=Draft%20a%20clear%20job%20description%20with%20responsibilities%20and%20skills%20for%20our%20open%20role"
               className="inline-flex items-center gap-1.5 text-xs font-bold text-[#079BEA] hover:underline"
             >
               <Sparkles className="h-3.5 w-3.5" /> Draft JD with MAstry AI

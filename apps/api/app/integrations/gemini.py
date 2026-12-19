@@ -25,7 +25,26 @@ _FALLBACK_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-flash-lite-latest",
     "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
 ]
+
+# Approximate per-1M token pricing (USD) for internal observability & cost monitoring.
+_MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
+    "gemini-3.5-flash-lite": (0.10, 0.40),
+    "gemini-flash-lite-latest": (0.10, 0.40),
+    "gemini-3.1-flash-lite": (0.10, 0.40),
+    "gemini-2.5-flash-lite": (0.10, 0.40),
+    "gemini-2.5-flash": (0.30, 2.50),
+    "gemini-3.5-flash": (0.30, 2.50),
+    "gemini-2.5-pro": (1.25, 10.00),
+}
+
+
+def estimate_cost_usd(model: str | None, prompt_tokens: int, completion_tokens: int) -> float:
+    """Estimate USD cost for a Gemini request (for observability dashboards)."""
+    in_rate, out_rate = _MODEL_PRICING_PER_1M.get((model or "").strip().lower(), (0.15, 0.60))
+    cost = (max(0, prompt_tokens) / 1_000_000.0) * in_rate + (max(0, completion_tokens) / 1_000_000.0) * out_rate
+    return round(cost, 6)
 
 
 @dataclass
@@ -268,6 +287,73 @@ def gemini_embed(texts: list[str], *, timeout: float = 30.0) -> list[list[float]
         logger.warning("Gemini batch embedding failed; falling back to per-text: %s", exc)
 
     return [embed_one(text) for text in texts]
+
+
+def gemini_request_tool_calls(
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    function_declarations: list[dict[str, Any]],
+    history: list[dict[str, str]] | None = None,
+    tool_exchanges: list[dict[str, Any]] | None = None,
+    timeout: float = 18.0,
+) -> tuple[list[dict[str, Any]], str]:
+    """Ask Gemini using native functionDeclarations whether to call tools.
+
+    Returns (tool_calls, model_name), where each tool_call is
+    {"name": str, "args": dict}. Returns ([], model) if no tool is needed
+    or if native function calling is unavailable.
+    """
+    if not gemini_configured() or not function_declarations:
+        return [], ""
+
+    contents: list[dict[str, Any]] = []
+    for msg in (history or [])[-8:]:
+        role = "model" if msg.get("role") == "assistant" else "user"
+        contents.append({"role": role, "parts": [{"text": msg.get("content", "")[:800]}]})
+    contents.append({"role": "user", "parts": [{"text": user_prompt}]})
+    for ex in (tool_exchanges or []):
+        contents.append({
+            "role": "model",
+            "parts": [{"functionCall": {"name": ex["name"], "args": ex.get("args") or {}}}],
+        })
+        contents.append({
+            "role": "user",
+            "parts": [{"functionResponse": {"name": ex["name"], "response": {"result": ex.get("result") or {}}}}],
+        })
+
+    payload: dict[str, Any] = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "tools": [{"functionDeclarations": function_declarations}],
+        "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
+        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 512},
+    }
+    headers = {"x-goog-api-key": settings.gemini_api_key, "Content-Type": "application/json"}
+
+    for model in _candidate_models():
+        try:
+            resp = httpx.post(
+                f"{_BASE}/{model}:generateContent",
+                headers=headers,
+                json=payload,
+                timeout=timeout,
+            )
+            if resp.status_code in {400, 403, 404, 429, 503}:
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+            calls: list[dict[str, Any]] = []
+            for part in parts:
+                fc = part.get("functionCall")
+                if isinstance(fc, dict) and fc.get("name"):
+                    calls.append({"name": str(fc["name"]), "args": fc.get("args") if isinstance(fc.get("args"), dict) else {}})
+            return calls, model
+        except httpx.HTTPError as exc:
+            logger.warning("Gemini native function calling failed for %s: %s", model, exc)
+            continue
+    return [], ""
 
 
 def gemini_embed_query(text: str) -> list[float] | None:

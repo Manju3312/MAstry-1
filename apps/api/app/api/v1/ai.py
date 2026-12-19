@@ -15,13 +15,16 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user, require_roles
 from app.core.database import get_db
+from app.integrations.gemini import estimate_cost_usd
 from app.integrations.supabase_client import create_signed_private_url
 from app.models.entities import (
     AIConversation,
+    AIEvaluationRecord,
     AIFeedback,
     AIKnowledgeChunk,
     AIKnowledgeDocument,
     AIMessage,
+    AIToolExecutionLog,
     AIUsageLog,
     AuditLog,
     Profile,
@@ -33,13 +36,38 @@ router = APIRouter(prefix="/ai", tags=["ai"])
 admin_router = APIRouter(prefix="/admin/ai", tags=["admin-ai"])
 
 MAX_KNOWLEDGE_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
-ALLOWED_KNOWLEDGE_EXT = {".txt", ".md", ".markdown", ".csv", ".json", ".pdf", ".docx", ".html", ".htm"}
+ALLOWED_KNOWLEDGE_EXT = {".txt", ".md", ".markdown", ".csv", ".json", ".pdf", ".docx", ".pptx", ".html", ".htm"}
 KNOWLEDGE_BUCKET = "ai-knowledge"
 _CONTENT_TYPES = {
-    ".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".txt": "text/plain", ".md": "text/markdown", ".markdown": "text/markdown",
     ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".htm": "text/html",
 }
+
+
+def _extract_pptx_text(raw: bytes, max_slides: int = 40) -> str:
+    """Safely extract slide text from a PPTX zip archive using stdlib XML parsing."""
+    import io
+    import zipfile
+    import xml.etree.ElementTree as ET
+
+    slides_out: list[str] = []
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        slide_names = sorted(
+            (n for n in zf.namelist() if re.match(r"^ppt/slides/slide\d+\.xml$", n)),
+            key=lambda n: int(re.search(r"(\d+)", n).group(1)),  # type: ignore[union-attr]
+        )[:max_slides]
+        for idx, name in enumerate(slide_names, start=1):
+            xml_bytes = zf.read(name)
+            if len(xml_bytes) > 2 * 1024 * 1024:
+                continue
+            root = ET.fromstring(xml_bytes)
+            texts = [el.text.strip() for el in root.iter() if el.tag.endswith("}t") and el.text and el.text.strip()]
+            if texts:
+                slides_out.append(f"## Slide {idx}\n" + " ".join(texts))
+    return "\n\n".join(slides_out)
 
 
 def _extract_document_text(filename: str, raw: bytes) -> str:
@@ -53,6 +81,8 @@ def _extract_document_text(filename: str, raw: bytes) -> str:
         import docx
         document = docx.Document(__import__("io").BytesIO(raw))
         return "\n".join(p.text for p in document.paragraphs if p.text.strip())
+    if ext == ".pptx":
+        return _extract_pptx_text(raw)
     if ext in {".html", ".htm"}:
         import re as _re
         t = raw.decode("utf-8", errors="replace")
@@ -116,6 +146,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
     assistant_context: str | None = Field(default=None, max_length=60)
+    agent_id: str | None = Field(default=None, max_length=60)
 
 
 class FeedbackRequest(BaseModel):
@@ -133,7 +164,10 @@ def _own_conversation(db: Session, conv_id: str, user: Profile) -> AIConversatio
 @router.post("/chat")
 def ai_chat(payload: ChatRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return orchestrate_chat(db, user, payload.message.strip(), payload.conversation_id, payload.assistant_context)
+        return orchestrate_chat(
+            db, user, payload.message.strip(), payload.conversation_id,
+            payload.assistant_context, agent_id=payload.agent_id,
+        )
     except PermissionError as exc:
         raise HTTPException(429, str(exc)) from exc
     except ValueError as exc:
@@ -149,6 +183,7 @@ def ai_chat_stream(payload: ChatRequest, user: Profile = Depends(get_current_use
         for ev in ai_assistant.stream_chat(
             db, user, payload.message.strip(), payload.conversation_id,
             payload.assistant_context, request_id=__import__("uuid").uuid4().hex,
+            agent_id=payload.agent_id,
         ):
             yield f"data: {json.dumps(ev)}\n\n"
 
@@ -212,11 +247,38 @@ def submit_feedback(payload: FeedbackRequest, message_id: str, user: Profile = D
 def my_usage(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     since = datetime.now(timezone.utc) - timedelta(days=30)
     rows = db.query(AIUsageLog).filter(AIUsageLog.user_id == user.id, AIUsageLog.created_at >= since).all()
+    est_cost = sum(estimate_cost_usd(r.model, r.prompt_tokens, r.completion_tokens) for r in rows)
     return {
         "messages_30d": len(rows),
         "tokens_30d": sum(r.prompt_tokens + r.completion_tokens for r in rows),
         "errors_30d": sum(1 for r in rows if r.status != "ok"),
+        "estimated_cost_usd_30d": round(est_cost, 6),
     }
+
+
+@router.get("/tool-logs")
+def my_tool_logs(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Owner-isolated audit log of controlled AI tool executions."""
+    rows = (
+        db.query(AIToolExecutionLog)
+        .filter_by(user_id=user.id)
+        .order_by(AIToolExecutionLog.created_at.desc())
+        .limit(30)
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "conversation_id": r.conversation_id,
+            "agent_id": r.agent_id,
+            "tool_name": r.tool_name,
+            "status": r.status,
+            "latency_ms": r.latency_ms,
+            "error": r.error,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]
 
 
 # ----------------------------- Admin knowledge centre -----------------------------
@@ -489,14 +551,20 @@ def ai_analytics(admin: Profile = Depends(require_roles("admin")), db: Session =
     kb_ready = db.query(func.count(AIKnowledgeDocument.id)).filter(AIKnowledgeDocument.status != "archived", AIKnowledgeDocument.processing_status == "ready").scalar() or 0
     kb_pending = db.query(func.count(AIKnowledgeDocument.id)).filter(AIKnowledgeDocument.status != "archived", AIKnowledgeDocument.processing_status != "ready").scalar() or 0
     chunks_total = db.query(func.count(AIKnowledgeChunk.id)).scalar() or 0
+    tool_logs = db.query(AIToolExecutionLog).filter(AIToolExecutionLog.created_at >= since).all()
+    est_cost = sum(estimate_cost_usd(l.model, l.prompt_tokens, l.completion_tokens) for l in logs)
+    latest_eval = db.query(AIEvaluationRecord).order_by(AIEvaluationRecord.created_at.desc()).first()
     return {
         "conversations_total": convs,
         "assistant_messages_total": msgs,
         "active_users_30d": len({l.user_id for l in logs if l.user_id}),
         "messages_30d": len(logs),
         "tokens_30d": sum(l.prompt_tokens + l.completion_tokens for l in logs),
+        "estimated_cost_usd_30d": round(est_cost, 6),
         "errors_30d": sum(1 for l in logs if l.status != "ok"),
         "avg_latency_ms_30d": int(sum(l.latency_ms for l in logs) / len(logs)) if logs else 0,
+        "tool_calls_30d": len(tool_logs),
+        "tool_errors_30d": sum(1 for t in tool_logs if t.status != "ok"),
         "feedback_total": len(fb),
         "feedback_positive": up,
         "feedback_negative": len(fb) - up,
@@ -506,4 +574,18 @@ def ai_analytics(admin: Profile = Depends(require_roles("admin")), db: Session =
         "knowledge_docs_ready": kb_ready,
         "knowledge_docs_pending": kb_pending,
         "knowledge_chunks_total": chunks_total,
+        "latest_evaluation": (
+            {
+                "run_label": latest_eval.run_label,
+                "dataset_version": latest_eval.dataset_version,
+                "model": latest_eval.model,
+                "rag_hit_rate": float(latest_eval.rag_hit_rate) if latest_eval.rag_hit_rate is not None else None,
+                "safety_pass_rate": float(latest_eval.safety_pass_rate) if latest_eval.safety_pass_rate is not None else None,
+                "judge_avg_score": float(latest_eval.judge_avg_score) if latest_eval.judge_avg_score is not None else None,
+                "router_accuracy": float(latest_eval.router_accuracy) if latest_eval.router_accuracy is not None else None,
+                "created_at": latest_eval.created_at.isoformat() if latest_eval.created_at else None,
+            }
+            if latest_eval
+            else None
+        ),
     }

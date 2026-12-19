@@ -331,7 +331,10 @@ export interface AIMessageItem {
     category: string;
     page?: number | null;
     section?: string | null;
+    similarity?: number;
+    version?: number;
   }>;
+  tools_used?: string[];
   model?: string | null;
   created_at?: string | null;
 }
@@ -395,9 +398,78 @@ export async function apiFetch<T>(
   return (await res.json()) as T;
 }
 
+export interface SpecialistAgentItem {
+  id: string;
+  name: string;
+  group: string;
+  description: string;
+  quick_prompts: string[];
+}
+
+export interface AIMemoryItem {
+  id: string;
+  category: string;
+  memory_key: string;
+  memory_value: string;
+  provenance: "verified" | "user_stated" | "inferred";
+  is_active: boolean;
+  updated_at?: string | null;
+}
+
+export interface AILearningItem {
+  id: string;
+  subject: string;
+  topic: string;
+  mode: string;
+  mastery_percent: number;
+  completed_lessons: string[];
+  weak_areas: string[];
+  last_studied_at?: string | null;
+}
+
+export interface AIPracticeTestItem {
+  id: string;
+  subject: string;
+  topic: string;
+  exam_pattern: string;
+  difficulty: string;
+  questions: Array<{
+    id: string;
+    question: string;
+    type?: string;
+    options?: string[];
+    correct_answer?: string;
+    explanation?: string;
+  }>;
+  answers: Record<string, string>;
+  evaluation?: {
+    correct?: number;
+    total?: number;
+    weak_areas?: string[];
+    items?: Array<{ id: string; given: string; correct_answer: string; is_correct: boolean; explanation: string }>;
+  };
+  score?: number | null;
+  status: string;
+  created_at?: string | null;
+}
+
+export interface AICoverLetterItem {
+  id: string;
+  job_id?: string | null;
+  resume_id?: string | null;
+  company_name: string;
+  job_title: string;
+  content_markdown: string;
+  status: string;
+  updated_at?: string | null;
+}
+
 export interface StreamAIEvent {
   type: "message_start" | "tool_started" | "tool_result" | "source" | "text_delta" | "message_complete" | "error";
+  request_id?: string;
   conversation_id?: string;
+  agent_id?: string;
+  agent_name?: string;
   tool?: string;
   delta?: string;
   error?: string;
@@ -405,19 +477,24 @@ export interface StreamAIEvent {
   result?: {
     conversation_id: string;
     conversation_title: string;
+    agent_id?: string;
+    agent_name?: string;
     message: AIMessageItem;
     tool_used?: string | null;
+    tools_used?: string[];
   };
 }
 
 export async function streamUnifiedAiChat(
-  payload: { message: string; conversation_id?: string | null },
-  onEvent: (event: StreamAIEvent) => void
+  payload: { message: string; conversation_id?: string | null; agent_id?: string | null },
+  onEvent: (event: StreamAIEvent) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   const token = getStoredToken();
   const res = await fetch(`${API_V1}/ai/chat/stream`, {
     method: "POST",
     credentials: "include",
+    signal,
     headers: {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
@@ -426,6 +503,7 @@ export async function streamUnifiedAiChat(
     body: JSON.stringify({
       message: payload.message,
       conversation_id: payload.conversation_id || null,
+      agent_id: payload.agent_id || "orchestrator",
     }),
   });
 
