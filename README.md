@@ -69,13 +69,13 @@ MAstry delivers live updates without polling delays through two complementary re
 |---|---|
 | Frontend | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, Lucide Icons |
 | Backend | FastAPI, SQLAlchemy 2.0, Pydantic v2, slowapi rate limiting, Uvicorn WebSockets |
-| Database | PostgreSQL on **Supabase** with Row-Level Security & pgvector HNSW (`supabase/migrations/0001`–`0013`) |
+| Database | PostgreSQL on **Supabase** with Row-Level Security & pgvector HNSW (`supabase/migrations/0001`–`0014` plus timestamped production migrations) |
 | Realtime | FastAPI WebSocket Hub (`WS /api/v1/ws`) + **Supabase Realtime** (`supabase_realtime`) |
 | Auth | Supabase Auth + MAstry JWT sessions + Email OTP verification |
 | Storage | Supabase Storage (private buckets including `resumes` with signed URL downloads) |
 | Email | SMTP (STARTTLS) or Resend HTTPS API (`email_logs` tracking, idempotency, retries) |
 | AI | Google Gemini (`gemini-3.5-flash-lite` primary with fallbacks + `gemini-embedding-001` 768-dim embeddings), LangGraph career agent (`ai/`) |
-| Testing & Tooling | pnpm workspaces, uv, pytest, Vitest, ESLint, TypeScript |
+| Testing & Tooling | pnpm, uv, pytest, Vitest, ESLint, TypeScript |
 
 ---
 
@@ -90,7 +90,6 @@ ai/              LangGraph career agent, allowlisted tools, prompts, truthfulnes
 supabase/        Versioned PostgreSQL migrations + RLS policies + Realtime publication
 infrastructure/  Local runner and smoke scripts
 docs/            Architecture, schema, API, and security documentation
-packages/        Workspace packages
 ```
 
 ---
@@ -129,7 +128,7 @@ pnpm --filter web start
 - Frontend: `http://localhost:3001`
 - Backend API Docs: `http://localhost:8000/docs`
 - Health Check: `http://localhost:8000/health`
-- WebSocket Endpoint: `ws://localhost:8001/api/v1/ws`
+- WebSocket Endpoint: `ws://localhost:8000/api/v1/ws`
 
 ---
 
