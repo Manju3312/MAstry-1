@@ -40,7 +40,7 @@ services:
     plan: starter
     rootDir: .
     buildCommand: pip install uv && uv sync --frozen
-    startCommand: uv run --directory apps/api celery -A apps.worker.main.celery_app worker --loglevel=info
+    startCommand: uv run celery -A apps.worker.main:celery worker --loglevel=info
     envVars:
       - key: APP_ENV
         value: production
