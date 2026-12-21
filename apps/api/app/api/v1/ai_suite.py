@@ -60,68 +60,68 @@ class MemoryCreateRequest(BaseModel):
     memory_key: str = Field(min_length=2, max_length=160)
     memory_value: str = Field(min_length=1, max_length=2000)
     provenance: str = "user_stated"
+    confidence: float = Field(default=0.90, ge=0.0, le=1.0)
+    expires_at: str | None = None
 
 
 class MemoryUpdateRequest(BaseModel):
     memory_value: str | None = Field(default=None, max_length=2000)
     category: str | None = Field(default=None, max_length=60)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    expires_at: str | None = None
     is_active: bool | None = None
 
 
+def _parse_optional_dt(raw: str | None) -> datetime | None:
+    if not raw or not raw.strip():
+        return None
+    val = raw.strip().replace("Z", "+00:00")
+    dt = datetime.fromisoformat(val)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
 def _serialize_memory(m: AIMemoryItem) -> dict[str, Any]:
-    return {
-        "id": m.id,
-        "category": m.category,
-        "memory_key": m.memory_key,
-        "memory_value": m.memory_value,
-        "provenance": m.provenance,
-        "is_active": m.is_active,
-        "updated_at": m.updated_at.isoformat() if m.updated_at else None,
-    }
+    from app.services.ai.memory_engine import serialize_memory
+    return serialize_memory(m)
 
 
 @router.get("/memory")
 def list_memory(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.query(AIMemoryItem).filter_by(user_id=user.id).order_by(AIMemoryItem.updated_at.desc()).all()
+    from app.services.ai.memory_engine import list_active_memories
+    rows = list_active_memories(db, user.id, limit=50)
+    db.commit()
     return [_serialize_memory(r) for r in rows]
 
 
 @router.post("/memory", status_code=201)
 def create_memory(payload: MemoryCreateRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    from sqlalchemy import func
-    prov = payload.provenance if payload.provenance in {"verified", "user_stated", "inferred"} else "user_stated"
-    clean_key = payload.memory_key.strip()
-    clean_val = payload.memory_value.strip()
-    clean_cat = payload.category.strip() or "goal"
-    existing = (
-        db.query(AIMemoryItem)
-        .filter(
-            AIMemoryItem.user_id == user.id,
-            AIMemoryItem.is_active.is_(True),
-            func.lower(AIMemoryItem.memory_key) == clean_key.lower(),
-        )
-        .first()
+    from app.services.ai.memory_engine import upsert_memory
+    try:
+        exp = _parse_optional_dt(payload.expires_at)
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid expires_at ISO timestamp.") from exc
+    row = upsert_memory(
+        db,
+        user.id,
+        category=payload.category,
+        memory_key=payload.memory_key,
+        memory_value=payload.memory_value,
+        provenance=payload.provenance,
+        confidence=payload.confidence,
+        expires_at=exp,
     )
-    if existing:
-        existing.memory_key = clean_key
-        existing.memory_value = clean_val
-        existing.category = clean_cat
-        existing.provenance = prov
-        existing.updated_at = datetime.now(timezone.utc)
-        row = existing
-    else:
-        row = AIMemoryItem(
-            user_id=user.id,
-            category=clean_cat,
-            memory_key=clean_key,
-            memory_value=clean_val,
-            provenance=prov,
-            is_active=True,
-        )
-        db.add(row)
     db.commit()
     db.refresh(row)
     return _serialize_memory(row)
+
+
+@router.post("/memory/consolidate")
+def consolidate_memory(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.services.ai.memory_engine import consolidate_duplicates, expire_stale_memories
+    expired = expire_stale_memories(db, user.id)
+    merged = consolidate_duplicates(db, user.id)
+    db.commit()
+    return {"expired": expired, "deduplicated": merged}
 
 
 @router.patch("/memory/{memory_id}")
@@ -132,7 +132,15 @@ def update_memory(memory_id: str, payload: MemoryUpdateRequest, user: Profile = 
     if payload.memory_value is not None:
         row.memory_value = payload.memory_value.strip()
     if payload.category is not None:
-        row.category = payload.category.strip()
+        from app.services.ai.memory_engine import normalize_category
+        row.category = normalize_category(payload.category)
+    if payload.confidence is not None:
+        row.confidence = min(payload.confidence, 0.75) if row.provenance == "inferred" else payload.confidence
+    if payload.expires_at is not None:
+        try:
+            row.expires_at = _parse_optional_dt(payload.expires_at)
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid expires_at ISO timestamp.") from exc
     if payload.is_active is not None:
         row.is_active = payload.is_active
     db.commit()

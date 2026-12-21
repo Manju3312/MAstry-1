@@ -147,6 +147,15 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None
     assistant_context: str | None = Field(default=None, max_length=60)
     agent_id: str | None = Field(default=None, max_length=60)
+    request_id: str | None = Field(default=None, max_length=80)
+
+
+class CancelRequest(BaseModel):
+    request_id: str = Field(min_length=4, max_length=80)
+
+
+class EditMessageRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
 
 
 class FeedbackRequest(BaseModel):
@@ -167,6 +176,7 @@ def ai_chat(payload: ChatRequest, user: Profile = Depends(get_current_user), db:
         return orchestrate_chat(
             db, user, payload.message.strip(), payload.conversation_id,
             payload.assistant_context, agent_id=payload.agent_id,
+            request_id=payload.request_id,
         )
     except PermissionError as exc:
         raise HTTPException(429, str(exc)) from exc
@@ -179,15 +189,25 @@ def ai_chat(payload: ChatRequest, user: Profile = Depends(get_current_user), db:
 @router.post("/chat/stream")
 def ai_chat_stream(payload: ChatRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     """Server-Sent Events stream of typed assistant events (see stream_chat)."""
+    req_id = payload.request_id or __import__("uuid").uuid4().hex
+
     def events():
         for ev in ai_assistant.stream_chat(
             db, user, payload.message.strip(), payload.conversation_id,
-            payload.assistant_context, request_id=__import__("uuid").uuid4().hex,
+            payload.assistant_context, request_id=req_id,
             agent_id=payload.agent_id,
         ):
             yield f"data: {json.dumps(ev)}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.post("/chat/cancel")
+def cancel_chat_generation(payload: CancelRequest, user: Profile = Depends(get_current_user)):
+    """Propagate stop/cancel signal to an in-flight streaming generation."""
+    from app.services.ai.model_gateway import model_gateway
+    cancelled = model_gateway.cancel(payload.request_id)
+    return {"request_id": payload.request_id, "cancelled": cancelled}
 
 
 @router.get("/contexts")
@@ -203,21 +223,55 @@ def list_contexts(user: Profile = Depends(get_current_user), db: Session = Depen
 
 
 @router.get("/conversations")
-def list_conversations(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = (
-        db.query(AIConversation)
-        .filter_by(user_id=user.id, status="active")
-        .order_by(AIConversation.updated_at.desc())
-        .limit(50)
-        .all()
-    )
-    return [serialize_conversation(db, c) for c in rows]
+def list_conversations(
+    q: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.ai.conversation_engine import list_conversations as _list_convs
+    return _list_convs(db, user, query=q, limit=limit, offset=offset)
 
 
 @router.get("/conversations/{conv_id}")
 def get_conversation(conv_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     conv = _own_conversation(db, conv_id, user)
     return serialize_conversation(db, conv, include_messages=True)
+
+
+@router.get("/conversations/{conv_id}/messages")
+def get_conversation_messages(
+    conv_id: str,
+    limit: int = 50,
+    offset: int = 0,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.ai.conversation_engine import get_messages_page
+    conv = _own_conversation(db, conv_id, user)
+    return get_messages_page(db, conv, limit=limit, offset=offset)
+
+
+@router.post("/conversations/{conv_id}/messages/{message_id}/edit")
+def edit_and_branch_message(
+    conv_id: str,
+    message_id: str,
+    payload: EditMessageRequest,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create an edited branch from a prior user message inside the same conversation."""
+    from app.services.ai.conversation_engine import mark_edited_branch
+    from app.services.ai.response_processor import serialize_message
+    conv = _own_conversation(db, conv_id, user)
+    try:
+        edited = mark_edited_branch(db, conv, message_id, payload.content)
+        db.commit()
+        db.refresh(edited)
+        return serialize_message(edited)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.delete("/conversations/{conv_id}")
@@ -245,15 +299,8 @@ def submit_feedback(payload: FeedbackRequest, message_id: str, user: Profile = D
 
 @router.get("/usage")
 def my_usage(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    since = datetime.now(timezone.utc) - timedelta(days=30)
-    rows = db.query(AIUsageLog).filter(AIUsageLog.user_id == user.id, AIUsageLog.created_at >= since).all()
-    est_cost = sum(estimate_cost_usd(r.model, r.prompt_tokens, r.completion_tokens) for r in rows)
-    return {
-        "messages_30d": len(rows),
-        "tokens_30d": sum(r.prompt_tokens + r.completion_tokens for r in rows),
-        "errors_30d": sum(1 for r in rows if r.status != "ok"),
-        "estimated_cost_usd_30d": round(est_cost, 6),
-    }
+    from app.services.ai.usage_manager import summarize_user_usage
+    return summarize_user_usage(db, user.id, days=30)
 
 
 @router.get("/tool-logs")

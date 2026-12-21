@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   BookOpen,
   Brain,
@@ -24,6 +24,7 @@ import {
   getStoredToken,
   type JobItem,
   type ResumeItem,
+  type ResumeTemplateItem,
   type ResumeVersionItem,
 } from "@/lib/api";
 
@@ -70,6 +71,10 @@ export function AiWorkspaceTools({
   const [tailoring, setTailoring] = useState(false);
   const [autoApplying, setAutoApplying] = useState(false);
   const [tailored, setTailored] = useState<ResumeVersionItem | null>(null);
+  const [templates, setTemplates] = useState<ResumeTemplateItem[]>([]);
+  const [selectedTemplate, setSelectedTemplate] = useState<string>("mastry-classic");
+  const [htmlPreview, setHtmlPreview] = useState<string>("");
+  const [loadingPreview, setLoadingPreview] = useState(false);
   const [pendingPreview, setPendingPreview] = useState<{
     approval_id: string;
     job_id: string;
@@ -129,17 +134,70 @@ export function AiWorkspaceTools({
     }
   }
 
+  useEffect(() => {
+    if (activeTab !== "resumes") return;
+    let active = true;
+    apiFetch<{ templates: ResumeTemplateItem[] }>("/resumes/templates", { skipAuth: true })
+      .then((res) => {
+        if (active && res.templates?.length) setTemplates(res.templates);
+      })
+      .catch(() => {
+        // leave default template selected
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
+
+  async function loadHtmlPreview(versionId: string, tplId: string) {
+    setLoadingPreview(true);
+    try {
+      const token = getStoredToken();
+      const res = await fetch(
+        `${API_V1}/resumes/versions/${versionId}/render?template=${encodeURIComponent(tplId)}`,
+        {
+          credentials: "include",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }
+      );
+      if (!res.ok) throw new Error(`Preview failed (${res.status})`);
+      setHtmlPreview(await res.text());
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not render HTML template preview.");
+    } finally {
+      setLoadingPreview(false);
+    }
+  }
+
+  async function consolidateMemories() {
+    try {
+      const res = await apiFetch<{ expired: number; deduplicated: number }>("/ai/memory/consolidate", {
+        method: "POST",
+      });
+      onNotice(`Memory cleaned: ${res.expired} expired, ${res.deduplicated} duplicate(s) merged.`);
+      await onRefreshAll();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not consolidate memory.");
+    }
+  }
+
   async function runTailor() {
     if (!selectedJobId) return onError("Select a verified job first.");
     setTailoring(true);
+    setHtmlPreview("");
     try {
       const def = resumes.find((r) => r.is_default) || resumes[0];
       const v = await apiFetch<ResumeVersionItem>("/resumes/tailor", {
         method: "POST",
-        body: JSON.stringify({ job_id: selectedJobId, resume_id: def?.id || null }),
+        body: JSON.stringify({
+          job_id: selectedJobId,
+          resume_id: def?.id || null,
+          template_name: selectedTemplate,
+        }),
       });
       setTailored(v);
-      onNotice(`Tailored resume ready (ATS ${v.ats_score}/100).`);
+      onNotice(`Tailored resume ready (${selectedTemplate}, ATS ${v.ats_score}/100).`);
+      void loadHtmlPreview(v.id, selectedTemplate);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Tailoring failed.");
     } finally {
@@ -341,6 +399,42 @@ export function AiWorkspaceTools({
               </option>
             ))}
           </select>
+          {templates.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#061A48]">
+                Choose Resume Template ({templates.length} ATS-Safe Designs)
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {templates.map((tpl) => {
+                  const active = selectedTemplate === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTemplate(tpl.id);
+                        if (tailored) void loadHtmlPreview(tailored.id, tpl.id);
+                      }}
+                      className={`rounded-2xl border p-3 text-left transition ${
+                        active
+                          ? "border-[#075BCC] bg-[#EFF7FF] shadow-xs"
+                          : "border-[#DCE6F5] bg-[#F8FAFE] hover:border-[#075BCC]/50"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: tpl.accent }} />
+                        <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#075BCC]">
+                          {tpl.ats_rating}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-xs font-bold text-[#061A48]">{tpl.name}</p>
+                      <p className="text-[10px] text-[#5A6B8C] mt-0.5">{tpl.best_for}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -431,13 +525,38 @@ export function AiWorkspaceTools({
               <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl bg-white p-3 font-sans text-xs text-[#2C3B59]">
                 {tailored.content_markdown}
               </pre>
-              <button
-                type="button"
-                onClick={() => void downloadAuthFile(`/resumes/versions/${tailored.id}/download`, "tailored-resume.md")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#075BCC]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#075BCC]"
-              >
-                <Download className="h-3.5 w-3.5" /> Download Markdown
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadAuthFile(
+                      `/resumes/versions/${tailored.id}/download?format=html&template=${encodeURIComponent(selectedTemplate)}`,
+                      `tailored-resume-${selectedTemplate}.html`
+                    )
+                  }
+                  className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download Printable HTML / PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void downloadAuthFile(`/resumes/versions/${tailored.id}/download?format=md`, "tailored-resume.md")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#075BCC]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#075BCC]"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download Markdown
+                </button>
+              </div>
+              {loadingPreview && (
+                <p className="text-[11px] text-[#5A6B8C]">Rendering template preview...</p>
+              )}
+              {htmlPreview && (
+                <iframe
+                  title="Resume Template Preview"
+                  sandbox=""
+                  srcDoc={htmlPreview}
+                  className="h-[460px] w-full rounded-xl border border-[#DCE6F5] bg-white"
+                />
+              )}
             </div>
           )}
         </div>
@@ -678,17 +797,43 @@ export function AiWorkspaceTools({
             <input required value={memKey} onChange={(e) => setMemKey(e.target.value)} placeholder="Key (e.g. Target Role)" className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2 text-xs" />
             <input required value={memVal} onChange={(e) => setMemVal(e.target.value)} placeholder="Value (e.g. Backend AI Engineer)" className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2 text-xs" />
           </div>
-          <button type="submit" className="mastry-ribbon-gradient inline-flex items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold text-white">
-            <Plus className="h-3.5 w-3.5" /> Save Memory
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="mastry-ribbon-gradient inline-flex items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold text-white">
+              <Plus className="h-3.5 w-3.5" /> Save Memory
+            </button>
+            <button
+              type="button"
+              onClick={() => void consolidateMemories()}
+              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2 text-xs font-bold text-[#075BCC] hover:bg-[#EFF7FF]"
+            >
+              Consolidate &amp; Expire Stale
+            </button>
+          </div>
         </form>
         <div className="space-y-2">
           {memories.map((m) => (
             <div key={m.id} className="flex items-center justify-between gap-3 rounded-2xl border border-[#DCE6F5] bg-white px-4 py-3 text-xs">
-              <div>
-                <span className="rounded bg-[#EFF7FF] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#075BCC]">{m.category}</span>
-                <strong className="ml-2 text-[#061A48]">{m.memory_key}:</strong>{" "}
-                <span className="text-[#2C3B59]">{m.memory_value}</span>
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded bg-[#EFF7FF] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#075BCC]">{m.category}</span>
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                    {m.provenance}
+                  </span>
+                  {typeof m.confidence === "number" && (
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-emerald-700">
+                      {Math.round(m.confidence * 100)}%
+                    </span>
+                  )}
+                  {m.expires_at && (
+                    <span className="text-[10px] text-[#5A6B8C]">
+                      Expires {new Date(m.expires_at).toLocaleDateString()}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <strong className="text-[#061A48]">{m.memory_key}:</strong>{" "}
+                  <span className="text-[#2C3B59]">{m.memory_value}</span>
+                </div>
               </div>
               <button type="button" onClick={() => void deleteMemory(m.id)} className="text-[#5A6B8C] hover:text-red-600">
                 <Trash2 className="h-3.5 w-3.5" />

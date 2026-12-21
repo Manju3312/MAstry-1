@@ -261,12 +261,15 @@ def build_tailored_resume_version(
         {"section": "Source Preservation", "change": f"All facts preserved from '{source_label}' without fabrication."},
     ] + llm_notes
 
+    from app.services.resume_templates import resolve_template_id
+    safe_template = resolve_template_id(template_name)
+
     version = ResumeVersion(
         user_id=user.id,
         resume_id=resume.id,
         job_id=job.id,
         title=f"{job.title} @ {company_name} — Tailored Resume",
-        template_name=template_name,
+        template_name=safe_template,
         content_markdown=content_md,
         tailored_summary=summary,
         ats_score=best_ats_score,

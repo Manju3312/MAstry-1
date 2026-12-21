@@ -69,12 +69,12 @@ MAstry delivers live updates without polling delays through two complementary re
 |---|---|
 | Frontend | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, Lucide Icons |
 | Backend | FastAPI, SQLAlchemy 2.0, Pydantic v2, slowapi rate limiting, Uvicorn WebSockets |
-| Database | PostgreSQL on **Supabase** with Row-Level Security & pgvector HNSW (`supabase/migrations/0001`–`0018`) |
+| Database | PostgreSQL on **Supabase** with Row-Level Security & pgvector HNSW (`supabase/migrations/0001`–`0020`) |
 | Realtime | FastAPI WebSocket Hub (`WS /api/v1/ws`) + **Supabase Realtime** (`supabase_realtime`) |
 | Auth | Supabase Auth + MAstry JWT sessions + Email OTP verification |
 | Storage | Supabase Storage (private buckets including `resumes` and `ai-knowledge` with signed URL downloads) |
 | Email | SMTP (STARTTLS) or Resend HTTPS API (`email_logs` tracking, idempotency, retries) |
-| AI | Google Gemini (`gemini-3.5-flash-lite` primary with fallbacks + native `functionDeclarations` tool calling + `gemini-embedding-001` 768-dim RAG), LangGraph career agent (`ai/`), Supabase `pgvector` (**14** published docs / **349** embedded chunks) |
+| AI | Google Gemini (`gemini-3.5-flash-lite` primary with fallbacks + native `functionDeclarations` tool calling + `gemini-embedding-001` 768-dim RAG), unified `app/services/ai/` orchestrator + 6-template Resume Studio, LangGraph career agent (`ai/`), Supabase `pgvector` (**15** published docs / **355** embedded chunks) |
 | Testing & Tooling | pnpm, uv, pytest (**39 passing**), Vitest (**3 passing**), ESLint, TypeScript |
 
 ---
@@ -106,7 +106,7 @@ apps/
   api/           FastAPI backend (REST v1, AI suite, WebSocket hub, SQLAlchemy models, Alembic)
   worker/        Optional background worker
 ai/              LangGraph career agent, allowlisted tools, prompts, truthfulness evaluators
-supabase/        PostgreSQL migrations (0001–0016) + RLS policies + Realtime publication
+supabase/        PostgreSQL migrations (0001–0020) + RLS policies + Realtime publication
 infrastructure/  Local runner, smoke tests, AI dataset/ingestion/evaluation scripts
 docs/            Architecture, schema, API, and security documentation
 ```

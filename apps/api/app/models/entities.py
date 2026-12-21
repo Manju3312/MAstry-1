@@ -898,6 +898,7 @@ class AIConversation(Base):
     title: Mapped[str] = mapped_column(String(220), default="New conversation")
     role_context: Mapped[str] = mapped_column(String(40), default="student")
     agent_id: Mapped[str] = mapped_column(Text, default="orchestrator", nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active|archived
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -905,9 +906,14 @@ class AIConversation(Base):
 
 class AIMessage(Base):
     __tablename__ = "ai_messages"
-    __table_args__ = (Index("ix_ai_msg_conv", "conversation_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_ai_msg_conv", "conversation_id", "created_at"),
+        CheckConstraint("status IN ('complete', 'incomplete', 'cancelled', 'error')", name="ai_messages_status_check"),
+    )
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     conversation_id: Mapped[str] = mapped_column(ForeignKey("ai_conversations.id", ondelete="CASCADE"), nullable=False)
+    parent_message_id: Mapped[str | None] = mapped_column(ForeignKey("ai_messages.id", ondelete="SET NULL"))
+    request_id: Mapped[str | None] = mapped_column(String(80))
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # user|assistant|system|tool
     agent_id: Mapped[str | None] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -916,6 +922,7 @@ class AIMessage(Base):
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="complete", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -958,8 +965,10 @@ class AIUsageLog(Base):
     user_id: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="SET NULL"))
     conversation_id: Mapped[str | None] = mapped_column(ForeignKey("ai_conversations.id", ondelete="SET NULL"))
     model: Mapped[str | None] = mapped_column(String(80))
+    task_type: Mapped[str | None] = mapped_column(String(40))
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), default=0.0)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="ok")  # ok|error|rate_limited
     error: Mapped[str | None] = mapped_column(Text)
@@ -991,6 +1000,7 @@ class AIMemoryItem(Base):
     __table_args__ = (
         Index("ix_ai_memory_user_active", "user_id", "is_active", desc("updated_at")),
         CheckConstraint("provenance IN ('verified', 'user_stated', 'inferred')", name="ai_memory_items_provenance_check"),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="ai_memory_items_confidence_check"),
     )
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
@@ -998,6 +1008,8 @@ class AIMemoryItem(Base):
     memory_key: Mapped[str] = mapped_column(Text, nullable=False)
     memory_value: Mapped[str] = mapped_column(Text, nullable=False)
     provenance: Mapped[str] = mapped_column(Text, default="user_stated", nullable=False)
+    confidence: Mapped[float] = mapped_column(Numeric(3, 2), default=0.90, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

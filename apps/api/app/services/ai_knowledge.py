@@ -120,6 +120,31 @@ def extract_sections(filename: str, raw: bytes) -> tuple[list[Section], list[str
             warnings.append("No readable text extracted from DOCX.")
         return sections, warnings
 
+    if ext == "pptx":
+        import io
+        import xml.etree.ElementTree as ET
+        import zipfile
+        try:
+            sections = []
+            with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                slide_names = sorted(
+                    (n for n in zf.namelist() if re.match(r"^ppt/slides/slide\d+\.xml$", n)),
+                    key=lambda n: int(re.search(r"(\d+)", n).group(1)),  # type: ignore[union-attr]
+                )[:60]
+                for idx, name in enumerate(slide_names, start=1):
+                    xml_bytes = zf.read(name)
+                    if len(xml_bytes) > 2 * 1024 * 1024:
+                        continue
+                    root = ET.fromstring(xml_bytes)
+                    texts = [el.text.strip() for el in root.iter() if el.tag.endswith("}t") and el.text and el.text.strip()]
+                    if texts:
+                        sections.append(Section(text=" ".join(texts), page=idx, section=f"Slide {idx}"))
+            if not sections:
+                warnings.append("No readable text extracted from PPTX slides.")
+            return sections, warnings
+        except Exception as exc:
+            return [], [f"Could not open PPTX: {exc}"]
+
     try:
         text_value = raw.decode("utf-8")
     except UnicodeDecodeError:

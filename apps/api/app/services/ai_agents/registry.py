@@ -471,7 +471,7 @@ SPECIALIST_AGENTS: dict[str, AgentSpec] = {
             "move candidate", "organization member", "candidate rejection", "record a candidate",
             "invite a recruiter",
         ),
-        preferred_tools=("get_my_org_jobs", "get_my_org_pipeline"),
+        preferred_tools=("get_my_org_jobs", "get_recruiter_pipeline"),
     ),
     "hiring-insights": AgentSpec(
         id="hiring-insights",

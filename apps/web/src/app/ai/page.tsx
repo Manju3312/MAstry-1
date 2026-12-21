@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Paperclip,
+  Pencil,
   RotateCcw,
   Search,
   Send,
@@ -49,6 +50,7 @@ import {
   type AIMemoryItem,
   type AIMessageItem,
   type AIPracticeTestItem,
+  type AIUsageSummary,
   API_V1,
   apiFetch,
   getStoredToken,
@@ -180,20 +182,26 @@ function MastryAiInner() {
 
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [usage, setUsage] = useState<AIUsageSummary | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState<string>("");
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string>("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const seqRef = useRef<number>(0);
   const abortRef = useRef<AbortController | null>(null);
+  const activeRequestIdRef = useRef<string | null>(null);
 
   const loadWorkspaceData = useCallback(async () => {
     if (!user) return;
     try {
-      const [agentRes, convList, memList, learnList, testList, jobsRes] = await Promise.all([
+      const [agentRes, convList, memList, learnList, testList, jobsRes, usageRes] = await Promise.all([
         apiFetch<{ agents: SpecialistAgentItem[] }>("/ai/agents").catch(() => ({ agents: [] })),
         apiFetch<AIConversationItem[]>("/ai/conversations").catch(() => []),
         apiFetch<AIMemoryItem[]>("/ai/memory").catch(() => []),
         apiFetch<AILearningItem[]>("/ai/learning").catch(() => []),
         apiFetch<AIPracticeTestItem[]>("/ai/practice-tests").catch(() => []),
         apiFetch<{ items: JobItem[] }>("/jobs?limit=30", { skipAuth: true }).catch(() => ({ items: [] })),
+        apiFetch<AIUsageSummary>("/ai/usage").catch(() => null),
       ]);
       setAgents(agentRes.agents || []);
       setConversations(convList || []);
@@ -201,6 +209,7 @@ function MastryAiInner() {
       setLearning(learnList || []);
       setTests(testList || []);
       setJobs(jobsRes.items || []);
+      setUsage(usageRes);
       if (!isRecruiter) {
         const [resList, runList, clList] = await Promise.all([
           apiFetch<ResumeItem[]>("/resumes").catch(() => []),
@@ -360,10 +369,13 @@ function MastryAiInner() {
     setActivityStatus("Thinking...");
     const controller = new AbortController();
     abortRef.current = controller;
+    const reqId = `req-${seqRef.current}-${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : "msg"}`;
+    activeRequestIdRef.current = reqId;
+    setLastFailedPrompt("");
 
     try {
       await streamUnifiedAiChat(
-        { message: promptText, conversation_id: activeConvId, agent_id: activeAgentId },
+        { message: promptText, conversation_id: activeConvId, agent_id: activeAgentId, request_id: reqId },
         (ev) => {
           if (ev.type === "message_start" && ev.conversation_id) {
             setActiveConvId(ev.conversation_id);
@@ -414,8 +426,13 @@ function MastryAiInner() {
             setActiveConvId(ev.result.conversation_id);
             setActiveTool(null);
             setActivityStatus("");
+          } else if (ev.type === "cancelled") {
+            setNotice("Generation cancelled.");
+            setActiveTool(null);
+            setActivityStatus("");
           } else if (ev.type === "error") {
             setError(ev.error || "MAstry AI encountered an error.");
+            setLastFailedPrompt(rawText);
             setActiveTool(null);
             setActivityStatus("");
           }
@@ -428,10 +445,12 @@ function MastryAiInner() {
         setNotice("Response stopped.");
       } else {
         setError(err instanceof Error ? err.message : "Could not reach MAstry AI.");
+        setLastFailedPrompt(rawText);
         setMessages((prev) => prev.filter((m) => m.id !== tempAiId || m.content.trim().length > 0));
       }
     } finally {
       abortRef.current = null;
+      activeRequestIdRef.current = null;
       setStreaming(false);
       setActiveTool(null);
       setActivityStatus("");
@@ -439,7 +458,27 @@ function MastryAiInner() {
   }
 
   function stopStreaming() {
+    const rid = activeRequestIdRef.current;
+    if (rid) {
+      void apiFetch("/ai/chat/cancel", {
+        method: "POST",
+        body: JSON.stringify({ request_id: rid }),
+      }).catch(() => {});
+    }
     abortRef.current?.abort();
+  }
+
+  async function submitEditedMessage(msgId: string) {
+    const clean = editingText.trim();
+    if (!clean || streaming) return;
+    setEditingMsgId(null);
+    if (activeConvId && !msgId.startsWith("u-")) {
+      await apiFetch(`/ai/conversations/${activeConvId}/messages/${msgId}/edit`, {
+        method: "POST",
+        body: JSON.stringify({ content: clean }),
+      }).catch(() => {});
+    }
+    await sendMessage(clean);
   }
 
   async function regenerateLastResponse() {
@@ -816,6 +855,14 @@ function MastryAiInner() {
               <LayoutGrid className="h-4 w-4" />
             </button>
             <div className="hidden md:flex items-center gap-1">
+              {usage && (
+                <span
+                  title={`30-day usage: ${usage.messages_30d} msgs, ${usage.tokens_30d} tokens, est. $${usage.estimated_cost_usd_30d.toFixed(4)}`}
+                  className="mr-2 rounded-lg bg-[#F8FAFE] border border-[#DCE6F5] px-2 py-1 font-mono text-[10px] font-semibold text-[#5A6B8C]"
+                >
+                  {usage.tokens_30d.toLocaleString()} tok · ${usage.estimated_cost_usd_30d.toFixed(3)}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab("resumes")}
@@ -842,13 +889,24 @@ function MastryAiInner() {
         </header>
 
         {(error || notice) && (
-          <div className={`mx-4 mt-2 flex items-center justify-between rounded-xl px-4 py-2 text-xs font-semibold ${
+          <div className={`mx-4 mt-2 flex items-center justify-between gap-2 rounded-xl px-4 py-2 text-xs font-semibold ${
             error ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"
           }`}>
             <span>{error || notice}</span>
-            <button type="button" onClick={() => { setError(""); setNotice(""); }}>
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex items-center gap-2">
+              {error && lastFailedPrompt && !streaming && (
+                <button
+                  type="button"
+                  onClick={() => void sendMessage(lastFailedPrompt)}
+                  className="rounded-lg border border-red-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-red-700 hover:bg-red-100"
+                >
+                  Retry
+                </button>
+              )}
+              <button type="button" onClick={() => { setError(""); setNotice(""); }}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -929,8 +987,45 @@ function MastryAiInner() {
                           ) : (
                             <span className="text-xs text-[#5A6B8C]">{streaming ? "Thinking..." : ""}</span>
                           )
+                        ) : editingMsgId === m.id ? (
+                          <div className="space-y-2 min-w-[240px]">
+                            <textarea
+                              rows={2}
+                              value={editingText}
+                              onChange={(e) => setEditingText(e.target.value)}
+                              className="w-full rounded-lg bg-white/15 p-2 text-xs text-white outline-none"
+                            />
+                            <div className="flex gap-1.5 justify-end">
+                              <button
+                                type="button"
+                                onClick={() => setEditingMsgId(null)}
+                                className="rounded px-2 py-1 text-[10px] bg-white/10 hover:bg-white/20"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void submitEditedMessage(m.id)}
+                                className="rounded px-2 py-1 text-[10px] font-bold bg-[#079BEA] text-white"
+                              >
+                                Save &amp; Send
+                              </button>
+                            </div>
+                          </div>
                         ) : (
-                          <div className="whitespace-pre-wrap">{m.content}</div>
+                          <div className="group flex items-start gap-2">
+                            <div className="whitespace-pre-wrap">{m.content}</div>
+                            {!streaming && (
+                              <button
+                                type="button"
+                                title="Edit & resubmit"
+                                onClick={() => { setEditingMsgId(m.id); setEditingText(m.content); }}
+                                className="opacity-0 group-hover:opacity-100 mt-0.5 text-blue-200 hover:text-white transition"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
                         )}
                         {m.tools_used && m.tools_used.length > 0 && (
                           <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EEF3FB] pt-2">

@@ -1039,118 +1039,216 @@ def _finalize_turn(db: Session, ctx: dict, user: Profile, message: str, answer_t
     }
 
 
+def _build_tool_definitions() -> dict[str, Any]:
+    """Build strict Pydantic-validated ToolDefinition map for the canonical orchestrator."""
+    from app.services.ai.tool_registry import (
+        ADMIN_ROLE,
+        ALL_ROLES,
+        CAMPUS_ROLES,
+        CodeArgs,
+        EmptyArgs,
+        JobRefArgs,
+        OptionalJobRefArgs,
+        QuizArgs,
+        RECRUITER_ROLES,
+        RequiredJobRefArgs,
+        SearchDocsArgs,
+        SearchJobsArgs,
+        STUDENT_ROLE,
+        ToolDefinition,
+        TopicArgs,
+    )
+
+    def _wrap(fn):
+        return lambda db, user, args_model: fn(db, user, args_model.model_dump())
+
+    def _t_learning_brief(db: Session, user: Profile, args_model: TopicArgs) -> dict[str, Any]:
+        return {
+            "topic": args_model.topic,
+            "level": args_model.level,
+            "guidance": (
+                f"Structure the explanation of '{args_model.topic}' for a {args_model.level} learner: "
+                "core intuition, worked example, common pitfall, and one short practice exercise."
+            ),
+        }
+
+    def _t_quiz_brief(db: Session, user: Profile, args_model: QuizArgs) -> dict[str, Any]:
+        return {
+            "subject": args_model.subject,
+            "topic": args_model.topic,
+            "count": args_model.count,
+            "label": "practice_material_only",
+            "note": "Always label generated questions as practice unless an official past-paper source is verified.",
+        }
+
+    def _t_code_review_checklist(db: Session, user: Profile, args_model: CodeArgs) -> dict[str, Any]:
+        return {
+            "language": args_model.language,
+            "lines": len(args_model.code.splitlines()),
+            "has_error": bool(args_model.error_message),
+            "checks": [
+                "Root cause & edge cases (empty inputs, nulls, bounds)",
+                "Time and space complexity",
+                "Security (SQL injection, XSS, untrusted eval, secrets)",
+                "Suggested unit tests (never claim tests executed without real output)",
+            ],
+        }
+
+    return {
+        "search_jobs": ToolDefinition(
+            name="search_jobs", category="career", roles=ALL_ROLES, schema=SearchJobsArgs,
+            description="Search published, verified MAstry jobs by keyword.",
+            handler=_wrap(_t_search_jobs),
+            gemini_params={"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "limit": {"type": "INTEGER"}}},
+        ),
+        "get_job_details": ToolDefinition(
+            name="get_job_details", category="career", roles=ALL_ROLES, schema=JobRefArgs,
+            description="Get details for one published, verified job by slug or id.",
+            handler=_wrap(_t_get_job_details),
+            gemini_params={"type": "OBJECT", "properties": {"ref": {"type": "STRING"}}, "required": ["ref"]},
+        ),
+        "calculate_job_eligibility": ToolDefinition(
+            name="calculate_job_eligibility", category="career", roles=STUDENT_ROLE, schema=OptionalJobRefArgs,
+            description="Check deterministic mandatory eligibility (marking missing profile fields as unknown) separately from match score.",
+            handler=_wrap(_t_calculate_job_eligibility),
+            gemini_params={"type": "OBJECT", "properties": {"job_ref": {"type": "STRING"}}},
+        ),
+        "preview_application_draft": ToolDefinition(
+            name="preview_application_draft", category="career", roles=STUDENT_ROLE, schema=RequiredJobRefArgs,
+            description="Read-only preview of all fields, resume, screening questions, and duplicate status before applying. Never submits.",
+            handler=_wrap(_t_preview_application_draft),
+            gemini_params={"type": "OBJECT", "properties": {"job_ref": {"type": "STRING"}}, "required": ["job_ref"]},
+        ),
+        "get_my_applications": ToolDefinition(
+            name="get_my_applications", category="platform", roles=STUDENT_ROLE, schema=EmptyArgs,
+            description="List the student's real submitted applications with live statuses.",
+            handler=_wrap(_t_my_applications),
+        ),
+        "get_my_profile": ToolDefinition(
+            name="get_my_profile", category="platform", roles=STUDENT_ROLE, schema=EmptyArgs,
+            description="Get the student's verified profile, education, CGPA, backlogs, links, and skills.",
+            handler=_wrap(_t_my_profile),
+        ),
+        "get_my_resumes": ToolDefinition(
+            name="get_my_resumes", category="career", roles=STUDENT_ROLE, schema=EmptyArgs,
+            description="List the student's uploaded master resumes, text excerpts, and tailored versions.",
+            handler=_wrap(_t_my_resumes),
+        ),
+        "analyze_resume_ats": ToolDefinition(
+            name="analyze_resume_ats", category="career", roles=STUDENT_ROLE, schema=OptionalJobRefArgs,
+            description="Score and compare the student's default resume against a published, verified job.",
+            handler=_wrap(_t_analyze_resume_ats),
+            gemini_params={"type": "OBJECT", "properties": {"job_ref": {"type": "STRING"}}},
+        ),
+        "get_my_saved_jobs": ToolDefinition(
+            name="get_my_saved_jobs", category="platform", roles=STUDENT_ROLE, schema=EmptyArgs,
+            description="List jobs the student has saved.",
+            handler=_wrap(_t_my_saved_jobs),
+        ),
+        "get_my_interviews": ToolDefinition(
+            name="get_my_interviews", category="platform", roles=STUDENT_ROLE, schema=EmptyArgs,
+            description="List the student's mock interview results and scheduled recruiter interviews.",
+            handler=_wrap(_t_my_interviews),
+        ),
+        "get_learning_progress": ToolDefinition(
+            name="get_learning_progress", category="learning", roles=STUDENT_ROLE, schema=EmptyArgs,
+            description="Get the student's saved learning topics, mastery percentages, and weak areas.",
+            handler=_wrap(_t_learning_progress),
+        ),
+        "explain_topic": ToolDefinition(
+            name="explain_topic", category="learning", roles=ALL_ROLES, schema=TopicArgs,
+            description="Structure a level-adapted explanation plan for an academic or technical topic.",
+            handler=_t_learning_brief,
+            gemini_params={"type": "OBJECT", "properties": {"topic": {"type": "STRING"}, "level": {"type": "STRING"}}, "required": ["topic"]},
+        ),
+        "generate_quiz": ToolDefinition(
+            name="generate_quiz", category="learning", roles=ALL_ROLES, schema=QuizArgs,
+            description="Prepare guardrails for practice MCQs/questions labeled as practice material.",
+            handler=_t_quiz_brief,
+            gemini_params={"type": "OBJECT", "properties": {"subject": {"type": "STRING"}, "topic": {"type": "STRING"}, "count": {"type": "INTEGER"}}, "required": ["subject", "topic"]},
+        ),
+        "review_code": ToolDefinition(
+            name="review_code", category="coding", roles=ALL_ROLES, schema=CodeArgs,
+            description="Prepare structured correctness, complexity, security, and test checklist for a code snippet.",
+            handler=_t_code_review_checklist,
+            gemini_params={"type": "OBJECT", "properties": {"language": {"type": "STRING"}, "code": {"type": "STRING"}, "error_message": {"type": "STRING"}}, "required": ["code"]},
+        ),
+        "search_platform_documentation": ToolDefinition(
+            name="search_platform_documentation", category="research", roles=ALL_ROLES, schema=SearchDocsArgs,
+            description="Search verified MAstry platform guides, policies, and playbooks via pgvector RAG.",
+            handler=_wrap(_t_search_platform_docs),
+            gemini_params={"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]},
+        ),
+        "get_recruiter_pipeline": ToolDefinition(
+            name="get_recruiter_pipeline", category="platform", roles=RECRUITER_ROLES, schema=EmptyArgs,
+            description="Summarize the user's organization hiring pipeline counts by stage.",
+            handler=_wrap(_t_recruiter_pipeline),
+        ),
+        "get_my_org_jobs": ToolDefinition(
+            name="get_my_org_jobs", category="platform", roles=RECRUITER_ROLES, schema=EmptyArgs,
+            description="List jobs posted by the user's organization.",
+            handler=_wrap(_t_my_org_jobs),
+        ),
+        "get_recent_applicants": ToolDefinition(
+            name="get_recent_applicants", category="platform", roles=RECRUITER_ROLES, schema=EmptyArgs,
+            description="List recent applicants to the user's organization jobs with stages.",
+            handler=_wrap(_t_recent_applicants),
+        ),
+        "get_campus_summary": ToolDefinition(
+            name="get_campus_summary", category="platform", roles=CAMPUS_ROLES, schema=EmptyArgs,
+            description="Get aggregated campus placement drives and consented student counts.",
+            handler=_wrap(_t_campus_summary),
+        ),
+        "get_platform_stats": ToolDefinition(
+            name="get_platform_stats", category="platform", roles=ADMIN_ROLE, schema=EmptyArgs,
+            description="Platform-wide counts (users, jobs, applications).",
+            handler=_wrap(_t_platform_stats),
+        ),
+    }
+
+
+TOOL_DEFINITIONS = _build_tool_definitions()
+
+
 def orchestrate_chat(db: Session, user: Profile, message: str, conversation_id: str | None = None,
-                     assistant_context: str | None = None, agent_id: str | None = None) -> dict:
-    """Run one assistant turn. Returns serialized conversation + assistant message."""
-    ctx = _prepare_turn(db, user, message, conversation_id, assistant_context, agent_id=agent_id)
-    result = gemini_generate(ctx["system"], ctx["answer_prompt"], history=ctx["history"], timeout=30.0)
-    latency = result.latency_ms or int((time.perf_counter() - ctx["started"]) * 1000)
-
-    if not result.text:
-        error = result.error or "empty response"
-        _log_usage(db, user, ctx["conv"], result.model, result.prompt_tokens, result.completion_tokens, latency, "error", error)
-        db.commit()
-        raise RuntimeError(f"AI provider error: {error}")
-
-    return _finalize_turn(db, ctx, user, message, result.text, result.model, result.prompt_tokens, result.completion_tokens, latency)
+                     assistant_context: str | None = None, agent_id: str | None = None,
+                     request_id: str | None = None) -> dict:
+    """Delegate chat turn to the canonical MAstry AI orchestrator."""
+    from app.services.ai.orchestrator import run_chat
+    return run_chat(
+        db, user, message, conversation_id,
+        base_system=BASE_SYSTEM,
+        role_addenda=ROLE_ADDENDA,
+        assistant_contexts=ASSISTANT_CONTEXTS,
+        tool_map=TOOL_DEFINITIONS,
+        assistant_context=assistant_context,
+        agent_id=agent_id,
+        request_id=request_id,
+    )
 
 
 def stream_chat(db: Session, user: Profile, message: str, conversation_id: str | None = None,
                 assistant_context: str | None = None, request_id: str | None = None,
                 agent_id: str | None = None):
-    """Generator yielding typed SSE events for a streamed assistant turn.
-
-    Event types: message_start, tool_started, tool_result, source,
-    text_delta, message_complete, error. Each event carries request_id and
-    conversation_id where relevant. The assistant message is persisted exactly
-    once on successful completion.
-    """
-    import uuid as _uuid
-    request_id = request_id or str(_uuid.uuid4())
-    try:
-        ctx = _prepare_turn(db, user, message, conversation_id, assistant_context, agent_id=agent_id)
-    except PermissionError as exc:
-        yield {"type": "error", "request_id": request_id, "error": str(exc), "status": 429}
-        return
-    except ValueError as exc:
-        yield {"type": "error", "request_id": request_id, "error": str(exc), "status": 404}
-        return
-
-    conv = ctx["conv"]
-    yield {
-        "type": "message_start", "request_id": request_id,
-        "conversation_id": conv.id, "role_context": ctx["primary_role"],
-        "agent_id": ctx.get("agent_id"), "agent_name": ctx.get("agent_name"),
-    }
-    for tname in (ctx.get("tools_used") or ([ctx["tool_name"]] if ctx["tool_name"] else [])):
-        yield {"type": "tool_started", "request_id": request_id, "tool": tname}
-        yield {"type": "tool_result", "request_id": request_id, "tool": tname, "ok": True}
-    if ctx["sources"]:
-        yield {"type": "source", "request_id": request_id, "sources": ctx["sources"]}
-
-    chunks: list[str] = []
-    model_used = ""
-    usage_meta: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
-    stream_meta: dict[str, Any] = {}
-    try:
-        for delta, model in gemini_generate_stream(ctx["system"], ctx["answer_prompt"], history=ctx["history"], timeout=45.0, usage_out=usage_meta, meta_out=stream_meta):
-            model_used = model or model_used
-            chunks.append(delta)
-            yield {"type": "text_delta", "request_id": request_id, "delta": delta}
-    except RuntimeError as exc:
-        _log_usage(db, user, conv, model_used or None, 0, 0, int((time.perf_counter() - ctx["started"]) * 1000), "error", str(exc))
-        db.commit()
-        yield {"type": "error", "request_id": request_id, "error": str(exc), "status": 503}
-        return
-
-    answer_text = "".join(chunks).strip()
-    latency = int((time.perf_counter() - ctx["started"]) * 1000)
-    if not answer_text:
-        _log_usage(db, user, conv, model_used or None, 0, 0, latency, "error", "empty stream")
-        db.commit()
-        yield {"type": "error", "request_id": request_id, "error": "AI provider returned an empty response.", "status": 503}
-        return
-
-    pt = usage_meta.get("prompt_tokens") or max(1, (len(ctx["system"]) + len(ctx["answer_prompt"])) // 4)
-    ct = usage_meta.get("completion_tokens") or max(1, len(answer_text) // 4)
-    result = _finalize_turn(db, ctx, user, message, answer_text, model_used or None, pt, ct, latency)
-    if stream_meta.get("truncated"):
-        result["truncated"] = True
-        result["finish_reason"] = stream_meta.get("finish_reason")
-    yield {"type": "message_complete", "request_id": request_id, "result": result}
+    """Delegate streaming chat turn to the canonical MAstry AI orchestrator."""
+    from app.services.ai.orchestrator import run_stream_chat
+    yield from run_stream_chat(
+        db, user, message, conversation_id,
+        base_system=BASE_SYSTEM,
+        role_addenda=ROLE_ADDENDA,
+        assistant_contexts=ASSISTANT_CONTEXTS,
+        tool_map=TOOL_DEFINITIONS,
+        assistant_context=assistant_context,
+        request_id=request_id,
+        agent_id=agent_id,
+    )
 
 
 def _serialize_message(m: AIMessage) -> dict:
-    spec = get_agent_spec(m.agent_id) if m.agent_id else None
-    return {
-        "id": m.id,
-        "role": m.role,
-        "agent_id": m.agent_id,
-        "agent_name": spec.name if spec else None,
-        "content": m.content,
-        "sources": m.sources_json or [],
-        "model": m.model,
-        "created_at": m.created_at.isoformat() if m.created_at else None,
-    }
+    from app.services.ai.response_processor import serialize_message
+    return serialize_message(m)
 
 
 def serialize_conversation(db: Session, conv: AIConversation, include_messages: bool = False) -> dict:
-    last_msg = (
-        db.query(AIMessage)
-        .filter_by(conversation_id=conv.id)
-        .order_by(AIMessage.created_at.desc())
-        .first()
-    )
-    out = {
-        "id": conv.id,
-        "title": conv.title,
-        "role_context": conv.role_context,
-        "agent_id": conv.agent_id or "orchestrator",
-        "status": conv.status,
-        "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
-        "last_message": _serialize_message(last_msg) if last_msg else None,
-    }
-    if include_messages:
-        rows = db.query(AIMessage).filter_by(conversation_id=conv.id).order_by(AIMessage.created_at.asc()).all()
-        out["messages"] = [_serialize_message(r) for r in rows]
-    return out
+    from app.services.ai.conversation_engine import serialize_conversation as _ser
+    return _ser(db, conv, include_messages=include_messages)

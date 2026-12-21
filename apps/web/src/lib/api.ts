@@ -220,10 +220,31 @@ export interface ResumeVersionItem {
   resume_id?: string | null;
   job_id?: string | null;
   title: string;
+  template_name?: string;
   content_markdown: string;
   ats_score: number;
   is_approved: boolean;
   created_at?: string;
+}
+
+export interface ResumeTemplateItem {
+  id: string;
+  name: string;
+  best_for: string;
+  layout: string;
+  ats_rating: string;
+  accent: string;
+  font: string;
+}
+
+export interface AIUsageSummary {
+  messages_30d: number;
+  tokens_30d: number;
+  prompt_tokens_30d?: number;
+  completion_tokens_30d?: number;
+  errors_30d: number;
+  estimated_cost_usd_30d: number;
+  daily_limit?: number;
 }
 
 export interface ApplicationItem {
@@ -417,6 +438,8 @@ export interface AIMemoryItem {
   memory_key: string;
   memory_value: string;
   provenance: "verified" | "user_stated" | "inferred";
+  confidence?: number;
+  expires_at?: string | null;
   is_active: boolean;
   updated_at?: string | null;
 }
@@ -470,7 +493,7 @@ export interface AICoverLetterItem {
 }
 
 export interface StreamAIEvent {
-  type: "message_start" | "tool_started" | "tool_result" | "source" | "text_delta" | "message_complete" | "error";
+  type: "message_start" | "tool_started" | "tool_result" | "source" | "text_delta" | "message_complete" | "cancelled" | "error";
   request_id?: string;
   conversation_id?: string;
   agent_id?: string;
@@ -478,6 +501,7 @@ export interface StreamAIEvent {
   tool?: string;
   delta?: string;
   error?: string;
+  low_confidence?: boolean;
   sources?: AIMessageItem["sources"];
   result?: {
     conversation_id: string;
@@ -487,11 +511,21 @@ export interface StreamAIEvent {
     message: AIMessageItem;
     tool_used?: string | null;
     tools_used?: string[];
+    estimated_cost_usd?: number;
+    truncated?: boolean;
+    finish_reason?: string;
+    memory_suggestions?: Array<{
+      category: string;
+      memory_key: string;
+      memory_value: string;
+      provenance: string;
+      confidence: number;
+    }>;
   };
 }
 
 export async function streamUnifiedAiChat(
-  payload: { message: string; conversation_id?: string | null; agent_id?: string | null },
+  payload: { message: string; conversation_id?: string | null; agent_id?: string | null; request_id?: string | null },
   onEvent: (event: StreamAIEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {
@@ -509,6 +543,7 @@ export async function streamUnifiedAiChat(
       message: payload.message,
       conversation_id: payload.conversation_id || null,
       agent_id: payload.agent_id || "orchestrator",
+      request_id: payload.request_id || null,
     }),
   });
 

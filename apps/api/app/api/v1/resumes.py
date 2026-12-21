@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from sqlalchemy.orm import Session
 from app.auth.dependencies import require_roles
 from app.core.config import settings
@@ -184,12 +184,50 @@ def approve_version(version_id: str, user: Profile = Depends(require_roles("stud
     return _serialize_version(v, db)
 
 
-@router.get("/versions/{version_id}/download")
-def download_version(version_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+@router.get("/templates")
+def get_resume_templates():
+    """Return available ATS-safe resume templates for tailoring & preview."""
+    from app.services.resume_templates import list_resume_templates
+    return {"templates": list_resume_templates()}
+
+
+@router.get("/versions/{version_id}/render")
+def render_version_html_preview(
+    version_id: str,
+    template: str | None = None,
+    user: Profile = Depends(require_roles("student")),
+    db: Session = Depends(get_db),
+):
+    from app.services.resume_templates import render_resume_html
     v = db.get(ResumeVersion, version_id)
     if not v or v.user_id != user.id:
         raise HTTPException(404, "Resume version not found.")
+    html_doc = render_resume_html(v.content_markdown, template or v.template_name, title=v.title)
+    return HTMLResponse(content=html_doc)
+
+
+@router.get("/versions/{version_id}/download")
+def download_version(
+    version_id: str,
+    format: str = "md",
+    template: str | None = None,
+    user: Profile = Depends(require_roles("student")),
+    db: Session = Depends(get_db),
+):
+    v = db.get(ResumeVersion, version_id)
+    if not v or v.user_id != user.id:
+        raise HTTPException(404, "Resume version not found.")
+    import re as _re
+    safe_base = _re.sub(r"[^A-Za-z0-9_.-]+", "_", v.title).strip("_") or "resume"
+    if format.lower() == "html":
+        from app.services.resume_templates import render_resume_html, resolve_template_id
+        tpl_id = resolve_template_id(template or v.template_name)
+        html_doc = render_resume_html(v.content_markdown, tpl_id, title=v.title)
+        return HTMLResponse(
+            content=html_doc,
+            headers={"Content-Disposition": f'attachment; filename="{safe_base}_{tpl_id}.html"'},
+        )
     return PlainTextResponse(
         content=v.content_markdown,
-        headers={"Content-Disposition": f'attachment; filename="{v.title.replace(" ", "_")}.md"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_base}.md"'},
     )
