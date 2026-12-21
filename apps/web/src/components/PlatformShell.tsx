@@ -231,7 +231,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             <Link href="/opportunities" className="hover:text-[#075BCC]">Opportunities</Link>
             <Link href="/community" className="hover:text-[#075BCC]">Community</Link>
             <Link href="/ai" className="hover:text-[#075BCC]">MAstry AI</Link>
-            <Link href="/login" className="hover:text-[#075BCC]">Student &amp; Recruiter Login</Link>
+            <Link href="/login" className="hover:text-[#075BCC]">Student Login</Link>
             <Link href="/privacy" className="hover:text-[#075BCC]">Privacy</Link>
             <Link href="/terms" className="hover:text-[#075BCC]">Terms</Link>
           </div>

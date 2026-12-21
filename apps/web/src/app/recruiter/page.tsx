@@ -365,7 +365,7 @@ export default function RecruiterHubPage() {
             Sign in with your professional company email to post jobs, review applicants, and reply.
           </p>
           <Link
-            href="/login?role=recruiter&next=/recruiter"
+            href="/recruiter/login?next=/recruiter"
             className="mastry-ribbon-gradient mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-bold text-white"
           >
             Sign in as Recruiter

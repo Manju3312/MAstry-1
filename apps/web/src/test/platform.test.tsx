@@ -5,6 +5,7 @@ import { validateEmailForRole } from "@/lib/emailPolicy";
 import { AuthProvider } from "@/components/AuthContext";
 import HomePage from "@/app/page";
 import LoginPage from "@/app/login/page";
+import RecruiterLoginPage from "@/app/recruiter/login/page";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -20,7 +21,7 @@ describe("MAstry redesigned platform invariants", () => {
     expect(validateEmailForRole("talent@acmecorp.in", "recruiter")).toBeNull();
   });
 
-  it("renders the redesigned home page without any pricing page or pricing mention", () => {
+  it("renders the redesigned home page with student links only and no pricing or recruiter links", () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ verified_jobs: 4, verified_employers: 2, opportunities: 3, students: 12, items: [] }),
@@ -34,23 +35,33 @@ describe("MAstry redesigned platform invariants", () => {
 
     expect(screen.getByText(/One unified AI/i)).toBeInTheDocument();
     expect(screen.queryByText(/pricing/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /For Students/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /For Recruiters/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Sign in$/i })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: /^Join/i })).toHaveAttribute("href", "/signup");
+    expect(screen.queryByRole("button", { name: /For Recruiters/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Post as Recruiter/i })).not.toBeInTheDocument();
   });
 
-  it("shows only two login roles (Student and Recruiter) and warns when a recruiter enters a personal email", () => {
+  it("shows student-only login at /login with no recruiter switcher or link", () => {
     render(
       <AuthProvider>
         <LoginPage />
       </AuthProvider>
     );
 
-    expect(screen.getByRole("button", { name: /^Student$/i })).toBeInTheDocument();
-    const recruiterBtn = screen.getByRole("button", { name: /^Recruiter$/i });
-    expect(recruiterBtn).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Institution|Campus|College/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Student Sign In/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Create your student account/i })).toHaveAttribute("href", "/signup");
+    expect(screen.queryByRole("button", { name: /^Recruiter$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Recruiter Access/i)).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(recruiterBtn);
+  it("serves recruiter login directly at /recruiter/login and warns on personal email", () => {
+    render(
+      <AuthProvider>
+        <RecruiterLoginPage />
+      </AuthProvider>
+    );
+
+    expect(screen.getByRole("heading", { name: /Sign in as Recruiter/i })).toBeInTheDocument();
     const emailInput = screen.getByPlaceholderText(/talent@company\.com/i);
     fireEvent.change(emailInput, { target: { value: "someone@gmail.com" } });
 
