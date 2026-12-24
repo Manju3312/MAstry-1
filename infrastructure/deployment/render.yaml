@@ -3,29 +3,35 @@ services:
   - type: web
     name: mastry-api
     runtime: python
-    plan: starter
+    plan: free
     rootDir: .
     buildCommand: pip install uv && uv sync --frozen
-    startCommand: uv run python infrastructure/scripts/start_production.py
+    startCommand: PYTHONPATH=apps/api:. uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
-      - key: NUM_WORKERS
-        value: "4"
-      - key: PORT
-        value: "8000"
+      - key: PYTHON_VERSION
+        value: "3.12.8"
       - key: APP_ENV
         value: production
-      - key: DATABASE_URL
-        sync: false
+      - key: DEMO_SEED
+        value: "false"
+      - key: EXPOSE_DEV_OTP
+        value: "false"
+      - key: AI_PRIMARY_PROVIDER
+        value: groq
+      - key: WEB_ORIGIN
+        value: https://mastry-web.vercel.app
       - key: JWT_SECRET
         generateValue: true
-      - key: WEB_ORIGIN
+      - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL
         sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
+      - key: SUPABASE_PUBLISHABLE_KEY
         sync: false
-      - key: REDIS_URL
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: GROQ_API_KEY
         sync: false
@@ -33,32 +39,21 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
-      - key: RESEND_API_KEY
-        sync: false
       - key: SMTP_HOST
         sync: false
+      - key: SMTP_PORT
+        value: "587"
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASSWORD
         sync: false
+      - key: SMTP_STARTTLS
+        value: "true"
       - key: EMAIL_FROM
         sync: false
-      - key: SENTRY_DSN
-        sync: false
-
-  - type: worker
-    name: mastry-worker
-    runtime: python
-    plan: starter
-    rootDir: .
-    buildCommand: pip install uv && uv sync --frozen
-    startCommand: uv run celery -A apps.worker.main:celery worker --loglevel=info
-    envVars:
-      - key: APP_ENV
-        value: production
-      - key: DATABASE_URL
+      - key: RESEND_API_KEY
         sync: false
       - key: REDIS_URL
         sync: false
-      - key: RESEND_API_KEY
+      - key: SENTRY_DSN
         sync: false
