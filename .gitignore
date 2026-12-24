@@ -20,3 +20,7 @@ apps/api/uploads/
 
 # Local runtime data & test scripts
 /data/
+.vercel/
+
+.vercel
+.env*
