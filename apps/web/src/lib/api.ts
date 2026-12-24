@@ -2,15 +2,15 @@ export const API_BASE_URL = (() => {
   const url = process.env.NEXT_PUBLIC_API_BASE_URL;
   if (!url) {
     if (process.env.NODE_ENV === "production") {
-      throw new Error("NEXT_PUBLIC_API_BASE_URL environment variable is required in production");
+      // Do not crash Next.js build / static prerendering before env vars are linked.
+      return "";
     }
-    // Only use localhost fallback in development
     return "http://localhost:8002";
   }
   return url.replace(/\/+$/, "");
 })();
 
-export const API_V1 = `${API_BASE_URL}/api/v1`;
+export const API_V1 = API_BASE_URL ? `${API_BASE_URL}/api/v1` : "/api/v1";
 
 const TOKEN_STORAGE_KEY = "mastry_access_token";
 
@@ -397,6 +397,9 @@ export async function apiFetch<T>(
   options: RequestInit & { skipAuth?: boolean } = {}
 ): Promise<T> {
   const { skipAuth, headers, ...rest } = options;
+  if (!API_BASE_URL && process.env.NODE_ENV === "production") {
+    throw new Error("Backend API URL is not configured. Set NEXT_PUBLIC_API_BASE_URL in Vercel Environment Variables.");
+  }
   const token = skipAuth ? null : getStoredToken();
   const isFormData = typeof FormData !== "undefined" && rest.body instanceof FormData;
 
