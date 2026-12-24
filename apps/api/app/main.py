@@ -98,9 +98,23 @@ async def invalid_identifier_handler(_request, _exc):
     # compared against a uuid column) should 404, not 500.
     return JSONResponse(status_code=404, content={"detail": "Resource not found."})
 
-origins = [settings.web_origin]
-if "localhost" in settings.web_origin:
-    origins.append(settings.web_origin.replace("localhost", "127.0.0.1"))
+origins: list[str] = []
+for raw_origin in (settings.web_origin or "").split(","):
+    clean_origin = raw_origin.strip().rstrip("/")
+    if clean_origin and clean_origin not in origins:
+        origins.append(clean_origin)
+    if clean_origin and "localhost" in clean_origin:
+        loopback = clean_origin.replace("localhost", "127.0.0.1")
+        if loopback not in origins:
+            origins.append(loopback)
+
+for prod_origin in (
+    "https://mastry-web.vercel.app",
+    "https://m-astry-1.vercel.app",
+):
+    if prod_origin not in origins:
+        origins.append(prod_origin)
+
 if settings.app_env.lower() != "production":
     for dev_origin in (
         "http://localhost:3000",
@@ -116,6 +130,7 @@ if settings.app_env.lower() != "production":
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    allow_origin_regex=r"^https://(?:mastry-[a-z0-9-]+-mhastry|m-astry-1(?:-[a-z0-9-]+)?-manju3312)\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

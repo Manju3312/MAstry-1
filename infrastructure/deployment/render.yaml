@@ -20,7 +20,7 @@ services:
       - key: AI_PRIMARY_PROVIDER
         value: groq
       - key: WEB_ORIGIN
-        value: https://mastry-web.vercel.app
+        value: https://mastry-web.vercel.app,https://m-astry-1.vercel.app
       - key: JWT_SECRET
         generateValue: true
       - key: DATABASE_URL
