@@ -1,5 +1,14 @@
-export const API_BASE_URL =
-  (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
+export const API_BASE_URL = (() => {
+  const url = process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (!url) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("NEXT_PUBLIC_API_BASE_URL environment variable is required in production");
+    }
+    // Only use localhost fallback in development
+    return "http://localhost:8002";
+  }
+  return url.replace(/\/+$/, "");
+})();
 
 export const API_V1 = `${API_BASE_URL}/api/v1`;
 
@@ -548,12 +557,31 @@ export async function streamUnifiedAiChat(
   });
 
   if (!res.ok || !res.body) {
-    throw new ApiError(res.status, `MAstry AI stream failed (${res.status})`);
+    let detail = `MAstry AI stream failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.detail) detail = String(errBody.detail);
+    } catch {
+      // keep default status text
+    }
+    throw new ApiError(res.status, detail);
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+
+  const emitLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) return;
+    const rawJson = trimmed.slice(5).trim();
+    if (!rawJson) return;
+    try {
+      onEvent(JSON.parse(rawJson) as StreamAIEvent);
+    } catch {
+      // ignore partial chunk
+    }
+  };
 
   while (true) {
     const { done, value } = await reader.read();
@@ -561,26 +589,15 @@ export async function streamUnifiedAiChat(
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
     buffer = lines.pop() || "";
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith("data:")) continue;
-      const rawJson = trimmed.slice(5).trim();
-      if (!rawJson) continue;
-      try {
-        const parsed = JSON.parse(rawJson) as StreamAIEvent;
-        onEvent(parsed);
-      } catch {
-        // ignore partial chunk
-      }
-    }
+    for (const line of lines) emitLine(line);
   }
+  if (buffer.trim()) emitLine(buffer);
 }
 
 export function isRecruiterAccount(user: AuthUser | null): boolean {
   if (!user) return false;
   if (user.active_roles.some((r) => r === "recruiter" || r === "employer_admin")) return true;
-  if (user.pending_role_requests?.some((r) => r.requested_role === "recruiter" && r.status === "pending")) return true;
+  if (user.pending_role_requests?.some((r) => (r.requested_role === "recruiter" || r.requested_role === "employer_admin") && r.status === "pending")) return true;
   return user.account_type === "recruiter" || user.account_type === "employer";
 }
 

@@ -236,10 +236,11 @@ export default function JobDetailPage() {
                 <Sparkles className="h-4 w-4" />
                 Tailor in MAstry AI
               </Link>
-              {user && (
+              {user && !appliedMsg && (
                 <button
                   type="button"
-                  disabled={autoApplying}
+                  disabled={autoApplying || !user.email_verified}
+                  title={!user.email_verified ? "Verify your email before applying" : undefined}
                   onClick={() => void handlePrepareAiApplication()}
                   className="mastry-ribbon-gradient flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-white disabled:opacity-50"
                 >

@@ -68,6 +68,7 @@ def main() -> int:
     parser.add_argument("--api-port", type=int, default=8000)
     parser.add_argument("--web-port", type=int, default=3001)
     parser.add_argument("--prod", action="store_true")
+    parser.add_argument("--workers", type=int, default=1, help="Number of Uvicorn workers (default: 1, use 4+ for production)")
     args = parser.parse_args()
 
     uv = shutil.which("uv")
@@ -99,6 +100,8 @@ def main() -> int:
         existing_pp = api_env.get("PYTHONPATH", "")
         api_env["PYTHONPATH"] = os.pathsep.join([str(ROOT_DIR), str(API_DIR)] + ([existing_pp] if existing_pp else []))
         api_cmd = [uv, "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(api_port)]
+        if args.prod and args.workers > 1:
+            api_cmd.extend(["--workers", str(args.workers)])
         if not args.prod:
             api_cmd.append("--reload")
         spawn("api", api_cmd, API_DIR, api_env)

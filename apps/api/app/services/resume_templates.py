@@ -100,11 +100,18 @@ def _parse_markdown_sections(md: str) -> tuple[str, str, list[tuple[str, list[st
         if line.startswith("# ") and name == "Candidate Resume":
             name = line[2:].strip()
             continue
-        if line.startswith("## ") or line.startswith("### "):
+        if line.startswith("## "):
             if cur_title is not None:
                 sections.append((cur_title, cur_lines))
-            cur_title = re.sub(r"^#{2,3}\s+", "", line).strip()
+            cur_title = line[3:].strip()
             cur_lines = []
+            continue
+        if line.startswith("### "):
+            if cur_title is None:
+                cur_title = "Details"
+                cur_lines = [line]
+            else:
+                cur_lines.append(line)
             continue
         if cur_title is None and not contact:
             contact = line
@@ -136,6 +143,9 @@ def _render_section_body_html(lines: list[str]) -> str:
             continue
         if ln.startswith(("- ", "• ", "* ")):
             bullets.append(ln[2:].strip())
+        elif ln.startswith("### "):
+            flush_bullets()
+            out.append(f'<h3 class="subhdr">{_inline_md_escape(ln[4:].strip())}</h3>')
         else:
             flush_bullets()
             out.append(f"<p>{_inline_md_escape(ln)}</p>")
@@ -212,6 +222,7 @@ def render_resume_html(markdown_content: str, template_name: str | None = None, 
   header .contact {{ margin: 0; font-size: 12.5px; color: {contact_color}; }}
   .sec {{ margin-bottom: 16px; }}
   .sec h2 {{ margin: 0 0 8px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: {accent}; {h2_extra} }}
+  .sec h3.subhdr {{ margin: 10px 0 3px 0; font-size: 13.5px; font-weight: 700; color: #0f172a; }}
   .sec p {{ margin: 0 0 6px 0; font-size: 13px; white-space: pre-wrap; }}
   .sec ul {{ margin: 0 0 6px 0; padding-left: 18px; font-size: 13px; }}
   .sec li {{ margin-bottom: 4px; }}
@@ -242,3 +253,250 @@ def render_resume_html(markdown_content: str, template_name: str | None = None, 
   </article>
 </body>
 </html>"""
+
+
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    h = (hex_color or "#061A48").lstrip("#")
+    if len(h) != 6:
+        return (6, 26, 72)
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _strip_md_bold(text: str) -> str:
+    return re.sub(r"\*\*([^*]+)\*\*", r"\1", text or "")
+
+
+def render_resume_pdf(markdown_content: str, template_name: str | None = None, title: str = "Resume") -> bytes:
+    """Render a real, ATS-parseable vector A4 PDF matching the chosen MAstry template."""
+    import io
+    import pymupdf
+
+    tid = resolve_template_id(template_name)
+    tpl = RESUME_TEMPLATES[tid]
+    name, contact, sections = _parse_markdown_sections(markdown_content)
+    accent = tpl["accent"]
+    font_family = "serif" if tid in {"mastry-classic", "academic-cv"} else "sans-serif"
+
+    # Build clean PDF-friendly CSS compatible with PyMuPDF Story engine.
+    if tid == "compact-sidebar":
+        # Single-column ordered flow with accent banner keeps PDF 100% ATS-parseable.
+        header_css = f"background-color:{accent};color:#ffffff;padding:16px 20px;margin-bottom:14px;"
+        h1_css = "color:#ffffff;font-size:20px;margin:0 0 4px 0;font-weight:bold;"
+        contact_css = "color:#dcebff;font-size:9.5px;margin:0;"
+    elif tid == "modern-executive":
+        header_css = f"background-color:{accent};color:#ffffff;padding:16px 20px;margin-bottom:14px;"
+        h1_css = "color:#ffffff;font-size:21px;margin:0 0 4px 0;font-weight:bold;"
+        contact_css = "color:#dcebff;font-size:9.5px;margin:0;"
+    else:
+        header_css = f"border-bottom:2.5px solid {accent};padding-bottom:8px;margin-bottom:14px;"
+        h1_css = f"color:{accent};font-size:21px;margin:0 0 4px 0;font-weight:bold;"
+        contact_css = "color:#475569;font-size:9.5px;margin:0;"
+
+    h2_css = (
+        f"color:{accent};font-size:10.5px;font-weight:bold;text-transform:uppercase;"
+        f"letter-spacing:0.6px;margin:12px 0 5px 0;padding:3px 6px;"
+        + (f"background-color:#f1f5f9;border-left:3px solid {accent};" if tid == "campus-fresher" else f"border-bottom:1px solid #cbd5e1;")
+    )
+
+    body_sections = "".join(
+        f"<h2>{html.escape(sec_title)}</h2>{_render_section_body_html(sec_lines)}"
+        for sec_title, sec_lines in sections
+    )
+
+    story_html = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+body {{ font-family: {font_family}; font-size: 9.8px; line-height: 1.42; color: #0f172a; margin: 0; }}
+.hdr {{ {header_css} }}
+h1 {{ {h1_css} }}
+.contact {{ {contact_css} }}
+h2 {{ {h2_css} }}
+h3.subhdr {{ margin: 6px 0 2px 0; font-size: 10px; font-weight: bold; color: #0f172a; }}
+p {{ margin: 0 0 4px 0; font-size: 9.6px; }}
+ul {{ margin: 2px 0 5px 0; padding-left: 16px; }}
+li {{ margin: 0 0 3px 0; font-size: 9.6px; }}
+.meta {{ margin-top: 14px; border-top: 0.5px solid #cbd5e1; padding-top: 5px; font-size: 7.5px; color: #64748b; }}
+</style></head>
+<body>
+<div class="hdr">
+  <h1>{html.escape(name)}</h1>
+  <p class="contact">{html.escape(contact)}</p>
+</div>
+{body_sections}
+<p class="meta">MAstry AI Resume Studio &middot; Template: {html.escape(tpl['name'])} &middot; Verified candidate facts only</p>
+</body></html>"""
+
+    buf = io.BytesIO()
+    mediabox = pymupdf.paper_rect("a4")
+    where = mediabox + (36, 36, -36, -36)
+    story = pymupdf.Story(html=story_html)
+    writer = pymupdf.DocumentWriter(buf)
+    more = True
+    page_guard = 0
+    while more and page_guard < 12:
+        dev = writer.begin_page(mediabox)
+        more, _ = story.place(where)
+        story.draw(dev)
+        writer.end_page()
+        page_guard += 1
+    writer.close()
+    pdf_bytes = buf.getvalue()
+    if pdf_bytes.startswith(b"%PDF-"):
+        return pdf_bytes
+
+    # Fallback pure-text PDF (guaranteed valid PDF bytes)
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    plain = _strip_md_bold(markdown_content)
+    page.insert_textbox(pymupdf.Rect(40, 40, 555, 800), f"{title}\n\n{plain}", fontsize=10, fontname="helv")
+    out = doc.tobytes()
+    doc.close()
+    return out
+
+
+def _add_xml_shading(paragraph, hex_fill: str) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    pPr = paragraph._p.get_or_add_pPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), hex_fill.lstrip("#"))
+    pPr.append(shd)
+
+
+def _add_xml_bottom_border(paragraph, hex_color: str, sz: str = "12") -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    pPr = paragraph._p.get_or_add_pPr()
+    pBdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), sz)
+    bottom.set(qn("w:space"), "4")
+    bottom.set(qn("w:color"), hex_color.lstrip("#"))
+    pBdr.append(bottom)
+    pPr.append(pBdr)
+
+
+def _add_rich_runs(paragraph, text: str, font_name: str, font_size_pt: float, color_rgb: tuple[int, int, int]) -> None:
+    from docx.shared import Pt, RGBColor
+
+    parts = re.split(r"(\*\*[^*]+\*\*)", text or "")
+    for part in parts:
+        if not part:
+            continue
+        is_bold = part.startswith("**") and part.endswith("**") and len(part) > 4
+        run = paragraph.add_run(part[2:-2] if is_bold else part)
+        run.bold = is_bold
+        run.font.name = font_name
+        run.font.size = Pt(font_size_pt)
+        run.font.color.rgb = RGBColor(*color_rgb)
+
+
+def render_resume_docx(markdown_content: str, template_name: str | None = None, title: str = "Resume") -> bytes:
+    """Render a true, editable Microsoft Word (.docx) resume styled to the selected template."""
+    import io
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Inches, Pt, RGBColor
+
+    tid = resolve_template_id(template_name)
+    tpl = RESUME_TEMPLATES[tid]
+    name, contact, sections = _parse_markdown_sections(markdown_content)
+    accent_hex = tpl["accent"]
+    accent_rgb = _hex_to_rgb(accent_hex)
+    body_rgb = (15, 23, 42)
+    muted_rgb = (71, 85, 105)
+    font_name = "Georgia" if tid in {"mastry-classic", "academic-cv"} else "Calibri"
+
+    doc = Document()
+    section = doc.sections[0]
+    section.page_width = Inches(8.27)   # A4
+    section.page_height = Inches(11.69)
+    section.top_margin = Inches(0.55)
+    section.bottom_margin = Inches(0.5)
+    section.left_margin = Inches(0.6)
+    section.right_margin = Inches(0.6)
+
+    # Set default Normal style font
+    normal = doc.styles["Normal"]
+    normal.font.name = font_name
+    normal.font.size = Pt(10)
+
+    # Styled Header (shaded banner for executive/sidebar, clean underline rule for others)
+    use_banner = tid in {"modern-executive", "compact-sidebar"}
+    p_name = doc.add_paragraph()
+    p_name.paragraph_format.space_before = Pt(0)
+    p_name.paragraph_format.space_after = Pt(2)
+    r_name = p_name.add_run(name)
+    r_name.bold = True
+    r_name.font.name = font_name
+    r_name.font.size = Pt(20)
+    r_name.font.color.rgb = RGBColor(255, 255, 255) if use_banner else RGBColor(*accent_rgb)
+    if use_banner:
+        _add_xml_shading(p_name, accent_hex)
+
+    p_contact = doc.add_paragraph()
+    p_contact.paragraph_format.space_before = Pt(0)
+    p_contact.paragraph_format.space_after = Pt(10)
+    r_contact = p_contact.add_run(contact)
+    r_contact.font.name = font_name
+    r_contact.font.size = Pt(9.5)
+    r_contact.font.color.rgb = RGBColor(220, 235, 255) if use_banner else RGBColor(*muted_rgb)
+    if use_banner:
+        _add_xml_shading(p_contact, accent_hex)
+    else:
+        _add_xml_bottom_border(p_contact, accent_hex, sz="18")
+
+    # Document Sections
+    for sec_title, sec_lines in sections:
+        p_h = doc.add_paragraph()
+        p_h.paragraph_format.space_before = Pt(9)
+        p_h.paragraph_format.space_after = Pt(4)
+        p_h.paragraph_format.keep_with_next = True
+        r_h = p_h.add_run(sec_title.upper())
+        r_h.bold = True
+        r_h.font.name = font_name
+        r_h.font.size = Pt(10.5)
+        r_h.font.color.rgb = RGBColor(*accent_rgb)
+        if tid == "campus-fresher":
+            _add_xml_shading(p_h, "#F1F5F9")
+        _add_xml_bottom_border(p_h, "#CBD5E1" if tid != "campus-fresher" else accent_hex, sz="6")
+
+        for ln in sec_lines:
+            if not ln:
+                continue
+            if ln.startswith(("- ", "• ", "* ")):
+                p_b = doc.add_paragraph(style="List Bullet")
+                p_b.paragraph_format.space_before = Pt(0)
+                p_b.paragraph_format.space_after = Pt(2)
+                _add_rich_runs(p_b, ln[2:].strip(), font_name, 9.8, body_rgb)
+            elif ln.startswith("### "):
+                p_sub = doc.add_paragraph()
+                p_sub.paragraph_format.space_before = Pt(5)
+                p_sub.paragraph_format.space_after = Pt(2)
+                p_sub.paragraph_format.keep_with_next = True
+                r_sub = p_sub.add_run(_strip_md_bold(ln[4:].strip()))
+                r_sub.bold = True
+                r_sub.font.name = font_name
+                r_sub.font.size = Pt(10.2)
+                r_sub.font.color.rgb = RGBColor(*body_rgb)
+            else:
+                p_t = doc.add_paragraph()
+                p_t.paragraph_format.space_before = Pt(0)
+                p_t.paragraph_format.space_after = Pt(3)
+                _add_rich_runs(p_t, ln, font_name, 9.8, body_rgb)
+
+    # Subtle template footer
+    footer_p = section.footer.paragraphs[0]
+    footer_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    fr = footer_p.add_run(f"MAstry AI Resume Studio · {tpl['name']} · Verified candidate facts only")
+    fr.font.name = font_name
+    fr.font.size = Pt(7.5)
+    fr.font.color.rgb = RGBColor(100, 116, 139)
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()

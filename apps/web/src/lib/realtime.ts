@@ -98,7 +98,7 @@ class MastryRealtimeClient {
       };
 
       ws.onerror = () => {
-        // Error will immediately be followed by onclose
+        // Silently handle WebSocket errors - reconnection is handled in onclose
       };
 
       ws.onclose = () => {

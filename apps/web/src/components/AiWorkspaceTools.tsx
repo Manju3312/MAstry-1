@@ -288,6 +288,11 @@ export function AiWorkspaceTools({
   }
 
   async function submitTest(testId: string) {
+    const ans = testAnswers[testId] || {};
+    if (Object.values(ans).filter((v) => String(v || "").trim()).length === 0) {
+      onError("Please answer at least one question before submitting.");
+      return;
+    }
     try {
       const res = await apiFetch<AIPracticeTestItem>(`/ai/practice-tests/${testId}/submit`, {
         method: "POST",
@@ -515,47 +520,73 @@ export function AiWorkspaceTools({
             </div>
           )}
           {tailored && (
-            <div className="rounded-2xl border border-[#DCE6F5] bg-[#F8FAFE] p-4 space-y-2">
+            <div className="rounded-2xl border border-[#DCE6F5] bg-[#F8FAFE] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-bold text-[#061A48]">{tailored.title}</p>
+                <div>
+                  <p className="text-sm font-bold text-[#061A48]">{tailored.title}</p>
+                  <p className="text-[11px] text-[#5A6B8C]">
+                    Formatted document template ready — download as PDF or Microsoft Word (.docx)
+                  </p>
+                </div>
                 <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-emerald-700">
                   ATS {tailored.ats_score}/100
                 </span>
               </div>
-              <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl bg-white p-3 font-sans text-xs text-[#2C3B59]">
-                {tailored.content_markdown}
-              </pre>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() =>
                     void downloadAuthFile(
-                      `/resumes/versions/${tailored.id}/download?format=html&template=${encodeURIComponent(selectedTemplate)}`,
-                      `tailored-resume-${selectedTemplate}.html`
+                      `/resumes/versions/${tailored.id}/download?format=pdf&template=${encodeURIComponent(selectedTemplate)}`,
+                      `MAstry-Resume-${selectedTemplate}.pdf`
                     )
                   }
-                  className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white"
+                  className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95"
                 >
-                  <Download className="h-3.5 w-3.5" /> Download Printable HTML / PDF
+                  <Download className="h-3.5 w-3.5" /> Download PDF
                 </button>
                 <button
                   type="button"
-                  onClick={() => void downloadAuthFile(`/resumes/versions/${tailored.id}/download?format=md`, "tailored-resume.md")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#075BCC]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#075BCC]"
+                  onClick={() =>
+                    void downloadAuthFile(
+                      `/resumes/versions/${tailored.id}/download?format=docx&template=${encodeURIComponent(selectedTemplate)}`,
+                      `MAstry-Resume-${selectedTemplate}.docx`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#061A48] px-4 py-2 text-xs font-bold text-white hover:bg-[#075BCC]"
                 >
-                  <Download className="h-3.5 w-3.5" /> Download Markdown
+                  <Download className="h-3.5 w-3.5" /> Download Word (.docx)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadAuthFile(
+                      `/resumes/versions/${tailored.id}/download?format=html&template=${encodeURIComponent(selectedTemplate)}`,
+                      `MAstry-Resume-${selectedTemplate}.html`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#075BCC]/30 bg-white px-3 py-2 text-xs font-bold text-[#075BCC] hover:bg-[#EFF7FF]"
+                >
+                  <Download className="h-3.5 w-3.5" /> Printable HTML
                 </button>
               </div>
               {loadingPreview && (
-                <p className="text-[11px] text-[#5A6B8C]">Rendering template preview...</p>
+                <div className="h-[520px] animate-pulse rounded-xl border border-[#DCE6F5] bg-white p-6 flex items-center justify-center text-xs text-[#5A6B8C]">
+                  Rendering formatted resume template...
+                </div>
               )}
-              {htmlPreview && (
+              {!loadingPreview && htmlPreview && (
                 <iframe
                   title="Resume Template Preview"
                   sandbox=""
                   srcDoc={htmlPreview}
-                  className="h-[460px] w-full rounded-xl border border-[#DCE6F5] bg-white"
+                  className="h-[640px] w-full rounded-xl border border-[#DCE6F5] bg-white shadow-sm"
                 />
+              )}
+              {!loadingPreview && !htmlPreview && (
+                <p className="text-xs text-[#5A6B8C]">
+                  Click a template card above to render your formatted resume preview.
+                </p>
               )}
             </div>
           )}

@@ -165,6 +165,8 @@ export function ApplicationRequirementsBuilder({
     const copy = [...questions];
     const [item] = copy.splice(idx, 1);
     copy.splice(target, 0, item);
+    if (editingIdx === idx) setEditingIdx(target);
+    else if (editingIdx === target) setEditingIdx(idx);
     onChangeQuestions(copy.map((q, i) => ({ ...q, display_order: i })));
   }
 
@@ -175,6 +177,7 @@ export function ApplicationRequirementsBuilder({
       questions.filter((_, i) => i !== idx).map((item, i) => ({ ...item, display_order: i }))
     );
     if (editingIdx === idx) resetDraft();
+    else if (editingIdx !== null && editingIdx > idx) setEditingIdx(editingIdx - 1);
   }
 
   function renderFieldMatrix(

@@ -40,6 +40,15 @@ def test_mai12_categories_route_accurately() -> None:
         ("Verify the saved application record before telling me it was submitted.", {"student"}, "application-agent"),
         ("Explain this Java code line by line.", {"student"}, "coding"),
         ("Write unit tests for this function in Python.", {"student"}, "coding"),
+        # Universal DSA, all-subject education, competitive exams & non-IT sectors
+        ("Solve LRU Cache with Python code and dry run.", {"student"}, "coding"),
+        ("Teach me Thermodynamics laws with real-world mechanical examples.", {"student"}, "tutor"),
+        ("Explain Balance Sheet and Cash Flow Statement simply.", {"student"}, "tutor"),
+        ("Create a 5-question GATE MCQ quiz on Operating Systems.", {"student"}, "exam-prep"),
+        ("Generate 5 NEET Biology practice MCQs with explanations.", {"student"}, "exam-prep"),
+        ("Run a mock interview for a Financial Analyst role.", {"student"}, "interview"),
+        ("Create a 90-day career roadmap for a non-IT supply chain role.", {"student"}, "career-research"),
+        ("Compare Mechanical core careers vs IT transition options.", {"student"}, "career-research"),
     ]
     for prompt, roles, expected_id in cases:
         got = route_intent_to_agent(prompt, roles).id

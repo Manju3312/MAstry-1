@@ -725,43 +725,7 @@ class CandidateNote(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-class InstitutionMember(Base):
-    __tablename__ = "institution_members"
-    __table_args__ = (UniqueConstraint("organization_id", "user_id", name="uq_inst_member"),)
-    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
-    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
-    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
-    student_roll: Mapped[str | None] = mapped_column(String(60))
-    status: Mapped[str] = mapped_column(String(24), default="invited")
-    consent_granted: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-class CampusAnnouncement(Base):
-    __tablename__ = "campus_announcements"
-    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
-    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
-    author_id: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
-    title: Mapped[str] = mapped_column(String(220), nullable=False)
-    body: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-class PlacementCampaign(Base):
-    __tablename__ = "placement_campaigns"
-    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
-    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
-    title: Mapped[str] = mapped_column(String(220), nullable=False)
-    role_title: Mapped[str | None] = mapped_column(String(180))
-    eligible_branches: Mapped[list] = mapped_column(JSON, default=list)
-    min_cgpa: Mapped[float | None] = mapped_column(Numeric(4, 2))
-    graduation_year: Mapped[int | None] = mapped_column(Integer)
-    drive_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    status: Mapped[str] = mapped_column(String(24), default="open")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-# ----------------------------- PLATFORM, BILLING & SUPPORT -----------------------------
+# ----------------------------- PLATFORM & SUPPORT -----------------------------
 class Notification(Base):
     __tablename__ = "notifications"
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
@@ -804,52 +768,6 @@ class EmailLog(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(120), unique=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-class Plan(Base):
-    __tablename__ = "plans"
-    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
-    code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    audience: Mapped[str] = mapped_column(String(40), nullable=False)
-    price_inr: Mapped[int] = mapped_column(Integer, default=0)
-    billing_cycle: Mapped[str] = mapped_column(String(24), default="monthly")
-    features_json: Mapped[list] = mapped_column(JSON, default=list)
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
-
-
-class Subscription(Base):
-    __tablename__ = "subscriptions"
-    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
-    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
-    organization_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"))
-    plan_id: Mapped[str] = mapped_column(ForeignKey("plans.id"), nullable=False)
-    status: Mapped[str] = mapped_column(String(24), default="active")
-    provider_subscription_id: Mapped[str | None] = mapped_column(String(120))
-    current_period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
-class Payment(Base):
-    __tablename__ = "payments"
-    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
-    subscription_id: Mapped[str | None] = mapped_column(ForeignKey("subscriptions.id", ondelete="SET NULL"))
-    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
-    provider: Mapped[str] = mapped_column(String(30), default="razorpay")
-    provider_order_id: Mapped[str | None] = mapped_column(String(120))
-    provider_payment_id: Mapped[str | None] = mapped_column(String(120))
-    amount_inr: Mapped[int] = mapped_column(Integer, nullable=False)
-    status: Mapped[str] = mapped_column(String(24), default="created")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-class Invoice(Base):
-    __tablename__ = "invoices"
-    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
-    payment_id: Mapped[str] = mapped_column(ForeignKey("payments.id", ondelete="CASCADE"), nullable=False)
-    invoice_number: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
-    amount_inr: Mapped[int] = mapped_column(Integer, nullable=False)
-    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class AuditLog(Base):
@@ -1112,15 +1030,3 @@ class AIEvaluationRecord(Base):
     cases_count: Mapped[int] = mapped_column(Integer, default=0)
     details_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-
-# ----------------------------- COMMUNITY CHANNEL PERMISSIONS -----------------------------
-class ChannelPermission(Base):
-    __tablename__ = "channel_permissions"
-    __table_args__ = (Index("idx_fk_976f1ecb676aa1bb", "channel_id"),)
-    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
-    channel_id: Mapped[str] = mapped_column(ForeignKey("community_channels.id", ondelete="CASCADE"), nullable=False)
-    role_name: Mapped[str] = mapped_column(Text, nullable=False)
-    can_read: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    can_post: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

@@ -1,8 +1,6 @@
-"""RBAC, Razorpay HMAC webhook verification, DPDP privacy controls, and support ticket tests."""
+"""RBAC, removed legacy route guards, DPDP privacy controls, and support ticket tests."""
 from __future__ import annotations
 
-import hashlib
-import hmac
 import os
 import tempfile
 from pathlib import Path
@@ -30,7 +28,7 @@ def test_rbac_blocks_privilege_escalation():
 
         assert client.get("/api/v1/admin/overview", headers=stu_headers).status_code == 403
         assert client.get("/api/v1/recruiter/dashboard", headers=stu_headers).status_code == 403
-        assert client.get("/api/v1/campus/dashboard", headers=stu_headers).status_code == 403
+        assert client.get("/api/v1/campus/dashboard", headers=stu_headers).status_code == 404
 
         # Unauthenticated private endpoints return 401 on a fresh client without cookies
         with TestClient(app) as anon_client:
@@ -38,30 +36,15 @@ def test_rbac_blocks_privilege_escalation():
             assert anon_client.get("/api/v1/applications").status_code == 401
 
 
-def test_razorpay_webhook_hmac_verification():
-    original_secret = settings.razorpay_webhook_secret
-    settings.razorpay_webhook_secret = "mastry-razorpay-webhook-test-secret"
-    body = b'{"event":"payment.captured","payload":{"order_id":"order_123"}}'
-    good_sig = hmac.new(settings.razorpay_webhook_secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-
-    try:
-        with TestClient(app) as client:
-            bad = client.post(
-                "/api/v1/billing/webhooks/razorpay",
-                content=body,
-                headers={"X-Razorpay-Signature": "forged-signature", "Content-Type": "application/json"},
-            )
-            assert bad.status_code == 400
-
-            good = client.post(
-                "/api/v1/billing/webhooks/razorpay",
-                content=body,
-                headers={"X-Razorpay-Signature": good_sig, "Content-Type": "application/json"},
-            )
-            assert good.status_code == 200
-            assert good.json()["verified"] is True
-    finally:
-        settings.razorpay_webhook_secret = original_secret
+def test_legacy_billing_and_campus_routes_removed():
+    with TestClient(app) as client:
+        assert client.get("/api/v1/billing/plans").status_code == 404
+        assert client.post("/api/v1/billing/orders?plan_code=mastry-pro").status_code == 404
+        assert client.post("/api/v1/billing/webhooks/razorpay", content=b"{}").status_code == 404
+        assert client.get("/api/v1/campus/dashboard").status_code == 404
+        assert client.get("/api/v1/campus/invitations").status_code == 404
+        assert client.get("/api/v1/admin/plans").status_code == 404
+        assert client.get("/api/v1/admin/subscriptions").status_code == 404
 
 
 def test_dpdp_minor_guardian_requirement_deletion_and_support():
@@ -110,9 +93,8 @@ def test_real_mode_bootstrap_and_integration_guards():
     from app.core.config import settings
     from app.core.database import Base, normalize_db_url
     from app.integrations.email import email_configured, send_transactional_email
-    from app.integrations.razorpay_client import create_razorpay_order, razorpay_configured
     from app.integrations.supabase_client import storage_configured, upload_resume_object
-    from app.models.entities import Community, Job, Plan, Profile, Role
+    from app.models.entities import Community, Job, Profile, Role
     from app.services.seed import bootstrap_system_catalog
 
     pg_url, pg_args, is_sq = normalize_db_url("postgresql://postgres.ref:pw@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?pgbouncer=true")
@@ -128,19 +110,12 @@ def test_real_mode_bootstrap_and_integration_guards():
     with Session() as db:
         bootstrap_system_catalog(db)
         assert db.query(Role).count() == 5
-        assert db.query(Plan).count() == 4
         assert db.query(Profile).count() == 0
         assert db.query(Job).count() == 0
         assert db.query(Community).count() == 0
 
     assert email_configured() is False
     assert send_transactional_email("a@example.com", "Test", "<p>Hi</p>", "Hi")["sent"] is False
-    assert razorpay_configured() is False
-    try:
-        create_razorpay_order(499, "rcpt_1")
-        assert False, "Expected RuntimeError when Razorpay keys are unconfigured"
-    except RuntimeError:
-        pass
 
     prev_sec, prev_srv = settings.supabase_secret_key, settings.supabase_service_role_key
     try:

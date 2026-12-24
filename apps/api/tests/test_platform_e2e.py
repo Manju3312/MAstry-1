@@ -32,10 +32,10 @@ def test_public_endpoints_and_demo_seed():
         detail = client.get(f"/api/v1/jobs/{jobs[0]['slug']}")
         assert detail.status_code == 200
         assert client.get("/api/v1/opportunities").status_code == 200
-        assert len(client.get("/api/v1/billing/plans").json()) == 4
+        assert client.get("/api/v1/billing/plans").status_code == 404
 
 
-def test_student_langgraph_career_agent_and_application_passport():
+def test_student_career_agent_and_application_passport():
     with TestClient(app) as client:
         login = client.post("/api/v1/auth/login", json={"email": "student@mastry.in", "password": "Demo@12345"})
         assert login.status_code == 200
@@ -55,14 +55,26 @@ def test_student_langgraph_career_agent_and_application_passport():
         assert len(run["approvals"]) >= 1
         assert len(run["tool_executions"]) >= 4
 
-        approval = run["approvals"][0]
+        existing_apps = client.get("/api/v1/applications", headers=headers).json()
+        applied_job_ids = {a.get("job_id") for a in existing_apps} if isinstance(existing_apps, list) else set()
+        approval = next((a for a in run["approvals"] if a["job_id"] not in applied_job_ids), run["approvals"][0])
         assert approval["resume_preview"]
+
+        if approval["job_id"] in applied_job_ids:
+            # Earlier test module in the shared pytest SQLite DB already applied to all matching seeded jobs.
+            from app.core.database import SessionLocal
+            from app.models.entities import Application, Profile
+            with SessionLocal() as db:
+                stu = db.query(Profile).filter_by(email="student@mastry.in").first()
+                if stu:
+                    db.query(Application).filter_by(user_id=stu.id, job_id=approval["job_id"]).delete()
+                    db.commit()
 
         approved = client.post(
             f"/api/v1/agent/approvals/{approval['approval_id']}/approve",
             headers={**headers, "Idempotency-Key": f"agent-approve-{os.getpid()}"},
         )
-        assert approved.status_code == 200
+        assert approved.status_code == 200, approved.text
         app_id = approved.json()["application_id"]
 
         passport = client.get(f"/api/v1/applications/{app_id}", headers=headers)
@@ -70,7 +82,7 @@ def test_student_langgraph_career_agent_and_application_passport():
         assert passport.json()["events"][0]["event_type"] == "application_submitted"
 
 
-def test_employer_verification_admin_moderation_and_campus_privacy():
+def test_employer_verification_and_admin_moderation():
     with TestClient(app) as client:
         rec = client.post(
             "/api/v1/auth/signup",
@@ -118,12 +130,10 @@ def test_employer_verification_admin_moderation_and_campus_privacy():
             json={"decision": "approve", "note": "Approved."},
         ).status_code == 200
 
-        tpo_login = client.post("/api/v1/auth/login", json={"email": "tpo@mastry.in", "password": "Demo@12345"})
-        tpo_headers = _auth(tpo_login.json()["access_token"])
-        assert client.get("/api/v1/campus/dashboard", headers=tpo_headers).status_code == 200
+        assert client.get("/api/v1/campus/dashboard", headers=admin_headers).status_code == 404
 
 
-def test_community_billing_and_interviews():
+def test_community_and_interviews():
     with TestClient(app) as client:
         headers = _auth(client.post("/api/v1/auth/login", json={"email": "student@mastry.in", "password": "Demo@12345"}).json()["access_token"])
         comms = client.get("/api/v1/communities", headers=headers).json()
@@ -131,13 +141,8 @@ def test_community_billing_and_interviews():
         ch_id = comms[0]["channels"][0]["id"]
         assert client.post(f"/api/v1/channels/{ch_id}/messages", headers=headers, json={"body": "Hello MAstry!"}).status_code == 201
 
-        # Unconfigured paid Razorpay checkout fails closed (503) instead of faking an order
-        unconfigured = client.post("/api/v1/billing/orders?plan_code=mastry-pro", headers=headers)
-        assert unconfigured.status_code == 503
-        # Free plan activates directly without payment gateway
-        free_sub = client.post("/api/v1/billing/orders?plan_code=mastry-free", headers=headers)
-        assert free_sub.status_code == 201
-        assert free_sub.json()["amount_inr"] == 0
+        assert client.post("/api/v1/billing/orders?plan_code=mastry-pro", headers=headers).status_code == 404
+        assert client.post("/api/v1/billing/orders?plan_code=mastry-free", headers=headers).status_code == 404
 
         iv = client.post(
             "/api/v1/interviews/sessions",
@@ -147,7 +152,7 @@ def test_community_billing_and_interviews():
         assert iv.status_code == 201
 
 
-def test_recruiter_campus_consent_and_admin_governance():
+def test_recruiter_analytics_and_admin_governance():
     with TestClient(app) as client:
         rec_headers = _auth(client.post("/api/v1/auth/login", json={"email": "recruiter@mastry.in", "password": "Demo@12345"}).json()["access_token"])
         jobs = client.get("/api/v1/recruiter/jobs", headers=rec_headers).json()
@@ -157,42 +162,7 @@ def test_recruiter_campus_consent_and_admin_governance():
         assert client.get("/api/v1/recruiter/analytics", headers=rec_headers).status_code == 200
         assert client.get("/api/v1/recruiter/interviews", headers=rec_headers).status_code == 200
 
-        # Register fresh student to verify unconsented campus privacy block -> consent grant -> revoke
-        new_stu_email = f"campus-stu-{os.getpid()}@mastry-demo.example"
-        s_res = client.post(
-            "/api/v1/auth/signup",
-            json={
-                "full_name": "Priya Campus Student",
-                "email": new_stu_email,
-                "password": "StrongPassword!1",
-                "account_type": "student",
-                "accepted_terms": True,
-            },
-        )
-        assert s_res.status_code == 201
-        stu_headers = _auth(s_res.json()["access_token"])
-
-        tpo_headers = _auth(client.post("/api/v1/auth/login", json={"email": "tpo@mastry.in", "password": "Demo@12345"}).json()["access_token"])
-        inv = client.post(f"/api/v1/campus/students/invite?email={new_stu_email}&student_roll=CS2027-99", headers=tpo_headers)
-        assert inv.status_code == 201
-        inv_id = inv.json()["id"]
-
-        # Before consent, private details must remain hidden
-        pre = client.get(f"/api/v1/campus/students/{inv_id}", headers=tpo_headers).json()
-        assert pre["consent_granted"] is False
-        assert pre["full_name"] == "Pending student consent"
-
-        assert len(client.get("/api/v1/campus/invitations", headers=stu_headers).json()) >= 1
-        assert client.post(f"/api/v1/campus/invitations/{inv_id}/respond?decision=accept", headers=stu_headers).status_code == 200
-
-        post = client.get(f"/api/v1/campus/students/{inv_id}", headers=tpo_headers).json()
-        assert post["consent_granted"] is True
-        assert client.get("/api/v1/campus/reports", headers=tpo_headers).status_code == 200
-
-        # Student can revoke consent anytime under DPDP
-        assert client.post(f"/api/v1/campus/invitations/{inv_id}/respond?decision=revoke", headers=stu_headers).status_code == 200
-        revoked = client.get(f"/api/v1/campus/students/{inv_id}", headers=tpo_headers).json()
-        assert revoked["consent_granted"] is False
+        stu_headers = _auth(client.post("/api/v1/auth/login", json={"email": "student@mastry.in", "password": "Demo@12345"}).json()["access_token"])
 
         # Moderation report + admin resolution + governance endpoints
         rep = client.post(f"/api/v1/communities/report?target_type=job&target_id={job_id}&reason=test_flag", headers=stu_headers)
@@ -200,7 +170,7 @@ def test_recruiter_campus_consent_and_admin_governance():
         admin_headers = _auth(client.post("/api/v1/auth/login", json={"email": "admin@mastry.in", "password": "Demo@12345"}).json()["access_token"])
         assert client.post(f"/api/v1/admin/reports/{rep.json()['id']}/resolve", headers=admin_headers, json={"status": "resolved", "note": "Verified"}).status_code == 200
         assert client.get("/api/v1/admin/communities", headers=admin_headers).status_code == 200
-        assert client.get("/api/v1/admin/subscriptions", headers=admin_headers).status_code == 200
+        assert client.get("/api/v1/admin/subscriptions", headers=admin_headers).status_code == 404
 
 
 def test_student_profile_update_is_persisted_and_read_back():

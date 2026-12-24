@@ -27,7 +27,11 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_active_role_names
 from app.models.entities import AIMessage, Profile
-from app.services.ai.context_manager import compose_system_prompt, load_recent_history
+from app.services.ai.context_manager import (
+    build_learner_context,
+    compose_system_prompt,
+    load_recent_history,
+)
 from app.services.ai.conversation_engine import (
     find_existing_response,
     get_or_create_conversation,
@@ -113,8 +117,9 @@ def prepare_turn(
     # Load history + rolling summary within budget.
     history, conv_summary = load_recent_history(db, conv, budget=budget, exclude_last=True)
 
-    # Load user-isolated approved memory.
+    # Load user-isolated approved memory & real MAstry learner context snapshot.
     memory_block = build_memory_context(db, user.id, max_tokens=budget.memory_budget)
+    learner_block = build_learner_context(db, user) if "student" in role_set else ""
 
     # Only retrieve MAstry RAG when the query actually relates to MAstry/career playbooks!
     rag_res = (
@@ -143,9 +148,11 @@ def prepare_turn(
     system = compose_system_prompt(
         raw_base,
         memory_block=memory_block,
+        learner_block=learner_block,
         knowledge_block=rag_res["context_text"],
         conversation_summary=conv_summary,
         language=decision.language,
+        task_type=decision.task_type,
         low_confidence_rag=rag_res["low_confidence"],
         insufficient_evidence=decision.should_use_rag and rag_res["insufficient_evidence"],
         budget=budget,
@@ -158,7 +165,7 @@ def prepare_turn(
     tools_used: list[str] = []
     seen_calls: set[str] = set()
 
-    if decls and not decision.is_math_or_code:
+    if decls and not decision.is_math_or_code and decision.should_use_tools:
         for _round in range(MAX_TOOL_ROUNDS):
             if len(tool_exchanges) >= MAX_TOOL_CALLS_PER_TURN:
                 break

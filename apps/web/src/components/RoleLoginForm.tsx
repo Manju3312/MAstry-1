@@ -42,13 +42,13 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
       setAuthSession(res.access_token, res.user);
 
       const nextPath = searchParams.get("next");
-      if (nextPath && nextPath.startsWith("/")) {
+      if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
         router.push(nextPath);
         return;
       }
       if (isAdminAccount(res.user)) {
         router.push("/admin");
-      } else if (isRecruiter || isRecruiterAccount(res.user)) {
+      } else if (isRecruiterAccount(res.user)) {
         router.push("/recruiter");
       } else {
         router.push("/dashboard");
@@ -66,12 +66,15 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
       setError("OAuth is not configured on this environment. Use email and password.");
       return;
     }
-    await sb.auth.signInWithOAuth({
+    const { error: oauthErr } = await sb.auth.signInWithOAuth({
       provider: "google",
       options: {
         redirectTo: `${window.location.origin}/auth/callback?role=student`,
       },
     });
+    if (oauthErr) {
+      setError(oauthErr.message || "Google sign-in is unavailable right now.");
+    }
   }
 
   const signupHref = isRecruiter ? "/recruiter/signup" : "/signup";

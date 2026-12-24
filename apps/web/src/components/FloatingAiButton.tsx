@@ -16,6 +16,9 @@ function contextualAgentForPath(pathname: string): { agent: string; label: strin
 }
 
 export function FloatingAiButton() {
+  // Temporarily disabled: remove this return to re-enable the floating AI button
+  return null;
+
   const pathname = usePathname();
   if (pathname === "/ai" || pathname.startsWith("/ai/")) return null;
   const ctx = contextualAgentForPath(pathname);

@@ -110,14 +110,21 @@ def test_education_streams_interview_questions_and_truthfulness_evaluator():
     from ai.prompts.education_domain import detect_education_stream
     from ai.tools.career_tools import prepare_mock_interview
 
-    assert detect_education_stream("MBA", "Finance", "Investment Analyst") == "management_finance"
+    assert detect_education_stream("MBA", "Finance", "Investment Analyst") == "finance_commerce"
+    assert detect_education_stream("MBA", "Marketing", "Brand Manager") == "management_business"
     assert detect_education_stream("B.Tech", "ECE", "VLSI Design") == "core_eng"
-    assert detect_education_stream("B.Pharm", "Clinical Research", "") == "life_sciences"
-    assert detect_education_stream("B.Des", "UX Design", "") == "design_humanities"
+    assert detect_education_stream("B.Pharm", "Clinical Research", "") == "healthcare_pharma"
+    assert detect_education_stream("LL.B", "Corporate Law", "") == "law_governance"
+    assert detect_education_stream("B.Des", "UX Design", "") == "design_media"
+    assert detect_education_stream("M.Sc", "Physics", "Research") == "sciences_research"
+    assert detect_education_stream("B.Sc Agriculture", "Agronomy", "") == "hospitality_retail_agri"
+    assert detect_education_stream("", "GATE CSE", "Exam") == "school_competitive"
     assert detect_education_stream("B.Tech", "CSE", "AI Engineer") == "cs_ai"
 
     mba_qs = prepare_mock_interview("Financial Analyst", degree="MBA", branch="Finance")
     assert len(mba_qs) >= 3
+    pharma_qs = prepare_mock_interview("Clinical Research Associate", degree="B.Pharm", branch="Clinical Research")
+    assert len(pharma_qs) >= 3
 
     ok_eval = evaluate_tailored_truthfulness("B.Tech 2027, CGPA 8.2, Python", "# Aarav\nBatch 2027 Python engineer")
     assert ok_eval["passed"] is True

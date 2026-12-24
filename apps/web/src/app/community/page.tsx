@@ -63,6 +63,7 @@ export default function CommunityPage() {
   const [replyTo, setReplyTo] = useState<CommunityMessage | null>(null);
   const [msgText, setMsgText] = useState("");
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
 
   // Create server / channel modals
   const [showNewServer, setShowNewServer] = useState(false);
@@ -79,7 +80,7 @@ export default function CommunityPage() {
   const [dmRecipientEmail, setDmRecipientEmail] = useState("");
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  const lastTypingRef = useRef<number>(0);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rtStatus = useRealtimeStatus();
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [typingName, setTypingName] = useState<string>("");
@@ -174,8 +175,13 @@ export default function CommunityPage() {
       }
     } else if (msg.event === "message.created" && msg.topic === activeTopic && !dmMode) {
       const incoming = msg.payload as unknown as CommunityMessage;
-      if (incoming?.id) {
-        setMessages((prev) => (prev.some((x) => x.id === incoming.id) ? prev : [...prev, incoming]));
+      if (incoming?.id && !incoming.id.startsWith("temp-")) {
+        setMessages((prev) => {
+          // Remove temp message if exists, then add real message
+          const hasTemp = prev.some((x) => x.id.startsWith("temp-"));
+          const filtered = hasTemp ? prev.filter((x) => !x.id.startsWith("temp-")) : prev;
+          return filtered.some((x) => x.id === incoming.id) ? filtered : [...filtered, incoming];
+        });
         setTypingName("");
       }
     } else if (msg.event === "message.reacted" && msg.topic === activeTopic && !dmMode) {
@@ -187,8 +193,12 @@ export default function CommunityPage() {
       );
     } else if (msg.event === "dm.created" && msg.topic === activeTopic && dmMode) {
       const incoming = msg.payload as unknown as DMMessage;
-      if (incoming?.id) {
-        setDmMessages((prev) => (prev.some((x) => x.id === incoming.id) ? prev : [...prev, incoming]));
+      if (incoming?.id && !incoming.id.startsWith("temp-")) {
+        setDmMessages((prev) => {
+          const hasTemp = prev.some((x) => x.id.startsWith("temp-"));
+          const filtered = hasTemp ? prev.filter((x) => !x.id.startsWith("temp-")) : prev;
+          return filtered.some((x) => x.id === incoming.id) ? filtered : [...filtered, incoming];
+        });
         setTypingName("");
       }
     } else if (msg.event === "dm.received" && user) {
@@ -200,7 +210,19 @@ export default function CommunityPage() {
         .then(setCommunities)
         .catch(() => {});
       if (msg.event === "channel.created" && msg.payload?.community_id === activeCommunityId && activeCommunityId) {
-        void loadCommunityDetail(activeCommunityId);
+        const incomingCh = msg.payload?.channel as CommunityChannel | undefined;
+        if (incomingCh?.id) {
+          setDetail((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  channels: prev.channels.some((c) => c.id === incomingCh.id)
+                    ? prev.channels
+                    : [...prev.channels, incomingCh],
+                }
+              : prev
+          );
+        }
       }
     }
   });
@@ -219,6 +241,7 @@ export default function CommunityPage() {
   useEffect(() => {
     return () => {
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     };
   }, []);
 
@@ -251,21 +274,43 @@ export default function CommunityPage() {
 
   async function sendChannelMessage(e: React.FormEvent) {
     e.preventDefault();
-    if (!msgText.trim() || !activeChannel) return;
+    if (!msgText.trim() || !activeChannel || sending || !user) return;
     setError("");
+    setSending(true);
+    const tempId = `temp-${Date.now()}`;
+    const newMessage: CommunityMessage = {
+      id: tempId,
+      sender_id: user.id,
+      sender_name: user.full_name,
+      sender_email: user.email,
+      sender_role: user.active_roles?.includes("recruiter") ? "Recruiter" : "Student",
+      body: msgText.trim(),
+      parent_message_id: replyTo?.id || null,
+      reactions: 0,
+      reaction_counts: {},
+      my_reactions: [],
+      created_at: new Date().toISOString(),
+    };
+    // Optimistic UI update
+    setMessages((prev) => [...prev, newMessage]);
+    setMsgText("");
+    setReplyTo(null);
     try {
-      await apiFetch(`/channels/${activeChannel.id}/messages`, {
+      const response = await apiFetch<CommunityMessage>(`/channels/${activeChannel.id}/messages`, {
         method: "POST",
         body: JSON.stringify({
-          body: msgText.trim(),
-          parent_message_id: replyTo?.id || null,
+          body: newMessage.body,
+          parent_message_id: newMessage.parent_message_id,
         }),
       });
-      setMsgText("");
-      setReplyTo(null);
-      await loadMessages(activeChannel.id);
+      // Replace temp message with real one
+      setMessages((prev) => prev.map((m) => (m.id === tempId ? response : m)));
     } catch (err) {
+      // Remove temp message on error
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setError(err instanceof Error ? err.message : "Failed to send message.");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -357,17 +402,32 @@ export default function CommunityPage() {
 
   async function sendDm(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeDmId || !msgText.trim()) return;
+    if (!activeDmId || !msgText.trim() || sending || !user) return;
+    setSending(true);
+    const tempId = `temp-${Date.now()}`;
+    const newMessage: DMMessage = {
+      id: tempId,
+      sender_id: user.id,
+      sender_name: user.full_name,
+      body: msgText.trim(),
+      created_at: new Date().toISOString(),
+    };
+    // Optimistic UI update
+    setDmMessages((prev) => [...prev, newMessage]);
+    setMsgText("");
     try {
-      await apiFetch(`/messages/conversations/${activeDmId}`, {
+      const response = await apiFetch<DMMessage>(`/messages/conversations/${activeDmId}`, {
         method: "POST",
-        body: JSON.stringify({ body: msgText.trim() }),
+        body: JSON.stringify({ body: newMessage.body }),
       });
-      setMsgText("");
-      const msgs = await apiFetch<DMMessage[]>(`/messages/conversations/${activeDmId}`);
-      setDmMessages(msgs);
+      // Replace temp message with real one
+      setDmMessages((prev) => prev.map((m) => (m.id === tempId ? response : m)));
     } catch (err) {
+      // Remove temp message on error
+      setDmMessages((prev) => prev.filter((m) => m.id !== tempId));
       setError(err instanceof Error ? err.message : "Failed to send DM.");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -832,10 +892,12 @@ export default function CommunityPage() {
                 value={msgText}
                 onChange={(e) => {
                   setMsgText(e.target.value);
-                  const now = Date.now();
-                  if (activeTopic && e.target.value.trim() && now - lastTypingRef.current > 2000) {
-                    lastTypingRef.current = now;
+                  if (activeTopic && e.target.value.trim()) {
+                    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
                     realtimeClient.sendTyping(activeTopic);
+                    typingTimeoutRef.current = setTimeout(() => {
+                      // Send typing stopped implicitly by not sending more
+                    }, 3000);
                   }
                 }}
                 disabled={dmMode ? !activeDmId : !activeChannel}
@@ -848,11 +910,15 @@ export default function CommunityPage() {
               />
               <button
                 type="submit"
-                disabled={!msgText.trim() || (dmMode ? !activeDmId : !activeChannel)}
+                disabled={!msgText.trim() || (dmMode ? !activeDmId : !activeChannel) || sending}
                 className="mastry-ribbon-gradient inline-flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold text-white disabled:opacity-50"
               >
-                <Send className="h-3.5 w-3.5" />
-                Send
+                {sending ? (
+                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                {sending ? "Sending..." : "Send"}
               </button>
             </div>
           </form>

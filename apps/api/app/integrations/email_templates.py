@@ -92,15 +92,64 @@ def welcome_email(full_name: str, web_origin: str = "") -> tuple[str, str, str]:
     return subject, html, text
 
 
-def application_confirmation_email(candidate_name: str, job_title: str, org_name: str, web_origin: str) -> tuple[str, str, str]:
+def application_confirmation_email(
+    candidate_name: str,
+    job_title: str,
+    org_name: str,
+    web_origin: str,
+    *,
+    location: str = "",
+    work_mode: str = "",
+    application_id: str = "",
+    submitted_at: str = "",
+) -> tuple[str, str, str]:
+    from html import escape as _esc
+
+    safe_name = _esc(candidate_name or "Candidate")
+    safe_title = _esc(job_title or "the role")
+    safe_org = _esc(org_name or "the employer")
     subject = f"Application submitted: {job_title} at {org_name}"
-    body = (
-        _p(f"Hi {candidate_name},")
-        + _p(f"Your application for <b>{job_title}</b> at <b>{org_name}</b> was submitted successfully on MAstry&trade;.")
-        + _p("You can track its status — reviews, interviews, and offers — from your application tracker.")
+
+    details: list[tuple[str, str]] = [("Role", safe_title), ("Company", safe_org)]
+    if location or work_mode:
+        loc_parts = [p for p in (location.strip(), work_mode.replace("_", " ").title().strip()) if p]
+        if loc_parts:
+            details.append(("Location / Mode", _esc(" · ".join(loc_parts))))
+    if application_id:
+        details.append(("Application ID", _esc(application_id[:8].upper())))
+    if submitted_at:
+        details.append(("Submitted", _esc(submitted_at)))
+
+    rows_html = "".join(
+        f'<tr><td style="padding:6px 0;font-size:13px;color:{MUTED};width:140px;">{k}</td>'
+        f'<td style="padding:6px 0;font-size:14px;color:{DARK};font-weight:bold;">{v}</td></tr>'
+        for k, v in details
     )
-    html = _layout("Application Submitted", body, "Track My Applications", f"{web_origin}/dashboard/applications")
-    text = f"Hi {candidate_name},\n\nYour application for {job_title} at {org_name} was submitted on MAstry.\nTrack it: {web_origin}/dashboard/applications"
+    summary_card = (
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+        f'style="background:#F8FAFC;border:1px solid {BORDER};border-radius:12px;padding:14px 18px;margin:14px 0 20px;">'
+        f'{rows_html}</table>'
+    )
+    details_txt = "\n".join(f"- {k}: {v}" for k, v in [
+        ("Role", job_title),
+        ("Company", org_name),
+        *([] if not (location or work_mode) else [("Location / Mode", " · ".join(p for p in (location.strip(), work_mode.replace("_", " ").title().strip()) if p))]),
+        *([] if not application_id else [("Application ID", application_id[:8].upper())]),
+        *([] if not submitted_at else [("Submitted", submitted_at)]),
+    ])
+    body = (
+        _p(f"Hi {safe_name},")
+        + _p(f"You have successfully applied for <b>{safe_title}</b> at <b>{safe_org}</b> on MAstry&trade;. Here is your confirmation summary:")
+        + summary_card
+        + _p("Track status updates, recruiter replies, and interview schedules anytime from your student dashboard.")
+    )
+    html = _layout("Application Confirmation", body, "Track My Applications", f"{web_origin}/dashboard")
+    text = (
+        f"Hi {candidate_name},\n\n"
+        f"You have successfully applied for {job_title} at {org_name} on MAstry.\n\n"
+        f"{details_txt}\n\n"
+        f"Track your application: {web_origin}/dashboard"
+    )
     return subject, html, text
 
 

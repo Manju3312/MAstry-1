@@ -46,6 +46,10 @@ def test_otp_lifecycle_hardening():
         assert bad.status_code == 400
         assert "attempt" in bad.json()["detail"].lower()
 
+        # Resend cooldown: a second OTP request for an unverified user within 60s is rejected
+        cooldown = client.post("/api/v1/auth/otp/send", headers=headers)
+        assert cooldown.status_code == 429
+
         # Correct code verifies and cannot be reused
         ok = client.post("/api/v1/auth/otp/verify", headers=headers, json={"code": code})
         assert ok.status_code == 200
@@ -53,9 +57,10 @@ def test_otp_lifecycle_hardening():
         again = client.post("/api/v1/auth/otp/verify", headers=headers, json={"code": code})
         assert again.status_code == 200  # already verified short-circuit
 
-        # Resend cooldown: a second OTP request within 60s is rejected
-        cooldown = client.post("/api/v1/auth/otp/send", headers=headers)
-        assert cooldown.status_code == 429
+        # Verified user resend short-circuits cleanly without sending another OTP
+        already = client.post("/api/v1/auth/otp/send", headers=headers)
+        assert already.status_code == 200
+        assert already.json()["already_verified"] is True
 
 
 def test_otp_expiry_and_attempt_limit():
@@ -187,3 +192,58 @@ def test_email_templates_render():
     ]:
         subj, html, text = fn(*args)
         assert subj and "<" in html and len(text) > 0
+
+    subj, html, text = email_templates.application_confirmation_email(
+        "Aarav <Test>",
+        "AI Engineer",
+        "Acme Labs",
+        "http://localhost:3002",
+        location="Hyderabad",
+        work_mode="hybrid",
+        application_id="12345678-abcd-ef00",
+        submitted_at="23 Dec 2026, 08:00 UTC",
+    )
+    assert "AI Engineer" in subj and "Acme Labs" in subj
+    assert "Aarav &lt;Test&gt;" in html
+    assert "Hyderabad" in html and "Hybrid" in html
+    assert "12345678" in html and "12345678" in text
+    assert "23 Dec 2026" in text
+
+
+def test_notify_application_emails_sends_to_account_and_alternate_form_email(monkeypatch):
+    from app.api.v1 import applications as apps_mod
+    from app.core.database import Base, engine
+    from app.models.entities import Application, Job
+    from app.services.seed import seed_platform_data
+
+    Base.metadata.create_all(bind=engine)
+    sent: list[dict] = []
+    monkeypatch.setattr(apps_mod, "email_configured", lambda: True)
+    monkeypatch.setattr(
+        apps_mod,
+        "send_transactional_email",
+        lambda to_email, subj, html, text, **kw: sent.append({"to": to_email, "subj": subj, "category": kw.get("category"), "idem": kw.get("idempotency_key")}),
+    )
+
+    with SessionLocal() as db:
+        seed_platform_data(db)
+        user = db.query(Profile).filter_by(email="student@mastry.in").first()
+        job = db.query(Job).first()
+        assert user is not None and job is not None
+        app_row = Application(
+            user_id=user.id,
+            job_id=job.id,
+            organization_id=job.organization_id,
+            idempotency_key=f"test-app-email-{user.id[:8]}",
+            status="submitted",
+            application_snapshot={"personal": {"full_name": "Aarav Test", "email": "alt-aarav@example.com"}},
+        )
+        db.add(app_row)
+        db.flush()
+        apps_mod.notify_application_emails(db, app_row, job, user)
+        db.rollback()
+
+    student_sent = [m for m in sent if m["category"] == "application"]
+    assert {m["to"] for m in student_sent} == {"student@mastry.in", "alt-aarav@example.com"}
+    assert all(job.title in m["subj"] for m in student_sent)
+    assert len({m["idem"] for m in student_sent}) == 2

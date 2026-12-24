@@ -19,11 +19,9 @@ import { useAuth } from "@/components/AuthContext";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FloatingAiButton } from "@/components/FloatingAiButton";
 import { isAdminAccount, isRecruiterAccount } from "@/lib/api";
-import { useRealtimeStatus } from "@/lib/realtime";
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
   const { user, loading, logout } = useAuth();
-  const rtStatus = useRealtimeStatus();
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -89,15 +87,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="hidden md:flex items-center gap-3">
-            {rtStatus === "connected" && (
-              <span
-                title="Realtime WebSocket connected"
-                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live
-              </span>
-            )}
             {loading ? (
               <div className="h-9 w-36 animate-pulse rounded-xl bg-slate-100" />
             ) : user ? (
@@ -182,8 +171,17 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 {user ? (
                   <>
                     <div className="px-3 text-xs font-medium text-[#5A6B8C]">
-                      Signed in as <strong className="text-[#061A48]">{user.full_name}</strong> ({isRecruiter ? "Recruiter" : "Student"})
+                      Signed in as <strong className="text-[#061A48]">{user.full_name}</strong> ({isAdmin ? "Admin" : isRecruiter ? "Recruiter" : "Student"})
                     </div>
+                    {!user.email_verified && (
+                      <Link
+                        href="/verify-email"
+                        onClick={() => setMobileOpen(false)}
+                        className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-sm font-semibold text-amber-800"
+                      >
+                        Verify Email
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={handleLogout}
@@ -232,8 +230,13 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             <Link href="/community" className="hover:text-[#075BCC]">Community</Link>
             <Link href="/ai" className="hover:text-[#075BCC]">MAstry AI</Link>
             <Link href="/login" className="hover:text-[#075BCC]">Student Login</Link>
+            <Link href="/policies" className="hover:text-[#075BCC]">Policies</Link>
             <Link href="/privacy" className="hover:text-[#075BCC]">Privacy</Link>
             <Link href="/terms" className="hover:text-[#075BCC]">Terms</Link>
+            <Link href="/ai-policy" className="hover:text-[#075BCC]">AI Policy</Link>
+            <Link href="/cookies" className="hover:text-[#075BCC]">Cookies</Link>
+            <Link href="/community-guidelines" className="hover:text-[#075BCC]">Guidelines</Link>
+            <Link href="/grievance" className="hover:text-[#075BCC]">Grievance</Link>
           </div>
         </div>
       </footer>

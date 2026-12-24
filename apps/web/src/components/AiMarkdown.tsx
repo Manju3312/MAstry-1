@@ -35,7 +35,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
 function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
   // Pure React inline tokenizer: **bold**, `code`, *italic*, [label](url)
   const nodes: React.ReactNode[] = [];
-  const regex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*|\[[^\]]+\]\((?:https?:\/\/|\/)[^)\s]+\))/g;
+  const regex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*|\[[^\]]+\]\((?:https?:\/\/|\/(?!\/))[^)\s]+\))/g;
   let lastIndex = 0;
   let idx = 0;
   let match: RegExpExecArray | null;
@@ -103,6 +103,7 @@ export function AiMarkdown({ content }: { content: string }) {
   let bIdx = 0;
 
   while (i < lines.length) {
+    const startI = i;
     const line = lines[i];
 
     // Fenced code block
@@ -163,21 +164,24 @@ export function AiMarkdown({ content }: { content: string }) {
       continue;
     }
 
-    // Headings
-    const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+    // Headings (supports partial streaming headings like "### " safely, levels 1-6)
+    const headingMatch = line.match(/^\s*(#{1,6})\s+(.*)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
+      const headingText = headingMatch[2];
       const cls =
         level === 1
           ? "mt-3 mb-1 text-base font-extrabold text-[#061A48]"
           : level === 2
           ? "mt-2.5 mb-1 text-sm font-extrabold text-[#061A48]"
           : "mt-2 mb-0.5 text-xs font-bold uppercase tracking-wide text-[#075BCC]";
-      blocks.push(
-        <div key={`h-${bIdx++}`} className={cls}>
-          {renderInline(headingMatch[2], `hi-${bIdx}`)}
-        </div>
-      );
+      if (headingText.trim()) {
+        blocks.push(
+          <div key={`h-${bIdx++}`} className={cls}>
+            {renderInline(headingText, `hi-${bIdx}`)}
+          </div>
+        );
+      }
       i += 1;
       continue;
     }
@@ -247,14 +251,27 @@ export function AiMarkdown({ content }: { content: string }) {
       i < lines.length &&
       lines[i].trim() !== "" &&
       !lines[i].trim().startsWith("```") &&
-      !/^(#{1,3})\s+/.test(lines[i]) &&
+      !/^\s*(#{1,6})\s+/.test(lines[i]) &&
       !/^\s*[-*•]\s+/.test(lines[i]) &&
       !/^\s*\d+[.)]\s+/.test(lines[i]) &&
+      !/^\s*---+\s*$/.test(lines[i]) &&
       !lines[i].trim().startsWith("> ") &&
       !(lines[i].includes("|") && i + 1 < lines.length && isTableDivider(lines[i + 1]))
     ) {
       pLines.push(lines[i]);
       i += 1;
+    }
+    // Safety invariant: always advance at least one line to prevent infinite render loops.
+    if (i === startI) {
+      if (line.trim()) {
+        blocks.push(
+          <p key={`p-${bIdx++}`} className="my-1 leading-relaxed">
+            {renderInline(line, `pi-${bIdx}`)}
+          </p>
+        );
+      }
+      i += 1;
+      continue;
     }
     blocks.push(
       <p key={`p-${bIdx++}`} className="my-1 leading-relaxed">

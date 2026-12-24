@@ -23,6 +23,8 @@ import {
   type CustomQuestionItem,
   DEFAULT_APPLICATION_REQUIREMENTS,
   getStoredToken,
+  isAdminAccount,
+  isRecruiterAccount,
 } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import { useRealtimeTopics } from "@/lib/realtime";
@@ -291,12 +293,21 @@ export default function RecruiterHubPage() {
       setError("Pick a date and time for the interview.");
       return;
     }
+    const parsedDt = new Date(interviewAt);
+    if (Number.isNaN(parsedDt.getTime())) {
+      setError("Enter a valid interview date and time.");
+      return;
+    }
+    if (interviewLink.trim() && !/^https?:\/\//i.test(interviewLink.trim())) {
+      setError("Meeting link must start with http:// or https://.");
+      return;
+    }
     setError("");
     setNotice("");
     try {
       const qs = new URLSearchParams({
         title: interviewTitle.trim() || "Interview",
-        scheduled_at: new Date(interviewAt).toISOString(),
+        scheduled_at: parsedDt.toISOString(),
         meeting_link: interviewLink.trim(),
       });
       await apiFetch(`/recruiter/applications/${applicationId}/interviews?${qs.toString()}`, {
@@ -369,6 +380,23 @@ export default function RecruiterHubPage() {
             className="mastry-ribbon-gradient mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-bold text-white"
           >
             Sign in as Recruiter
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isRecruiterAccount(user) && !isAdminAccount(user)) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-14 text-center">
+        <div className="rounded-3xl border border-[#DCE6F5] bg-white p-8 space-y-3">
+          <Building2 className="mx-auto h-10 w-10 text-amber-600" />
+          <h1 className="text-xl font-extrabold text-[#061A48]">Recruiter Access Required</h1>
+          <p className="text-sm text-[#5A6B8C]">
+            You are signed in as a Student ({user.email}). Open your Student Hub to browse jobs and track applications.
+          </p>
+          <Link href="/dashboard" className="mastry-ribbon-gradient inline-block rounded-xl px-5 py-2.5 text-sm font-bold text-white">
+            Go to Student Hub
           </Link>
         </div>
       </div>
@@ -731,18 +759,25 @@ export default function RecruiterHubPage() {
                     </button>
                     <button
                       type="button"
+                      disabled={a.status === "withdrawn"}
+                      title={a.status === "withdrawn" ? "Candidate withdrew this application" : undefined}
                       onClick={() => {
                         setReplyTargetId(replyTargetId === a.id ? null : a.id);
-                        setReplyStage(a.status === "submitted" ? "shortlisted" : a.status);
+                        setReplyStage(
+                          a.status === "submitted" || !STAGES.some((s) => s.value === a.status)
+                            ? "shortlisted"
+                            : a.status
+                        );
                       }}
-                      className="mastry-ribbon-gradient inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold text-white"
+                      className="mastry-ribbon-gradient inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
                     >
                       <Send className="h-3.5 w-3.5" /> Review &amp; Reply
                     </button>
                     <button
                       type="button"
+                      disabled={a.status === "withdrawn" || a.status === "rejected"}
                       onClick={() => setSchedulingId(schedulingId === a.id ? null : a.id)}
-                      className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-1.5 text-xs font-bold text-[#075BCC] hover:bg-[#EFF7FF]"
+                      className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-1.5 text-xs font-bold text-[#075BCC] hover:bg-[#EFF7FF] disabled:opacity-40"
                     >
                       Schedule Interview
                     </button>

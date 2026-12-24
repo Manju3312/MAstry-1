@@ -190,7 +190,10 @@ function MastryAiInner() {
   const seqRef = useRef<number>(0);
   const abortRef = useRef<AbortController | null>(null);
   const activeRequestIdRef = useRef<string | null>(null);
+  const workspaceLoadedRef = useRef(false);
 
+  // Core chat data only: agents (sidebar), conversations (sidebar), usage (header).
+  // Everything else is lazy-loaded when a workspace tab is opened.
   const loadWorkspaceData = useCallback(async () => {
     if (!user) return;
     try {
@@ -228,43 +231,32 @@ function MastryAiInner() {
   useEffect(() => {
     if (!user) return;
     let active = true;
-    async function init() {
+    (async () => {
       try {
-        const [agentRes, convList, memList, learnList, testList, jobsRes] = await Promise.all([
+        const [agentRes, convList, usageRes] = await Promise.all([
           apiFetch<{ agents: SpecialistAgentItem[] }>("/ai/agents").catch(() => ({ agents: [] })),
           apiFetch<AIConversationItem[]>("/ai/conversations").catch(() => []),
-          apiFetch<AIMemoryItem[]>("/ai/memory").catch(() => []),
-          apiFetch<AILearningItem[]>("/ai/learning").catch(() => []),
-          apiFetch<AIPracticeTestItem[]>("/ai/practice-tests").catch(() => []),
-          apiFetch<{ items: JobItem[] }>("/jobs?limit=30", { skipAuth: true }).catch(() => ({ items: [] })),
+          apiFetch<AIUsageSummary>("/ai/usage").catch(() => null),
         ]);
         if (!active) return;
         setAgents(agentRes.agents || []);
         setConversations(convList || []);
-        setMemories(memList || []);
-        setLearning(learnList || []);
-        setTests(testList || []);
-        setJobs(jobsRes.items || []);
-        if (!isRecruiter) {
-          const [resList, runList, clList] = await Promise.all([
-            apiFetch<ResumeItem[]>("/resumes").catch(() => []),
-            apiFetch<AgentRunItem[]>("/agent/runs").catch(() => []),
-            apiFetch<AICoverLetterItem[]>("/ai/cover-letters").catch(() => []),
-          ]);
-          if (!active) return;
-          setResumes(resList || []);
-          setAgentRuns(runList || []);
-          setCoverLetters(clList || []);
-        }
+        setUsage(usageRes);
       } catch {
         // ignore transient network errors
       }
-    }
-    void init();
+    })();
     return () => {
       active = false;
     };
-  }, [user, isRecruiter]);
+  }, [user]);
+
+  // Lazy-load heavy workspace data only when a non-chat tab is opened.
+  useEffect(() => {
+    if (!user || activeTab === "chat" || workspaceLoadedRef.current) return;
+    workspaceLoadedRef.current = true;
+    void loadWorkspaceData();
+  }, [user, activeTab, loadWorkspaceData]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -389,6 +381,7 @@ function MastryAiInner() {
               "get_my_profile": "Reading your profile...",
               "get_my_resumes": "Reading your resume...",
               "analyze_resume_ats": "Analyzing resume ATS score...",
+              "tailor_resume": "Tailoring your resume...",
               "get_my_applications": "Reading your applications...",
               "get_my_interviews": "Reading your interviews...",
               "get_learning_progress": "Reading learning progress...",
@@ -406,6 +399,7 @@ function MastryAiInner() {
               )
             );
           } else if (ev.type === "text_delta" && ev.delta) {
+            setActiveTool(null);
             setActivityStatus("Generating response...");
             setMessages((prev) =>
               prev.map((m) => (m.id === tempAiId ? { ...m, content: m.content + ev.delta } : m))
@@ -439,7 +433,11 @@ function MastryAiInner() {
         },
         controller.signal
       );
-      await loadWorkspaceData();
+      // Light refresh: only the sidebar conversation list changed; workspace
+      // tab data is fetched lazily when those tabs are opened.
+      apiFetch<AIConversationItem[]>("/ai/conversations")
+        .then((list) => setConversations(list || []))
+        .catch(() => {});
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setNotice("Response stopped.");
@@ -472,12 +470,8 @@ function MastryAiInner() {
     const clean = editingText.trim();
     if (!clean || streaming) return;
     setEditingMsgId(null);
-    if (activeConvId && !msgId.startsWith("u-")) {
-      await apiFetch(`/ai/conversations/${activeConvId}/messages/${msgId}/edit`, {
-        method: "POST",
-        body: JSON.stringify({ content: clean }),
-      }).catch(() => {});
-    }
+    void msgId;
+    setError("");
     await sendMessage(clean);
   }
 
@@ -667,7 +661,7 @@ function MastryAiInner() {
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-blue-200 hover:bg-white/10 ${activeTab === "approvals" ? "bg-white/15" : ""}`}
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        My Applications
+                        Application Approvals
                       </button>
                     </>
                   )}
@@ -863,13 +857,15 @@ function MastryAiInner() {
                   {usage.tokens_30d.toLocaleString()} tok · ${usage.estimated_cost_usd_30d.toFixed(3)}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() => setActiveTab("resumes")}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "resumes" ? "bg-[#EFF7FF] text-[#075BCC]" : "text-[#495A7A] hover:bg-slate-100"}`}
-              >
-                Resumes
-              </button>
+              {!isRecruiter && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("resumes")}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "resumes" ? "bg-[#EFF7FF] text-[#075BCC]" : "text-[#495A7A] hover:bg-slate-100"}`}
+                >
+                  Resumes
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab("memory")}
@@ -1150,6 +1146,7 @@ function MastryAiInner() {
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         if (f) void handleFileUpload(f);
+                        e.target.value = "";
                       }}
                     />
                   </label>

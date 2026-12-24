@@ -79,9 +79,25 @@ def list_public_jobs(
     viewer: Profile | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    rows = db.query(Job).filter_by(status="published").order_by(Job.created_at.desc()).all()
+    from sqlalchemy.orm import joinedload, selectinload
+    query = (
+        db.query(Job)
+        .options(
+            joinedload(Job.organization),
+            joinedload(Job.source),
+            selectinload(Job.skills),
+            selectinload(Job.custom_questions),
+        )
+        .filter(Job.status == "published")
+    )
     if verified_only:
-        rows = [j for j in rows if j.verification_status == "verified"]
+        query = query.filter(Job.verification_status == "verified")
+    if employment_type.strip():
+        query = query.filter(Job.employment_type == employment_type.strip())
+    if work_mode.strip():
+        query = query.filter(Job.work_mode == work_mode.strip())
+
+    rows = query.order_by(Job.created_at.desc()).all()
     if q.strip():
         ql = q.strip().lower()
         rows = [
@@ -94,10 +110,6 @@ def list_public_jobs(
     if city.strip():
         cl = city.strip().lower()
         rows = [j for j in rows if cl in (j.city or "").lower() or cl in (j.state or "").lower() or cl in j.work_mode.lower()]
-    if employment_type.strip():
-        rows = [j for j in rows if j.employment_type == employment_type]
-    if work_mode.strip():
-        rows = [j for j in rows if j.work_mode == work_mode]
     if salary_min is not None:
         rows = [j for j in rows if (j.salary_max or j.salary_min or 0) >= salary_min]
 
@@ -127,7 +139,7 @@ def get_saved_jobs(user: Profile = Depends(require_roles("student")), db: Sessio
     out = []
     for row in rows:
         job = db.get(Job, row.job_id)
-        if job and job.status == "published":
+        if job and job.status == "published" and job.verification_status == "verified":
             out.append(serialize_job(job, db, user))
     return out
 
@@ -135,8 +147,8 @@ def get_saved_jobs(user: Profile = Depends(require_roles("student")), db: Sessio
 @router.post("/saved-jobs/{job_id}")
 def toggle_saved_job(job_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
     job = db.get(Job, job_id)
-    if not job:
-        raise HTTPException(404, "Job not found.")
+    if not job or job.status != "published" or job.verification_status != "verified":
+        raise HTTPException(404, "Verified published job not found.")
     existing = db.query(SavedJob).filter_by(user_id=user.id, job_id=job_id).first()
     if existing:
         db.delete(existing)

@@ -5,17 +5,14 @@ import Link from "next/link";
 import {
   ArrowRight,
   BadgeCheck,
-  BriefcaseBusiness,
+  Building2,
   CheckCircle2,
-  Compass,
   FileCheck2,
-  GraduationCap,
   MapPin,
   Sparkles,
   Target,
-  Users,
 } from "lucide-react";
-import { apiFetch, type JobItem, type PublicStats } from "@/lib/api";
+import { apiFetch, type JobItem } from "@/lib/api";
 import { useRealtimeTopics, useSupabaseTableChanges } from "@/lib/realtime";
 
 const AI_CAPABILITIES = [
@@ -28,22 +25,17 @@ const AI_CAPABILITIES = [
 const JOURNEY_STAGES = [
   { step: "01", label: "LEARN", detail: "Ask MAstry AI what skills matter for your target role" },
   { step: "02", label: "SKILL", detail: "Close gaps and refine a verified, ATS-ready resume" },
-  { step: "03", label: "APPLY", detail: "Apply to admin-verified jobs with human-approved tailoring" },
+  { step: "03", label: "APPLY", detail: "Apply to verified jobs with human-approved tailoring" },
   { step: "04", label: "GET HIRED", detail: "Move cleanly through recruiter interviews and offers" },
 ];
 
 export default function HomePage() {
-  const [stats, setStats] = useState<PublicStats | null>(null);
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   const refreshMarketplace = React.useCallback(async () => {
     try {
-      const [statsRes, jobsRes] = await Promise.all([
-        apiFetch<PublicStats>("/stats/public", { skipAuth: true }),
-        apiFetch<{ items: JobItem[] }>("/jobs?limit=4", { skipAuth: true }),
-      ]);
-      setStats(statsRes);
+      const jobsRes = await apiFetch<{ items: JobItem[] }>("/jobs?limit=4", { skipAuth: true });
       setJobs(jobsRes.items || []);
     } catch {
       // ignore transient network errors
@@ -63,12 +55,8 @@ export default function HomePage() {
     let active = true;
     async function load() {
       try {
-        const [statsRes, jobsRes] = await Promise.all([
-          apiFetch<PublicStats>("/stats/public", { skipAuth: true }),
-          apiFetch<{ items: JobItem[] }>("/jobs?limit=4", { skipAuth: true }),
-        ]);
+        const jobsRes = await apiFetch<{ items: JobItem[] }>("/jobs?limit=4", { skipAuth: true });
         if (!active) return;
-        setStats(statsRes);
         setJobs(jobsRes.items || []);
       } catch {
         // Keep clean fallback state if backend is starting up
@@ -84,156 +72,125 @@ export default function HomePage() {
 
   return (
     <div className="mastry-grid-bg">
-      {/* Hero Section */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="grid gap-12 lg:grid-cols-2 lg:items-center">
-          <div className="space-y-8">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#075BCC]/20 bg-white px-4 py-2 text-sm font-bold tracking-wider text-[#075BCC]">
-              <span className="h-2 w-2 rounded-full bg-[#079BEA]" />
-              LEARN • SKILL • APPLY • GET HIRED
-            </div>
+      {/* Hero */}
+      <section className="mx-auto max-w-7xl px-4 pb-14 pt-16 sm:px-6 lg:px-8 lg:pt-24">
+        <div className="mx-auto max-w-3xl text-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#075BCC]/20 bg-white px-4 py-1.5 text-xs font-bold tracking-wider text-[#075BCC]">
+            <span className="h-2 w-2 rounded-full bg-[#079BEA]" />
+            LEARN · SKILL · APPLY · GET HIRED
+          </div>
 
-            <h1 className="text-4xl font-extrabold tracking-tight text-[#061A48] sm:text-5xl lg:text-6xl">
-              Your career launchpad.{" "}
-              <span className="bg-gradient-to-r from-[#075BCC] to-[#079BEA] bg-clip-text text-transparent">
-                One unified AI
-              </span>
-            </h1>
+          <h1 className="mt-6 text-4xl font-extrabold tracking-tight text-[#061A48] sm:text-5xl lg:text-6xl">
+            Your career launchpad.{" "}
+            <span className="bg-gradient-to-r from-[#075BCC] to-[#079BEA] bg-clip-text text-transparent">
+              One unified AI
+            </span>
+          </h1>
 
-            <p className="text-lg text-[#495A7A]">
-              Explore verified jobs, build ATS-ready resumes with{" "}
-              <strong className="text-[#061A48]">MAstry AI</strong>, practice interviews, and track
-              every application live.
-            </p>
+          <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[#495A7A]">
+            Explore verified jobs, build ATS-ready resumes with{" "}
+            <strong className="text-[#061A48]">MAstry AI</strong>, practice interviews, and track
+            every application — all in one place.
+          </p>
 
-            {/* Student Direct Entry Card */}
-            <div className="rounded-2xl border border-[#DCE6F5] bg-white p-6 shadow-sm">
-              <div className="flex flex-col gap-4 rounded-xl bg-[#F8FAFE] p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EFF7FF] text-[#075BCC]">
-                    <GraduationCap className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-[#061A48]">
-                      Student Account — Sign up with any email
-                    </p>
-                    <p className="text-xs text-[#5A6B8C]">
-                      Verify your profile, tailor your resume with AI, and track applications live.
-                    </p>
-                  </div>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/signup"
+              className="mastry-ribbon-gradient inline-flex items-center gap-2 rounded-xl px-7 py-3 text-sm font-bold text-white shadow-md hover:opacity-95"
+            >
+              Join free <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/ai"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#DCE6F5] bg-white px-7 py-3 text-sm font-bold text-[#061A48] hover:bg-[#EFF7FF]"
+            >
+              <Sparkles className="h-4 w-4 text-[#075BCC]" />
+              Try MAstry AI
+            </Link>
+            <Link
+              href="/jobs"
+              className="inline-flex items-center gap-2 px-4 py-3 text-sm font-bold text-[#075BCC] hover:underline"
+            >
+              Browse jobs <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <p className="mt-4 text-xs text-[#5A6B8C]">
+            Already have an account?{" "}
+            <Link href="/login" className="font-bold text-[#075BCC] hover:underline">
+              Sign in
+            </Link>
+          </p>
+        </div>
+      </section>
+
+      {/* Journey */}
+      <section className="border-y border-[#DCE6F5] bg-white">
+        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+          <div className="mb-8 text-center">
+            <p className="text-sm font-bold uppercase tracking-widest text-[#075BCC]">How it works</p>
+            <h2 className="mt-1 text-2xl font-extrabold text-[#061A48]">From learner to hired</h2>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {JOURNEY_STAGES.map((stage) => (
+              <div
+                key={stage.step}
+                className="rounded-2xl border border-[#EEF3FB] bg-[#F8FAFE] p-6 transition hover:border-[#075BCC]/30"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="font-mono text-sm font-bold text-[#079BEA]">{stage.step}</span>
+                  <span className="text-sm font-extrabold tracking-widest text-[#061A48]">
+                    {stage.label}
+                  </span>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Link
-                    href="/login"
-                    className="rounded-xl border border-[#DCE6F5] bg-white px-4 py-2.5 text-sm font-bold text-[#061A48] hover:bg-[#EFF7FF]"
-                  >
-                    Sign in
-                  </Link>
-                  <Link
-                    href="/signup"
-                    className="mastry-ribbon-gradient rounded-xl px-5 py-2.5 text-sm font-bold text-white hover:opacity-95"
-                  >
-                    Join <ArrowRight className="ml-1.5 inline h-4 w-4" />
-                  </Link>
-                </div>
+                <p className="text-sm leading-relaxed text-[#5A6B8C]">{stage.detail}</p>
               </div>
-            </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
-            <div className="flex flex-wrap gap-3">
+      {/* AI capabilities */}
+      <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <div className="overflow-hidden rounded-3xl border border-[#DCE6F5] bg-gradient-to-br from-[#061A48] to-[#0B2A63] p-8 text-white sm:p-12">
+          <div className="grid items-center gap-8 lg:grid-cols-2">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-bold tracking-wider text-[#79C4F2]">
+                <Sparkles className="h-3.5 w-3.5" />
+                MASTRY AI
+              </div>
+              <h2 className="mt-4 text-2xl font-extrabold sm:text-3xl">
+                Your career copilot, not just a chatbot
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-[#C7D7EE]">
+                MAstry AI reads your resume, scores it against real job requirements, tailors
+                applications, and preps you for interviews — with recruiter-grade tools on the
+                other side.
+              </p>
               <Link
                 href="/ai"
-                className="mastry-ribbon-gradient inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white shadow-md hover:opacity-95"
+                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-[#075BCC] hover:bg-[#EFF7FF]"
               >
-                <Sparkles className="h-4 w-4" />
-                Try MAstry AI
-              </Link>
-              <Link
-                href="/jobs"
-                className="inline-flex items-center gap-2 rounded-xl border border-[#DCE6F5] bg-white px-6 py-3 text-sm font-bold text-[#061A48] hover:bg-[#EFF7FF]"
-              >
-                Browse Jobs <ArrowRight className="h-4 w-4" />
+                Explore MAstry AI <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
-          </div>
-
-          {/* Stats Card */}
-          <div className="rounded-3xl border border-[#DCE6F5] bg-white p-8 shadow-lg">
-            <div className="mb-6">
-              <h2 className="text-xl font-extrabold text-[#061A48]">Platform Stats</h2>
-              <p className="text-sm text-[#5A6B8C]">Live marketplace data</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="rounded-xl border border-[#DCE6F5] bg-[#EFF7FF]/70 p-4">
-                <BriefcaseBusiness className="mb-2 h-5 w-5 text-[#075BCC]" />
-                <p className="font-mono text-3xl font-extrabold text-[#061A48]">
-                  {loading ? "—" : (stats?.verified_jobs ?? 0)}
-                </p>
-                <p className="text-xs font-semibold text-[#5A6B8C]">Verified Jobs</p>
-              </div>
-              <div className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-4">
-                <BadgeCheck className="mb-2 h-5 w-5 text-[#079BEA]" />
-                <p className="font-mono text-3xl font-extrabold text-[#061A48]">
-                  {loading ? "—" : (stats?.verified_employers ?? 0)}
-                </p>
-                <p className="text-xs font-semibold text-[#5A6B8C]">Verified Employers</p>
-              </div>
-              <div className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-4">
-                <Compass className="mb-2 h-5 w-5 text-[#075BCC]" />
-                <p className="font-mono text-3xl font-extrabold text-[#061A48]">
-                  {loading ? "—" : (stats?.opportunities ?? 0)}
-                </p>
-                <p className="text-xs font-semibold text-[#5A6B8C]">Opportunities</p>
-              </div>
-              <div className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-4">
-                <Users className="mb-2 h-5 w-5 text-[#079BEA]" />
-                <p className="font-mono text-3xl font-extrabold text-[#061A48]">
-                  {loading ? "—" : (stats?.students ?? 0)}
-                </p>
-                <p className="text-xs font-semibold text-[#5A6B8C]">Members</p>
-              </div>
-            </div>
-
-            <div className="mt-6">
-              <h3 className="mb-3 text-sm font-bold text-[#061A48]">MAstry AI Capabilities</h3>
-              <div className="space-y-2">
-                {AI_CAPABILITIES.map((cap) => (
-                  <div
-                    key={cap}
-                    className="flex items-center gap-2 rounded-lg border border-[#EEF3FB] bg-[#F8FAFE] px-3 py-2 text-sm text-[#111F3F]"
-                  >
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#079BEA]" />
-                    {cap}
-                  </div>
-                ))}
-              </div>
-            </div>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {AI_CAPABILITIES.map((cap) => (
+                <li
+                  key={cap}
+                  className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-semibold text-[#EAF2FF]"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#79C4F2]" />
+                  {cap}
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       </section>
 
-      {/* Journey Stages */}
-      <section className="border-y border-[#DCE6F5] bg-white">
-        <div className="mx-auto grid max-w-7xl gap-6 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:px-8">
-          {JOURNEY_STAGES.map((stage) => (
-            <div
-              key={stage.step}
-              className="rounded-2xl border border-[#EEF3FB] bg-[#F8FAFE] p-6 hover:border-[#075BCC]/30"
-            >
-              <div className="mb-3 flex items-center justify-between">
-                <span className="font-mono text-sm font-bold text-[#079BEA]">{stage.step}</span>
-                <span className="text-sm font-extrabold tracking-widest text-[#061A48]">
-                  {stage.label}
-                </span>
-              </div>
-              <p className="text-sm leading-relaxed text-[#5A6B8C]">{stage.detail}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Latest Jobs */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+      {/* Latest jobs */}
+      <section className="mx-auto max-w-7xl px-4 pb-14 sm:px-6 lg:px-8">
         <div className="mb-8 flex items-center justify-between">
           <div>
             <p className="text-sm font-bold uppercase tracking-widest text-[#075BCC]">Live Marketplace</p>
@@ -308,6 +265,30 @@ export default function HomePage() {
               </Link>
             ))
           )}
+        </div>
+      </section>
+
+      {/* Employer CTA */}
+      <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+        <div className="flex flex-col items-start justify-between gap-6 rounded-3xl border border-[#DCE6F5] bg-[#EFF7FF]/60 p-8 sm:flex-row sm:items-center sm:p-10">
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-[#075BCC] shadow-sm">
+              <Building2 className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-xl font-extrabold text-[#061A48]">Hiring? Post verified jobs</h2>
+              <p className="mt-1 max-w-xl text-sm text-[#5A6B8C]">
+                Reach thousands of verified students with AI-matched candidates, structured
+                applications, and interview scheduling — all in one dashboard.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/signup"
+            className="mastry-ribbon-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white hover:opacity-95"
+          >
+            Start hiring <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       </section>
     </div>

@@ -51,9 +51,9 @@ def serialize_application(app: Application, db: Session) -> dict:
     return {
         "id": app.id,
         "job_id": app.job_id,
-        "job_title": job.title if job else "Role",
+        "job_title": job.title if job else "Unknown Role",
         "job_slug": job.slug if job else None,
-        "company_name": org.name if org else "Company",
+        "company_name": org.name if org else "Unknown Company",
         "status": app.status,
         "source": app.source,
         "submission_channel": app.submission_channel,
@@ -300,8 +300,11 @@ def apply_to_job(
 
     idem = idempotency_key or str(uuid.uuid4())
     existing_idem = db.query(Application).filter_by(idempotency_key=idem).first()
-    if existing_idem and existing_idem.status != "draft":
-        return serialize_application(existing_idem, db)
+    if existing_idem:
+        if existing_idem.user_id != user.id or existing_idem.job_id != job_id:
+            raise HTTPException(409, "Idempotency key is already associated with a different application.")
+        if existing_idem.status != "draft":
+            return serialize_application(existing_idem, db)
 
     # Validate selected resume ownership
     selected_resume: Resume | None = None
@@ -419,7 +422,7 @@ def apply_to_job(
     return serialized
 
 
-def _notify_application_emails(db: Session, app_row: Application, job: Job, candidate: Profile) -> None:
+def notify_application_emails(db: Session, app_row: Application, job: Job, candidate: Profile) -> None:
     """Best-effort transactional emails: confirm to the student, alert the employer side."""
     if not email_configured():
         return
@@ -427,13 +430,39 @@ def _notify_application_emails(db: Session, app_row: Application, job: Job, cand
         org = db.get(Organization, app_row.organization_id)
         org_name = org.name if org else "the employer"
         applicants_url = f"{settings.web_origin}/recruiter"
-
-        subj, html, text = application_confirmation_email(candidate.full_name, job.title, org_name, settings.web_origin)
-        send_transactional_email(
-            candidate.email, subj, html, text,
-            db=db, user_id=candidate.id, category="application",
-            idempotency_key=f"app-confirm-{app_row.id}", background=True,
+        snapshot_personal = (app_row.application_snapshot or {}).get("personal") or {}
+        display_name = (snapshot_personal.get("full_name") or candidate.full_name or "Candidate").strip()
+        submitted_label = (
+            app_row.submitted_at.strftime("%d %b %Y, %H:%M UTC")
+            if app_row.submitted_at
+            else datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
         )
+
+        student_emails: list[str] = []
+        primary_email = (candidate.email or "").strip().lower()
+        if primary_email:
+            student_emails.append(primary_email)
+        form_email = str(snapshot_personal.get("email") or "").strip().lower()
+        if form_email and "@" in form_email and form_email not in student_emails:
+            student_emails.append(form_email)
+
+        subj, html, text = application_confirmation_email(
+            display_name,
+            job.title,
+            org_name,
+            settings.web_origin,
+            location=job.city or "",
+            work_mode=job.work_mode or "",
+            application_id=app_row.id,
+            submitted_at=submitted_label,
+        )
+        for idx, addr in enumerate(student_emails):
+            idem_key = f"app-confirm-{app_row.id}" if idx == 0 else f"app-confirm-{app_row.id}-{addr}"
+            send_transactional_email(
+                addr, subj, html, text,
+                db=db, user_id=candidate.id, category="application",
+                idempotency_key=idem_key, background=True,
+            )
 
         recipients: set[str] = set()
         if org and org.official_email:
@@ -446,10 +475,11 @@ def _notify_application_emails(db: Session, app_row: Application, job: Job, cand
         for uid_, email_ in member_emails.items():
             if uid_ != candidate.id and email_:
                 recipients.add(email_.strip().lower())
-        recipients.discard(candidate.email.strip().lower())
+        for se in student_emails:
+            recipients.discard(se)
 
         if recipients:
-            subj, html, text = new_applicant_alert_email(org_name, candidate.full_name, candidate.email, job.title, applicants_url)
+            subj, html, text = new_applicant_alert_email(org_name, display_name, primary_email or form_email, job.title, applicants_url)
             for addr in recipients:
                 owner_id = next((uid_ for uid_, em in member_emails.items() if em and em.strip().lower() == addr), None)
                 send_transactional_email(
@@ -460,6 +490,9 @@ def _notify_application_emails(db: Session, app_row: Application, job: Job, cand
         db.commit()
     except Exception:
         logger.exception("Failed to send application notification emails")
+
+
+_notify_application_emails = notify_application_emails
 
 
 @router.post("/{application_id}/withdraw")

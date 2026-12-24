@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from fastapi import APIRouter, Body, Depends, HTTPException, Header
 from sqlalchemy.orm import Session
-from ai.graphs.career_agent_graph import run_career_agent_workflow
+from app.services.career_agent import run_career_agent_workflow
 from ai.tools.career_tools import (
     ApprovalConflictError,
     apply_to_verified_job,
@@ -150,6 +150,11 @@ def approve_and_submit(
             run.status = "completed"
             run.completed_at = datetime.now(timezone.utc)
             db.commit()
+
+    job = db.get(Job, app_row.job_id)
+    if job:
+        from app.api.v1.applications import notify_application_emails
+        notify_application_emails(db, app_row, job, user)
 
     return {
         "approval_id": ap.id,

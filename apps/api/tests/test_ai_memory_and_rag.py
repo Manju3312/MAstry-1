@@ -19,6 +19,7 @@ from app.core.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.entities import AIKnowledgeChunk, AIKnowledgeDocument, Profile  # noqa: E402
 from app.services import ai_knowledge  # noqa: E402
+from app.services.ai_knowledge import retrieve_chunks  # noqa: E402
 from app.services.ai_assistant import _t_search_platform_docs  # noqa: E402
 
 
@@ -90,12 +91,12 @@ def test_rag_excludes_archived_docs_and_flags_low_confidence():
         ))
         db.commit()
 
-        hits = ai_knowledge.retrieve_chunks(db, marker, limit=4)
+        hits = retrieve_chunks(db, marker, limit=4)
         assert hits == []
 
         student = db.query(Profile).filter_by(email="student@mastry.in").first()
         assert student is not None
         low_hits = [{"doc_title": "Weak Match", "doc_category": "product", "similarity": 0.31, "content": "Marginal excerpt"}]
-        with patch.object(ai_knowledge, "retrieve_chunks", return_value=low_hits):
+        with patch("app.services.ai_knowledge.retrieve_chunks", return_value=low_hits):
             tool_out = _t_search_platform_docs(db, student, {"query": "something obscure"})
         assert tool_out["low_confidence"] is True

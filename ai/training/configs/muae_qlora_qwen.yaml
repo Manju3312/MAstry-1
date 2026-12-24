@@ -1,0 +1,54 @@
+# MAstry Unified AI Engine (M-UAE) — Single Shared QLoRA Fine-Tuning Config
+# Trains ONE unified LoRA adapter across BOTH Student & Recruiter tasks on top of
+# a single commercially permissible open-weight foundation model (Apache-2.0).
+
+base_model: Qwen/Qwen2.5-14B-Instruct
+adapter_output_dir: ./artifacts/muae-lora-qwen2.5-14b-v1
+dataset_dir: ./ai/datasets/splits_v1
+max_seq_length: 4096
+
+# QLoRA 4-bit quantization (fits 14B comfortably on a single A100-40GB / L40S-48GB GPU)
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: nf4
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: bfloat16
+
+lora:
+  r: 32
+  lora_alpha: 64
+  lora_dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+training:
+  num_train_epochs: 2
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 8
+  learning_rate: 1.5e-4
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  bf16: true
+  gradient_checkpointing: true
+  logging_steps: 10
+  eval_strategy: steps
+  eval_steps: 100
+  save_strategy: steps
+  save_steps: 100
+  save_total_limit: 3
+  seed: 42
+
+# Release gate: adapter must NOT be deployed unless M-UAE benchmark passes on BOTH
+# student and recruiter test suites with zero regression vs base model.
+release_gate:
+  require_student_eval_pass: true
+  require_recruiter_eval_pass: true
+  require_safety_injection_pass: true
+  min_overall_score: 0.85

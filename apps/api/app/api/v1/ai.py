@@ -29,8 +29,14 @@ from app.models.entities import (
     AuditLog,
     Profile,
 )
-from app.services import ai_assistant, ai_knowledge
-from app.services.ai_assistant import ASSISTANT_CONTEXTS, KNOWLEDGE_CATEGORIES, orchestrate_chat, serialize_conversation
+from app.services import ai_knowledge
+from app.services.ai_assistant import (
+    ASSISTANT_CONTEXTS,
+    KNOWLEDGE_CATEGORIES,
+    orchestrate_chat,
+    serialize_conversation,
+    stream_chat,
+)
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 admin_router = APIRouter(prefix="/admin/ai", tags=["admin-ai"])
@@ -192,7 +198,7 @@ def ai_chat_stream(payload: ChatRequest, user: Profile = Depends(get_current_use
     req_id = payload.request_id or __import__("uuid").uuid4().hex
 
     def events():
-        for ev in ai_assistant.stream_chat(
+        for ev in stream_chat(
             db, user, payload.message.strip(), payload.conversation_id,
             payload.assistant_context, request_id=req_id,
             agent_id=payload.agent_id,
@@ -581,7 +587,8 @@ class KnowledgeTestRequest(BaseModel):
 @admin_router.post("/knowledge/test")
 def test_knowledge(payload: KnowledgeTestRequest, admin: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
     """Dry-run retrieval: show which published docs would be used for a question."""
-    snippets, sources = ai_assistant._retrieve_knowledge(db, payload.question)
+    from app.services.ai_assistant import _retrieve_knowledge
+    snippets, sources = _retrieve_knowledge(db, payload.question)
     return {"sources": sources, "snippet_count": len(sources), "preview": snippets[:1500]}
 
 

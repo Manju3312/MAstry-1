@@ -62,7 +62,7 @@ def _authorize_topic(conn: RealtimeConnection, topic: str) -> bool:
         return ref == "queues" and ("admin" in conn.roles or "platform_admin" in conn.roles)
     with SessionLocal() as db:
         if prefix == "org":
-            if "admin" in conn.roles:
+            if "admin" in conn.roles or "platform_admin" in conn.roles:
                 return True
             mem = db.query(OrganizationMember).filter_by(
                 organization_id=ref, user_id=conn.user_id, status="active"
@@ -93,7 +93,11 @@ def _authorize_topic(conn: RealtimeConnection, topic: str) -> bool:
 
 @router.websocket("/ws")
 async def websocket_realtime(websocket: WebSocket) -> None:
-    token = websocket.query_params.get("token") or websocket.cookies.get("mastry_token")
+    token = (
+        websocket.query_params.get("token")
+        or websocket.cookies.get("sb-access-token")
+        or websocket.cookies.get("mastry_token")
+    )
     user_id, user_name, roles = _authenticate_ws_token(token)
     await websocket.accept()
 

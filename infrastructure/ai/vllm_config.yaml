@@ -1,0 +1,17 @@
+# MAstry Unified AI Engine (M-UAE) — vLLM Production Serving Config
+# Single primary open-weight foundation model shared by Student & Recruiter workflows.
+# License: Apache-2.0 (commercially permissible).
+model: Qwen/Qwen2.5-14B-Instruct
+served_model_name: Qwen/Qwen2.5-14B-Instruct
+dtype: bfloat16
+max_model_len: 32768
+gpu_memory_utilization: 0.90
+tensor_parallel_size: 1          # Use 2 on dual-A10G / dual-L40S; 1 on single A100-40GB/L40S-48GB
+enable_auto_tool_choice: true
+tool_call_parser: hermes
+enable_prefix_caching: true
+host: 0.0.0.0
+port: 8000
+# Optional unified LoRA adapter (must pass M-UAE cross-task benchmark before enabling):
+# enable_lora: true
+# lora_modules: mastry-muae-v1=/models/adapters/mastry-muae-v1

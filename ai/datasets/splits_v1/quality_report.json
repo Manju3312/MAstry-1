@@ -1,0 +1,49 @@
+{
+  "input_file": "C:\\Users\\manju\\OneDrive\\MAstry-Complete-Platform\\ai\\datasets\\muae_seed_v1.jsonl",
+  "accepted_total": 24,
+  "rejected_total": 0,
+  "rejected_breakdown": {},
+  "splits": {
+    "train": 22,
+    "validation": 0,
+    "test": 2
+  },
+  "categories": {
+    "general_education": 2,
+    "academic_subjects": 3,
+    "programming": 3,
+    "technical_concepts": 1,
+    "interview_questions": 2,
+    "interview_answers": 1,
+    "interview_evaluation": 1,
+    "resume_creation": 1,
+    "resume_optimization": 1,
+    "resume_parsing": 1,
+    "job_descriptions": 1,
+    "skill_extraction": 1,
+    "resume_to_job_matching": 1,
+    "candidate_evaluation": 1,
+    "recruiter_assistance": 1,
+    "agent_instructions": 1,
+    "tool_use_examples": 1,
+    "application_workflows": 1
+  },
+  "languages": {
+    "en": 23,
+    "te-en": 1
+  },
+  "licenses": {
+    "mastry-original": 24
+  },
+  "domains": {
+    "Education": 1,
+    "Commerce": 1,
+    "Engineering": 1,
+    "Computer Science": 5,
+    "Career": 7,
+    "Recruiting": 5,
+    "Platform": 3,
+    "Healthcare": 1
+  },
+  "seed": 42
+}

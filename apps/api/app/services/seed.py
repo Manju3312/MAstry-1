@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
+from app.core.config import settings
 from app.core.security import hash_password
 from app.models.entities import (
     Community,
@@ -9,7 +11,6 @@ from app.models.entities import (
     CommunityEvent,
     CommunityMember,
     Institution,
-    InstitutionMember,
     Job,
     JobSkill,
     JobSource,
@@ -17,8 +18,6 @@ from app.models.entities import (
     Opportunity,
     Organization,
     OrganizationMember,
-    Plan,
-    PlacementCampaign,
     Profile,
     Resume,
     ResumeFact,
@@ -29,11 +28,12 @@ from app.models.entities import (
     UserSkill,
 )
 
-DEMO_PASSWORD = "Demo@12345"
+# Use environment variable or generate a random password for demo accounts
+DEMO_PASSWORD = getattr(settings, "demo_password", None) or secrets.token_urlsafe(12)
 
 
 def bootstrap_system_catalog(db: Session) -> dict[str, Role]:
-    """Ensure baseline RBAC roles, subscription plans, and default job source exist (zero fake users/jobs)."""
+    """Ensure baseline RBAC roles and default job source exist (zero fake users/jobs)."""
     role_map: dict[str, Role] = {}
     for rname, desc in [
         ("student", "Student / job seeker"),
@@ -48,16 +48,6 @@ def bootstrap_system_catalog(db: Session) -> dict[str, Role]:
             db.add(row)
             db.flush()
         role_map[rname] = row
-
-    plans = [
-        ("mastry-free", "MAstry Free", "student", 0, "monthly", ["Career profile & verified job discovery", "Default resume upload & basic tracker", "Public community participation"]),
-        ("mastry-pro", "MAstry Pro", "student", 499, "monthly", ["Higher AI Career Agent limits", "Unlimited job-tailored resume versions", "AI mock interviews & growth roadmap"]),
-        ("mastry-recruit", "MAstry Recruit", "employer", 4999, "monthly", ["Verified job posting packages", "Full applicant pipeline & interview scheduling", "Company branding & hiring analytics"]),
-        ("mastry-campus", "MAstry Campus", "institution", 14999, "monthly", ["Placement dashboards & drive management", "Institutional student verification & consent", "Private college communities & reports"]),
-    ]
-    for code, name, aud, price, cycle, feats in plans:
-        if not db.query(Plan).filter_by(code=code).first():
-            db.add(Plan(code=code, name=name, audience=aud, price_inr=price, billing_cycle=cycle, features_json=feats, active=True))
 
     if not db.query(JobSource).filter_by(name="MAstry Native Employer").first():
         db.add(JobSource(name="MAstry Native Employer", source_type="native", sync_enabled=True))
@@ -75,7 +65,6 @@ def seed_platform_data(db: Session) -> None:
     for email, full_name, acc_type, rname in [
         ("student@mastry.in", "Aarav Sharma (Demo Student)", "student", "student"),
         ("recruiter@mastry.in", "Ananya Rao (Demo Recruiter)", "recruiter", "recruiter"),
-        ("tpo@mastry.in", "Dr. Karthik (Demo TPO)", "institution", "institution_admin"),
         ("admin@mastry.in", "MAstry Platform Admin", "admin", "admin"),
     ]:
         u = db.query(Profile).filter_by(email=email).first()
@@ -186,13 +175,6 @@ def seed_platform_data(db: Session) -> None:
         return org
 
     emp_org = ensure_org("mastry-labs-demo", "employer", "MAstry Labs (Demo)", "MAstry Labs Pvt Ltd", "Hyderabad", "Telangana", "AI & Software", demo_users["recruiter"], "recruiter")
-    tpo_org = ensure_org("hit-campus-demo", "institution", "HIT Campus Placement Cell (Demo)", "Hyderabad Institute of Technology", "Hyderabad", "Telangana", "Higher Education", demo_users["institution_admin"], "institution_admin")
-
-    if not db.query(InstitutionMember).filter_by(organization_id=tpo_org.id, user_id=student.id).first():
-        db.add(InstitutionMember(organization_id=tpo_org.id, user_id=student.id, student_roll="23HITCSE042", status="accepted", consent_granted=True))
-
-    if not db.query(PlacementCampaign).filter_by(organization_id=tpo_org.id).first():
-        db.add(PlacementCampaign(organization_id=tpo_org.id, title="2027 Batch AI & Full-Stack Placement Drive", role_title="AI Engineer Intern", eligible_branches=["CSE", "IT", "AI/ML"], min_cgpa=7.0, graduation_year=2027, drive_date=datetime.now(timezone.utc) + timedelta(days=25), status="open"))
 
     # 6. Job Sources & Seeded Verified Jobs
     src = db.query(JobSource).filter_by(name="MAstry Native Employer").first()

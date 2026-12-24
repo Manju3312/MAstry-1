@@ -40,8 +40,14 @@ _MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gemini-3.1-flash-lite": (0.10, 0.40),
     "gemini-flash-latest": (0.30, 2.50),
     "gemini-2.5-flash-lite": (0.10, 0.40),
+    "gemini-3-flash-preview": (0.30, 2.50),
     "gemini-3.5-flash": (0.30, 2.50),
     "gemini-2.5-pro": (1.25, 10.00),
+    "openai/gpt-oss-120b": (0.15, 0.60),
+    "qwen/qwen3.8-27b": (0.18, 0.54),
+    "openai/gpt-oss-20b": (0.075, 0.30),
+    "command-a-plus-05-2026": (2.50, 10.00),
+    "command-a-03-2025": (2.50, 10.00),
 }
 
 _BLOCK_FINISH_REASONS = {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"}
@@ -82,8 +88,12 @@ def gemini_configured() -> bool:
     return bool(settings.gemini_api_key)
 
 
-def _candidate_models() -> list[str]:
+def _candidate_models(preferred_models: list[str] | None = None) -> list[str]:
     models: list[str] = []
+    for preferred in (preferred_models or []):
+        cleaned = (preferred or "").strip()
+        if cleaned and cleaned not in models:
+            models.append(cleaned)
     for configured in (settings.gemini_model, settings.llm_model):
         cleaned = (configured or "").strip()
         if cleaned and cleaned not in models:
@@ -160,6 +170,7 @@ def gemini_generate(
     temperature: float = 0.4,
     max_output_tokens: int = 2048,
     timeout: float = 30.0,
+    preferred_models: list[str] | None = None,
 ) -> GeminiResult:
     """Generate a chat response with bounded retries and safe model fallback."""
     started = time.perf_counter()
@@ -184,7 +195,7 @@ def gemini_generate(
     total_attempts = 0
     seen_models: set[str] = set()
 
-    for model in _candidate_models():
+    for model in _candidate_models(preferred_models):
         if model in seen_models:
             continue
         seen_models.add(model)
@@ -320,6 +331,7 @@ def gemini_generate_stream(
     timeout: float = 30.0,
     usage_out: dict[str, int] | None = None,
     meta_out: dict[str, Any] | None = None,
+    preferred_models: list[str] | None = None,
 ):
     """Yield text deltas from Gemini's streamGenerateContent endpoint.
 
@@ -341,7 +353,7 @@ def gemini_generate_stream(
     last_category = "provider_error"
     seen_models: set[str] = set()
 
-    for model in _candidate_models():
+    for model in _candidate_models(preferred_models):
         if model in seen_models:
             continue
         seen_models.add(model)
@@ -662,9 +674,12 @@ def gemini_request_tool_calls(
 
 
 def gemini_embed_query(text: str) -> list[float] | None:
-    """Embed a single retrieval query; returns None on failure (caller falls back)."""
+    """Embed a single retrieval query; returns None on failure (caller falls back).
+
+    Uses a tight timeout so a slow/rate-limited embedding call cannot stall the
+    chat turn — callers degrade gracefully to FTS/keyword retrieval."""
     try:
-        return gemini_embed([text])[0]
+        return gemini_embed([text], timeout=6.0)[0]
     except Exception as exc:
         logger.warning("Query embedding failed type=%s category=%s", type(exc).__name__, getattr(exc, "category", "unknown"))
         return None

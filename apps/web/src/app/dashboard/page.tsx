@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   BriefcaseBusiness,
   CheckCircle2,
+  Download,
   FileText,
   GraduationCap,
   Sparkles,
@@ -13,7 +14,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
-import { API_V1, apiFetch, type ApplicationItem, getStoredToken, type JobItem, type ResumeItem } from "@/lib/api";
+import { API_V1, apiFetch, type ApplicationItem, getStoredToken, type JobItem, type ResumeItem, type ResumeVersionItem } from "@/lib/api";
 import { useRealtimeTopics } from "@/lib/realtime";
 
 interface StudentProfileData {
@@ -44,6 +45,7 @@ export default function StudentDashboardPage() {
   const [tab, setTab] = useState<"overview" | "resumes" | "applications" | "saved">("overview");
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
   const [resumes, setResumes] = useState<ResumeItem[]>([]);
+  const [resumeVersions, setResumeVersions] = useState<ResumeVersionItem[]>([]);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [savedJobs, setSavedJobs] = useState<JobItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,9 +67,10 @@ export default function StudentDashboardPage() {
     if (!user) return;
     setLoading(true);
     try {
-      const [prof, resList, appList, savedList] = await Promise.all([
+      const [prof, resList, versionsList, appList, savedList] = await Promise.all([
         apiFetch<StudentProfileData>("/profiles/me"),
         apiFetch<ResumeItem[]>("/resumes").catch(() => []),
+        apiFetch<ResumeVersionItem[]>("/resumes/versions").catch(() => []),
         apiFetch<ApplicationItem[]>("/applications").catch(() => []),
         apiFetch<JobItem[]>("/saved-jobs").catch(() => []),
       ]);
@@ -80,6 +83,7 @@ export default function StudentDashboardPage() {
       setGradYear(prof.graduation_year ? String(prof.graduation_year) : "");
       setSkillsCsv((prof.skills || []).join(", "));
       setResumes(resList);
+      setResumeVersions(versionsList);
       setApplications(appList);
       setSavedJobs(savedList);
     } catch (err) {
@@ -105,9 +109,10 @@ export default function StudentDashboardPage() {
     let active = true;
     async function init() {
       try {
-        const [prof, resList, appList, savedList] = await Promise.all([
+        const [prof, resList, versionsList, appList, savedList] = await Promise.all([
           apiFetch<StudentProfileData>("/profiles/me"),
           apiFetch<ResumeItem[]>("/resumes").catch(() => []),
+          apiFetch<ResumeVersionItem[]>("/resumes/versions").catch(() => []),
           apiFetch<ApplicationItem[]>("/applications").catch(() => []),
           apiFetch<JobItem[]>("/saved-jobs").catch(() => []),
         ]);
@@ -121,6 +126,7 @@ export default function StudentDashboardPage() {
         setGradYear(prof.graduation_year ? String(prof.graduation_year) : "");
         setSkillsCsv((prof.skills || []).join(", "));
         setResumes(resList);
+        setResumeVersions(versionsList);
         setApplications(appList);
         setSavedJobs(savedList);
       } catch (err) {
@@ -253,6 +259,29 @@ export default function StudentDashboardPage() {
       URL.revokeObjectURL(url);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not download resume.");
+    }
+  }
+
+  async function downloadResumeVersion(versionId: string, format: "html" | "md", template?: string) {
+    try {
+      const token = getStoredToken();
+      const templateParam = template ? `&template=${encodeURIComponent(template)}` : "";
+      const res = await fetch(`${API_V1}/resumes/versions/${versionId}/download?format=${format}${templateParam}`, {
+        credentials: "include",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const cd = res.headers.get("Content-Disposition") || "";
+      const match = cd.match(/filename="?([^"]+)"?/i);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = match?.[1] || `resume-version.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not download resume version.");
     }
   }
 
@@ -560,6 +589,60 @@ export default function StudentDashboardPage() {
               </div>
             ))}
           </div>
+
+          {/* AI-Redesigned Resume Versions */}
+          {resumeVersions.length > 0 && (
+            <div className="rounded-3xl border border-[#DCE6F5] bg-white p-6">
+              <div className="flex items-center gap-2 mb-4">
+                <Sparkles className="h-5 w-5 text-[#079BEA]" />
+                <h2 className="text-base font-extrabold text-[#061A48]">AI-Redesigned Resume Versions</h2>
+              </div>
+              <div className="space-y-3">
+                {resumeVersions.map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-2xl border border-[#DCE6F5] bg-[#F8FAFE] p-4"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-bold text-[#061A48]">{v.title}</p>
+                          {v.template_name && (
+                            <span className="rounded-lg bg-[#EFF7FF] px-2 py-0.5 text-[10px] font-bold text-[#075BCC]">
+                              {v.template_name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#5A6B8C]">
+                          <span className="font-mono font-bold text-[#075BCC]">ATS {v.ats_score}/100</span>
+                          {v.job_id && <span>Job-specific version</span>}
+                          {v.created_at && <span>Created {new Date(v.created_at).toLocaleDateString()}</span>}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void downloadResumeVersion(v.id, "md")}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE6F5] bg-white px-3 py-1.5 text-xs font-bold text-[#075BCC] hover:bg-[#EFF7FF]"
+                        >
+                          <Download className="h-3.5 w-3.5" /> Markdown
+                        </button>
+                        {v.template_name && (
+                          <button
+                            type="button"
+                            onClick={() => void downloadResumeVersion(v.id, "html", v.template_name)}
+                            className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white"
+                          >
+                            <Download className="h-3.5 w-3.5" /> HTML
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : tab === "applications" ? (
         <div className="mt-6 space-y-3">

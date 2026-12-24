@@ -54,7 +54,7 @@ def test_signup_never_auto_grants_elevated_roles_and_blocks_escalation():
             ).status_code
             == 403
         )
-        assert client.get("/api/v1/campus/dashboard", headers=headers).status_code == 403
+        assert client.get("/api/v1/campus/dashboard", headers=headers).status_code == 404
         assert client.get("/api/v1/admin/overview", headers=headers).status_code == 403
         assert client.get("/api/v1/admin/role-requests", headers=headers).status_code == 403
 
@@ -77,7 +77,7 @@ def test_signup_never_auto_grants_elevated_roles_and_blocks_escalation():
         stu_headers = _auth(stu_signup.json()["access_token"])
         assert client.get("/api/v1/recruiter/jobs", headers=stu_headers).status_code == 403
         assert client.get("/api/v1/recruiter/dashboard", headers=stu_headers).status_code == 403
-        assert client.get("/api/v1/campus/dashboard", headers=stu_headers).status_code == 403
+        assert client.get("/api/v1/campus/dashboard", headers=stu_headers).status_code == 404
         assert client.get("/api/v1/admin/overview", headers=stu_headers).status_code == 403
 
 

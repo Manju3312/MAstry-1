@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.services import ai_knowledge
+from app.services.ai_knowledge import retrieve_chunks
 from app.services.ai.safety_engine import sanitize_untrusted_text
 from app.services.ai.token_manager import truncate_to_tokens
 
@@ -24,8 +24,32 @@ def _lexical_overlap_score(query: str, content: str) -> float:
     return hits / len(q_terms)
 
 
-def rerank_hits(query: str, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Lightweight deterministic hybrid reranker blending semantic similarity + lexical match."""
+def rerank_hits(query: str, hits: list[dict[str, Any]], *, use_neural: bool = True) -> list[dict[str, Any]]:
+    """Hybrid reranker: uses Cohere neural cross-encoder when available, else deterministic blend."""
+    if not hits:
+        return []
+    if use_neural and len(hits) > 1:
+        try:
+            from app.integrations.cohere_client import cohere_configured, cohere_rerank
+            if cohere_configured():
+                docs = [f"{h.get('doc_title', '')}\n{h.get('section', '')}\n{h.get('content', '')}" for h in hits]
+                ranked = cohere_rerank(query, docs, top_n=len(hits))
+                if ranked:
+                    out: list[dict[str, Any]] = []
+                    seen_idx: set[int] = set()
+                    for entry in ranked:
+                        idx = int(entry.get("index", -1))
+                        if 0 <= idx < len(hits) and idx not in seen_idx:
+                            seen_idx.add(idx)
+                            h = hits[idx]
+                            nscore = float(entry.get("relevance_score") or 0.0)
+                            vec_sim = float(h.get("similarity") or 0.0)
+                            out.append({**h, "rerank_score": round(0.75 * nscore + 0.25 * vec_sim, 4), "reranker": "cohere"})
+                    if out:
+                        return out
+        except Exception:
+            pass
+
     scored: list[tuple[float, dict[str, Any]]] = []
     for h in hits:
         vec_sim = float(h.get("similarity") or 0.0)
@@ -46,7 +70,7 @@ def retrieve_context(
     max_tokens: int = 2200,
 ) -> dict[str, Any]:
     """Retrieve, rerank, sanitize, and compress published knowledge chunks with provenance."""
-    raw_hits = ai_knowledge.retrieve_chunks(db, query, limit=limit * 2, category=category)
+    raw_hits = retrieve_chunks(db, query, limit=limit * 2, category=category)
     if not raw_hits:
         return {
             "context_text": "",

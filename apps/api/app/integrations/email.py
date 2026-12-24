@@ -141,6 +141,9 @@ def send_transactional_email(
         existing = db.query(EmailLog).filter_by(idempotency_key=idem).first()
         if existing and existing.status == "sent":
             return {"sent": True, "provider": existing.provider or "unknown", "id": existing.provider_message_id, "duplicate": True}
+        if existing:
+            # Reuse failed/skipped record so retry does not hit unique constraint on idempotency_key
+            idem = f"{idem}-retry-{uuid.uuid4().hex[:6]}"
         if not email_allowed(db, user_id, category):
             log = EmailLog(user_id=user_id, to_email=to_email, category=category, subject=subject, status="skipped", idempotency_key=idem, error="user preference disabled")
             db.add(log)

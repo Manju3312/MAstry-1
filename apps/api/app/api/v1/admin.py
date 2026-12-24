@@ -24,12 +24,9 @@ from app.models.entities import (
     Organization,
     OrganizationMember,
     OrganizationVerification,
-    Payment,
-    Plan,
     Profile,
     ProfileVerification,
     Role,
-    Subscription,
     UserRole,
 )
 from app.schemas.payloads import (
@@ -115,14 +112,24 @@ def _apply_org_decision(
                 req.reviewed_at = datetime.now(timezone.utc)
                 req.review_note = note or "Approved with organization verification"
         else:
-            org_role_ids = [
-                r.id for r in db.query(Role).filter(Role.name.in_(["recruiter", "employer_admin", "institution_admin"])).all()
-            ]
-            if org_role_ids:
-                db.query(UserRole).filter(
-                    UserRole.user_id == om.user_id,
-                    UserRole.role_id.in_(org_role_ids),
-                ).update({"status": "rejected"}, synchronize_session=False)
+            other_active = (
+                db.query(OrganizationMember)
+                .filter(
+                    OrganizationMember.user_id == om.user_id,
+                    OrganizationMember.organization_id != org.id,
+                    OrganizationMember.status == "active",
+                )
+                .first()
+            )
+            if not other_active:
+                org_role_ids = [
+                    r.id for r in db.query(Role).filter(Role.name.in_(["recruiter", "employer_admin", "institution_admin"])).all()
+                ]
+                if org_role_ids:
+                    db.query(UserRole).filter(
+                        UserRole.user_id == om.user_id,
+                        UserRole.role_id.in_(org_role_ids),
+                    ).update({"status": "rejected"}, synchronize_session=False)
 
     if org.kind == "institution":
         inst = db.query(Institution).filter((Institution.slug == org.slug) | (Institution.name == org.name)).first()
@@ -224,7 +231,7 @@ def admin_approve_role_request(
             title="Role request approved",
             body=f"Your request for {req.requested_role.replace('_', ' ')} access has been approved.",
             kind="role",
-            action_url="/recruiter/company" if req.requested_role == "employer_admin" else ("/campus/dashboard" if req.requested_role == "institution_admin" else "/recruiter/dashboard"),
+            action_url="/recruiter" if req.requested_role in {"employer_admin", "recruiter"} else "/dashboard",
         )
     )
     db.add(
@@ -273,7 +280,7 @@ def admin_reject_role_request(
             title="Role request rejected",
             body=f"Your {req.requested_role.replace('_', ' ')} request was not approved: {note}",
             kind="role",
-            action_url="/pending-approval",
+            action_url="/dashboard",
         )
     )
     db.add(
@@ -346,7 +353,7 @@ def admin_approve_profile_verification(
             title="Student profile verified",
             body="Your MAstry student verification has been approved.",
             kind="verification",
-            action_url="/dashboard/verification",
+            action_url="/dashboard",
         )
     )
     db.add(
@@ -398,7 +405,7 @@ def admin_reject_profile_verification(
             title=f"Profile verification: {target_status.replace('_', ' ')}",
             body=note,
             kind="verification",
-            action_url="/dashboard/verification",
+            action_url="/dashboard",
         )
     )
     db.add(
@@ -415,8 +422,11 @@ def admin_reject_profile_verification(
 
 
 @router.get("/organization-verifications")
-def admin_list_org_verifications(kind: str = "", user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
-    rows = db.query(OrganizationVerification).order_by(OrganizationVerification.created_at.desc()).limit(200).all()
+def admin_list_org_verifications(kind: str = "", status: str = "", user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    q = db.query(OrganizationVerification)
+    if status.strip():
+        q = q.filter(OrganizationVerification.status == status.strip())
+    rows = q.order_by(OrganizationVerification.created_at.desc()).limit(200).all()
     out = []
     for ov in rows:
         org = db.get(Organization, ov.organization_id)
@@ -554,8 +564,11 @@ def decide_organization(org_id: str, payload: StatusDecisionRequest, user: Profi
 
 
 @router.get("/job-verifications")
-def admin_list_job_verifications(user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
-    rows = db.query(JobVerification).order_by(JobVerification.submitted_at.desc()).limit(200).all()
+def admin_list_job_verifications(status: str = "", user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    q = db.query(JobVerification)
+    if status.strip():
+        q = q.filter(JobVerification.status == status.strip())
+    rows = q.order_by(JobVerification.submitted_at.desc()).limit(200).all()
     out = []
     for jv in rows:
         job = db.get(Job, jv.job_id)
@@ -659,7 +672,7 @@ def admin_reject_job_verification(
     db.add(AuditLog(actor_user_id=user.id, action=f"job_verification_{target}", resource_type="job_verification", resource_id=jv.id, detail={"job_id": job.id, "note": note}))
     db.commit()
     realtime_hub.emit("admin:queues", "verification.updated", {"kind": "job", "id": job.id})
-    realtime_hub.emit("public:marketplace", "job.published", {"id": job.id, "slug": job.slug, "title": job.title})
+    realtime_hub.emit("public:marketplace", "job.unpublished", {"id": job.id, "slug": job.slug, "title": job.title, "status": job.status})
     realtime_hub.emit(f"org:{job.organization_id}", "job.updated", {"id": job.id, "status": job.status})
     return {"id": jv.id, "status": jv.status, "job_status": job.status}
 
@@ -741,12 +754,6 @@ def admin_reports(user: Profile = Depends(require_roles("admin")), db: Session =
     return [{"id": r.id, "target_type": r.target_type, "target_id": r.target_id, "reason": r.reason, "status": r.status, "created_at": r.created_at.isoformat()} for r in rows]
 
 
-@router.get("/plans")
-def admin_plans(user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
-    rows = db.query(Plan).all()
-    return [{"id": p.id, "code": p.code, "name": p.name, "audience": p.audience, "price_inr": p.price_inr, "features": p.features_json} for p in rows]
-
-
 @router.patch("/users/{user_id}/status")
 def admin_update_user_status(user_id: str, payload: UserStatusRequest, user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
     target = db.get(Profile, user_id)
@@ -791,40 +798,3 @@ def admin_communities(user: Profile = Depends(require_roles("admin")), db: Sessi
         }
         for c in rows
     ]
-
-
-@router.get("/subscriptions")
-def admin_subscriptions(user: Profile = Depends(require_roles("admin")), db: Session = Depends(get_db)):
-    subs = db.query(Subscription).order_by(Subscription.current_period_start.desc()).all()
-    payments = db.query(Payment).order_by(Payment.created_at.desc()).limit(50).all()
-
-    def _email(user_id: str) -> str:
-        prof = db.get(Profile, user_id)
-        return prof.email if prof else ""
-
-    def _plan_code(plan_id: str) -> str:
-        pl = db.get(Plan, plan_id)
-        return pl.code if pl else ""
-
-    return {
-        "subscriptions": [
-            {
-                "id": s.id,
-                "user_email": _email(s.user_id),
-                "plan_code": _plan_code(s.plan_id),
-                "status": s.status,
-            }
-            for s in subs
-        ],
-        "payments": [
-            {
-                "id": p.id,
-                "user_email": _email(p.user_id),
-                "provider_order_id": p.provider_order_id,
-                "amount_inr": p.amount_inr,
-                "status": p.status,
-                "created_at": p.created_at.isoformat(),
-            }
-            for p in payments
-        ],
-    }

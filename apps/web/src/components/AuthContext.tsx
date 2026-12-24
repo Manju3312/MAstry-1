@@ -20,9 +20,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
     try {
-      const me = await apiFetch<AuthUser>("/auth/me");
-      setUser(me);
-      return me;
+      const res = await apiFetch<{ authenticated: boolean; user: AuthUser | null }>("/auth/session");
+      if (res.authenticated && res.user) {
+        setUser(res.user);
+        return res.user;
+      }
+      setStoredToken(null);
+      setUser(null);
+      return null;
     } catch {
       setStoredToken(null);
       setUser(null);
@@ -34,22 +39,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     async function hydrate() {
       const token = getStoredToken();
-      if (!token) {
-        try {
-          const me = await apiFetch<AuthUser>("/auth/me");
-          if (active) setUser(me);
-        } catch {
-          if (active) setUser(null);
-        } finally {
-          if (active) setLoading(false);
-        }
-        return;
-      }
       try {
-        const me = await apiFetch<AuthUser>("/auth/me");
-        if (active) setUser(me);
+        const res = await apiFetch<{ authenticated: boolean; user: AuthUser | null }>("/auth/session");
+        if (!active) return;
+        if (res.authenticated && res.user) {
+          setUser(res.user);
+        } else {
+          if (token) setStoredToken(null);
+          setUser(null);
+        }
       } catch {
-        setStoredToken(null);
+        if (token) setStoredToken(null);
         if (active) setUser(null);
       } finally {
         if (active) setLoading(false);
@@ -72,6 +72,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await apiFetch("/auth/logout", { method: "POST" });
     } catch {
       // clear local state even if backend unreachable
+    }
+    try {
+      const { getSupabaseClient } = await import("@/lib/supabase");
+      await getSupabaseClient()?.auth.signOut();
+    } catch {
+      // ignore Supabase sign-out errors
     }
     setStoredToken(null);
     setUser(null);

@@ -107,7 +107,10 @@ export default function AdminConsolePage() {
     try {
       await apiFetch(`/admin/${kind}/${id}/${approve ? "approve" : "reject"}`, {
         method: "POST",
-        body: JSON.stringify({ note: approve ? "Approved" : "Rejected" }),
+        body: JSON.stringify({
+          decision: approve ? "approve" : "reject",
+          note: approve ? "Approved by MAstry Admin" : "Rejected by MAstry Admin",
+        }),
       });
       setNotice("Decision recorded.");
       await loadAll();
@@ -121,10 +124,13 @@ export default function AdminConsolePage() {
   if (!user || !isAdminAccount(user)) {
     return (
       <div className="mx-auto max-w-lg px-4 py-14 text-center">
-        <div className="rounded-3xl border border-[#DCE6F5] bg-white p-8">
+        <div className="rounded-3xl border border-[#DCE6F5] bg-white p-8 space-y-4">
           <ShieldCheck className="mx-auto h-10 w-10 text-[#075BCC]" />
-          <h1 className="mt-3 text-xl font-extrabold text-[#061A48]">Admin Moderation Only</h1>
-          <p className="mt-1 text-xs text-[#5A6B8C]">Sign in with an administrator account to moderate verifications.</p>
+          <h1 className="text-xl font-extrabold text-[#061A48]">Admin Moderation Only</h1>
+          <p className="text-xs text-[#5A6B8C]">Sign in with an administrator account to moderate verifications.</p>
+          <a href="/login?next=/admin" className="mastry-ribbon-gradient inline-block rounded-xl px-5 py-2 text-xs font-bold text-white">
+            Sign in
+          </a>
         </div>
       </div>
     );

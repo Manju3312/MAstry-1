@@ -1,8 +1,10 @@
 # MAstry™ — Security, RBAC & DPDP Compliance
 
-1. **Authentication & RBAC**: Signed JWT / Supabase JWT verification (`Authorization: Bearer` + `sb-access-token` cookie). Server-side role checks enforce `student`, `recruiter`, `institution_admin`, and `admin` boundaries.
-2. **Organisation Verification Gate**: Employer and institution accounts stay `pending` until an admin approves `organization_verifications`. Unverified employers cannot publish public listings.
-3. **Institution Privacy Boundary**: College portals cannot inspect a student's private resumes or external applications without explicit student consent (`institution_members.consent_granted`).
-4. **PostgreSQL RLS**: Row-level security policies in `supabase/migrations/0002_rls_policies.sql` isolate personal records, private community channels, and recruiter org rows.
-5. **Indian DPDP Act & Rules**: Explicit `user_consents` tracking, minor/guardian email flag, data export, and account deletion workflow (`DELETE /api/v1/users/me`).
-6. **Payment & Upload Security**: Razorpay HMAC-SHA256 webhook verification; strict PDF/DOCX/TXT extension, size (`MAX_UPLOAD_MB`), and filename sanitization (`Path(name).name`).
+1. **Authentication & RBAC**: Signed JWT / Supabase JWT verification (`Authorization: Bearer` + `sb-access-token` HttpOnly cookie). Server-side role checks enforce `student`, `recruiter`, `employer_admin`, and `admin` boundaries.
+2. **Organisation Verification Gate**: Employer accounts stay `pending` until an admin approves `organization_verifications`. Recruiters must register with a verified professional company email domain, and unverified employers cannot publish live public job listings.
+3. **Candidate & Resume Privacy Boundary**: Student profiles, resumes, AI conversations, AI memories, and applications are strictly user-scoped. Recruiters only access candidate resumes and application snapshots submitted directly to their own organization's jobs after explicit candidate action or approval.
+4. **PostgreSQL RLS**: Row-level security policies in `supabase/migrations/0002_rls_policies.sql` (and subsequent migrations) isolate personal records, private community channels, and recruiter organization rows.
+5. **Indian DPDP Act 2023 & Rules**: Explicit `user_consents` versioned tracking (`privacy_policy`, `terms_of_service`, `parental_consent` for minors), authenticated JSON data export (`GET /api/v1/profiles/me/export`), account deletion workflow (`DELETE /api/v1/profiles/me`), and grievance submission (`POST /api/v1/support/tickets`).
+6. **Upload & API Security**: Strict PDF/DOCX/TXT extension, size (`MAX_UPLOAD_MB`), and filename sanitization (`Path(name).name`); rate limiting on auth and AI endpoints; secret redaction in logs and safety guardrails; HTML escaping across rendered resume templates.
+7. **AI Safety & Human-in-the-Loop**: Unified MAstry AI Engine forbids fabricating candidate qualifications, blocks arbitrary code execution on production servers, treats uploaded documents as untrusted data, and requires explicit student approval bound to payload hash before submitting any job application.
+8. **Public Legal & Policy Routes**: `/policies`, `/privacy`, `/terms`, `/ai-policy`, `/cookies`, `/community-guidelines`, and `/grievance`.

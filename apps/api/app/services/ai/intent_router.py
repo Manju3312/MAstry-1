@@ -12,13 +12,17 @@ _TELUGU_LATIN = re.compile(
     re.I,
 )
 
-# Queries clearly about MAstry platform, jobs, applications, verification, policies, or career playbooks.
+# Queries clearly about MAstry platform, jobs, applications, verification, policies, DSA prep, exams, or industry playbooks.
 _PLATFORM_RAG_HINTS = re.compile(
     r"\b(mastry|verif(?:y|ied|ication)|badge|auto[- ]?apply|approval|payload|recruiter|student hub|community|"
     r"discord|eligibility|backlogs?|cgpa|resume|ats|cover letter|screening|interview|exam|aptitude|practice|"
     r"policy|policies|password|database|system prompt|tier|pricing|subscription|notifications?|saved jobs?|"
     r"applications?|applied|hiring|pipeline|shortlist|reject|campus|placement|career|roadmap|job|internship|"
-    r"vacancy|vacancies|deadline|fresher)\b",
+    r"vacancy|vacancies|deadline|fresher|dsa\s+(?:roadmap|sheet|pattern|prep|preparation)|system\s+design|"
+    r"gate|jee|neet|upsc|cat\s+exam|ssc|ibps|clat|cfa|non[- ]?it|supply\s+chain|investment\s+banking|"
+    r"pharma|clinical\s+trial|regulatory\s+affairs|mechanical|civil\s+engineering|vlsi|embedded|agritech|"
+    r"star\s+method|case\s+study|leetcode|interview\s+pattern|sliding\s+window|two\s+pointers|monoton(?:ic)?\s+stack|"
+    r"segment\s+tree|fenwick|disjoint\s+set|knapsack)\b",
     re.I,
 )
 
@@ -28,6 +32,33 @@ _GENERAL_NON_RAG_HINTS = re.compile(
     r"zero division|big[- ]?o|quicksort|mergesort|bfs|dfs|dynamic programming|tcp vs udp|http/2|acid)\b",
     re.I,
 )
+
+# Queries that plausibly need live platform data via tools. Gates the tool loop
+# so pure learning/chat questions skip 1-2 extra LLM round-trips entirely.
+_LIVE_DATA_HINTS = re.compile(
+    r"\b(?:my|our)\s+(?:jobs?|applications?|applicants?|resumes?|resume|profile|skills?|interviews?|"
+    r"saved|memory|learning|progress|pipeline|org(?:anization)?|team|candidates?|cover\s*letters?|"
+    r"stats|usage|dashboard|messages?|conversations?)\b"
+    r"|\b(?:find|search|show|list|check|analy[sz]e|compare|match|tailor|score|track|schedule|prepare|"
+    r"generate|build|draft|review|apply)\b[^.?!]{0,80}\b(?:jobs?|resumes?|applications?|candidates?|"
+    r"pipeline|interviews?|cover\s*letters?|tests?|quiz(?:zes)?|ats|eligib\w*|shortlist\w*)\b"
+    r"|\b(?:tailor\w*|ats\s*score|eligib\w*|auto[- ]?apply|apply\s+to|who\s+applied|applicant\w*|"
+    r"pipeline|shortlist\w*|hiring\s+(?:pipeline|analytics|report)|"
+    r"platform\s+(?:stats|usage|docs?|guidelines?|polic\w+)|how\s+many\s+(?:users|jobs|applications|students))\b",
+    re.I,
+)
+
+# Specialist agents whose purpose is live platform data — always allow tools.
+_TOOL_HEAVY_AGENTS = {
+    "job-discovery",
+    "job-matching",
+    "application-agent",
+    "candidate",
+    "jd-assistant",
+    "candidate-assistant",
+    "hiring-insights",
+    "resume-optimizer",
+}
 
 _AGENT_TO_TASK: dict[str, str] = {
     "coding": "coding",
@@ -54,6 +85,7 @@ class RoutingDecision:
     task_type: str
     language: str  # "en" | "te-en"
     should_use_rag: bool
+    should_use_tools: bool
     is_math_or_code: bool
 
 
@@ -106,5 +138,6 @@ def route_request(
         task_type=task_type,
         language=detect_language(message),
         should_use_rag=should_retrieve_platform_rag(message, active.id),
+        should_use_tools=active.id in _TOOL_HEAVY_AGENTS or bool(_LIVE_DATA_HINTS.search(message or "")),
         is_math_or_code=is_math_or_code,
     )

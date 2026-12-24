@@ -12,6 +12,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB.as_posix()}"
 os.environ["DIRECT_URL"] = ""
 os.environ["JWT_SECRET"] = "test-secret-for-mastry-platform-32-chars-minimum"
 os.environ["DEMO_SEED"] = "true"
+os.environ["DEMO_PASSWORD"] = "Demo@12345"
 os.environ["ENABLE_BACKGROUND_REMINDERS"] = "false"
 os.environ["UPLOAD_DIR"] = str(Path(tempfile.gettempdir()) / f"mastry-pytest-uploads-{os.getpid()}")
 
@@ -31,3 +32,4 @@ os.environ["RESEND_API_KEY"] = ""
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["LLM_API_KEY"] = ""
 os.environ["GROQ_API_KEY"] = ""
+os.environ["COHERE_API_KEY"] = ""

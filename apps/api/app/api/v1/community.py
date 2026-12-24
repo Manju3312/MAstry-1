@@ -184,11 +184,16 @@ def post_channel_message(channel_id: str, payload: MessageCreateRequest, user: P
     ch = db.get(CommunityChannel, channel_id)
     if not ch:
         raise HTTPException(404, "Channel not found.")
-    if not db.query(CommunityMember).filter_by(community_id=ch.community_id, user_id=user.id).first():
+    comm = db.get(Community, ch.community_id)
+    member = db.query(CommunityMember).filter_by(community_id=ch.community_id, user_id=user.id).first()
+    if comm and comm.visibility != "public" and not member:
+        raise HTTPException(403, "Private channel access denied.")
+    if not member:
         db.add(CommunityMember(community_id=ch.community_id, user_id=user.id, role_name="member"))
     msg = Message(channel_id=channel_id, sender_id=user.id, body=payload.body.strip(), parent_message_id=payload.parent_message_id)
     db.add(msg)
     db.commit()
+    db.refresh(msg)
     out_msg = {
         "id": msg.id,
         "sender_id": user.id,
@@ -202,20 +207,33 @@ def post_channel_message(channel_id: str, payload: MessageCreateRequest, user: P
         "my_reactions": [],
         "created_at": msg.created_at.isoformat(),
     }
+    # Broadcast to all users subscribed to this channel
     realtime_hub.emit(f"channel:{channel_id}", "message.created", out_msg)
     return out_msg
 
 
 @router.post("/messages/{message_id}/react")
 def react_message(message_id: str, emoji: str = "👍", user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    msg_row = db.get(Message, message_id)
+    if not msg_row:
+        raise HTTPException(404, "Message not found.")
+    if msg_row.channel_id:
+        ch = db.get(CommunityChannel, msg_row.channel_id)
+        comm = db.get(Community, ch.community_id) if ch else None
+        if comm and comm.visibility != "public":
+            if not db.query(CommunityMember).filter_by(community_id=comm.id, user_id=user.id).first():
+                raise HTTPException(403, "Private channel access denied.")
+    elif msg_row.conversation_id:
+        if not db.query(DirectConversationMember).filter_by(conversation_id=msg_row.conversation_id, user_id=user.id).first():
+            raise HTTPException(403, "Conversation access denied.")
+
     existing = db.query(MessageReaction).filter_by(message_id=message_id, user_id=user.id, emoji=emoji).first()
     if existing:
         db.delete(existing)
     else:
         db.add(MessageReaction(message_id=message_id, user_id=user.id, emoji=emoji))
     db.commit()
-    msg_row = db.get(Message, message_id)
-    if msg_row and msg_row.channel_id:
+    if msg_row.channel_id:
         all_r = db.query(MessageReaction).filter_by(message_id=message_id).all()
         counts: dict[str, int] = {}
         for r in all_r:
@@ -244,6 +262,20 @@ def start_conversation(recipient_email: str, user: Profile = Depends(get_current
     other = db.query(Profile).filter_by(email=recipient_email.lower().strip()).first()
     if not other:
         raise HTTPException(404, "Recipient user not found.")
+    if other.id == user.id:
+        raise HTTPException(422, "You cannot start a direct conversation with yourself.")
+    my_conv_ids = {m.conversation_id for m in db.query(DirectConversationMember).filter_by(user_id=user.id).all()}
+    if my_conv_ids:
+        shared = (
+            db.query(DirectConversationMember)
+            .filter(
+                DirectConversationMember.conversation_id.in_(my_conv_ids),
+                DirectConversationMember.user_id == other.id,
+            )
+            .first()
+        )
+        if shared:
+            return {"id": shared.conversation_id, "recipient": other.full_name}
     conv = DirectConversation()
     db.add(conv)
     db.flush()
@@ -268,6 +300,7 @@ def send_conversation_message(conversation_id: str, payload: MessageCreateReques
     msg = Message(conversation_id=conversation_id, sender_id=user.id, body=payload.body.strip())
     db.add(msg)
     db.commit()
+    db.refresh(msg)
     out_dm = {
         "id": msg.id,
         "sender_id": user.id,
@@ -275,11 +308,13 @@ def send_conversation_message(conversation_id: str, payload: MessageCreateReques
         "body": msg.body,
         "created_at": msg.created_at.isoformat(),
     }
+    # Broadcast to the DM topic for all participants
     realtime_hub.emit(f"dm:{conversation_id}", "dm.created", out_dm)
+    # Also notify recipients individually
     for m in db.query(DirectConversationMember).filter_by(conversation_id=conversation_id).all():
         if m.user_id != user.id:
             realtime_hub.emit(f"user:{m.user_id}", "dm.received", {"conversation_id": conversation_id, "sender_name": user.full_name})
-    return {"id": msg.id, "body": msg.body, "created_at": msg.created_at.isoformat()}
+    return out_dm
 
 
 @router.post("/communities/report", status_code=201)
@@ -303,8 +338,9 @@ def create_community_channel(community_id: str, payload: ChannelCreateRequest, u
     db.add(ch)
     db.commit()
     out_ch = {"id": ch.id, "name": ch.name, "slug": ch.slug, "channel_type": ch.channel_type, "description": ch.description}
-    realtime_hub.emit("public:marketplace", "channel.created", {"community_id": c.id, "channel": out_ch})
-    return {"id": ch.id, "name": ch.name, "slug": ch.slug}
+    if c.visibility == "public":
+        realtime_hub.emit("public:marketplace", "channel.created", {"community_id": c.id, "channel": out_ch})
+    return out_ch
 
 
 @router.post("/communities/{community_id}/events", status_code=201)

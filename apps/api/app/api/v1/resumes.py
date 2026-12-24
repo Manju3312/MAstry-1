@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from sqlalchemy.orm import Session
 from app.auth.dependencies import require_roles
 from app.core.config import settings
@@ -65,7 +65,13 @@ def list_resumes(user: Profile = Depends(require_roles("student")), db: Session 
 
 
 @router.post("/upload", status_code=201)
-async def upload_resume(file: UploadFile = File(...), user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+async def upload_resume(
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None),
+    set_default: str | None = Form(default=None),
+    user: Profile = Depends(require_roles("student")),
+    db: Session = Depends(get_db),
+):
     ext = Path(file.filename or "").suffix.lower()
     if ext not in {".pdf", ".docx", ".txt"}:
         raise HTTPException(415, "Upload a PDF, DOCX, or TXT resume.")
@@ -88,16 +94,19 @@ async def upload_resume(file: UploadFile = File(...), user: Profile = Depends(re
     storage_ref = f"supabase://{supa_upload['bucket']}/{obj_key}" if supa_upload.get("uploaded") else str(dest)
 
     raw_text = extract_document_text(dest, ext)
+    want_default = str(set_default or "").strip().lower() in {"true", "1", "yes"}
     has_default = db.query(Resume).filter_by(user_id=user.id, is_default=True).first() is not None
+    if want_default and has_default:
+        db.query(Resume).filter_by(user_id=user.id).update({"is_default": False})
     resume = Resume(
         user_id=user.id,
-        title=Path(safe_name).stem,
+        title=(title or "").strip()[:160] or Path(safe_name).stem,
         file_name=safe_name,
         file_type=file.content_type or ext,
         file_size_bytes=len(content),
         storage_path=storage_ref,
         raw_text=raw_text,
-        is_default=not has_default,
+        is_default=want_default or (not has_default),
         parsed_status="parsed" if raw_text.strip() else "failed",
     )
     db.add(resume)
@@ -135,13 +144,18 @@ def download_resume(resume_id: str, user: Profile = Depends(require_roles("stude
                 return {"download_url": signed, "file_name": r.file_name, "provider": "supabase"}
     local_path = Path(sp)
     if sp and not sp.startswith("supabase://") and local_path.exists():
-        return PlainTextResponse(
-            content=r.raw_text or local_path.read_text(encoding="utf-8", errors="ignore"),
-            headers={"Content-Disposition": f'attachment; filename="{r.file_name}"'},
+        import re as _re
+        safe_fname = _re.sub(r"[^A-Za-z0-9_.-]+", "_", r.file_name).strip("_") or "resume"
+        return FileResponse(
+            path=str(local_path),
+            media_type=r.file_type or "application/octet-stream",
+            filename=safe_fname,
         )
+    import re as _re
+    safe_fname = _re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(r.file_name).stem).strip("_") or "resume"
     return PlainTextResponse(
         content=r.raw_text or "",
-        headers={"Content-Disposition": f'attachment; filename="{r.file_name}"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_fname}.txt"'},
     )
 
 
@@ -209,7 +223,7 @@ def render_version_html_preview(
 @router.get("/versions/{version_id}/download")
 def download_version(
     version_id: str,
-    format: str = "md",
+    format: str = "pdf",
     template: str | None = None,
     user: Profile = Depends(require_roles("student")),
     db: Session = Depends(get_db),
@@ -218,10 +232,32 @@ def download_version(
     if not v or v.user_id != user.id:
         raise HTTPException(404, "Resume version not found.")
     import re as _re
+    from app.services.resume_templates import (
+        render_resume_docx,
+        render_resume_html,
+        render_resume_pdf,
+        resolve_template_id,
+    )
+
     safe_base = _re.sub(r"[^A-Za-z0-9_.-]+", "_", v.title).strip("_") or "resume"
-    if format.lower() == "html":
-        from app.services.resume_templates import render_resume_html, resolve_template_id
-        tpl_id = resolve_template_id(template or v.template_name)
+    fmt = (format or "pdf").strip().lower()
+    tpl_id = resolve_template_id(template or v.template_name)
+
+    if fmt == "pdf":
+        pdf_bytes = render_resume_pdf(v.content_markdown, tpl_id, title=v.title)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{safe_base}_{tpl_id}.pdf"'},
+        )
+    if fmt == "docx":
+        docx_bytes = render_resume_docx(v.content_markdown, tpl_id, title=v.title)
+        return Response(
+            content=docx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="{safe_base}_{tpl_id}.docx"'},
+        )
+    if fmt == "html":
         html_doc = render_resume_html(v.content_markdown, tpl_id, title=v.title)
         return HTMLResponse(
             content=html_doc,

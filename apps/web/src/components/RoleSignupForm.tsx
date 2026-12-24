@@ -253,10 +253,14 @@ export function RoleSignupForm({ role }: { role: LoginRole }) {
                 I agree to the{" "}
                 <Link href="/privacy" className="font-semibold text-[#075BCC] underline">
                   Privacy Policy
-                </Link>{" "}
-                and{" "}
+                </Link>
+                ,{" "}
                 <Link href="/terms" className="font-semibold text-[#075BCC] underline">
                   Terms of Service
+                </Link>
+                , and{" "}
+                <Link href="/ai-policy" className="font-semibold text-[#075BCC] underline">
+                  AI Policy
                 </Link>
                 .
               </span>

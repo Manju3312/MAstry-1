@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from sqlalchemy.orm import Session
 from ai.evaluators.education_evaluator import evaluate_tailored_truthfulness
@@ -27,8 +28,8 @@ def extract_document_text(path: Path, extension: str) -> str:
     if extension == ".pdf":
         try:
             import fitz
-            doc = fitz.open(path)
-            return "\n".join(str(page.get_text()) for page in doc)
+            with fitz.open(path) as doc:
+                return "\n".join(str(page.get_text()) for page in doc)
         except Exception:
             return ""
     if extension == ".docx":
@@ -134,16 +135,92 @@ def resolve_default_resume(user_id: str, db: Session, resume_id: str | None = No
         r = db.get(Resume, resume_id)
         if r and r.user_id == user_id:
             return r
+        return None
     r = db.query(Resume).filter_by(user_id=user_id, is_default=True).first()
     if r:
         return r
     return db.query(Resume).filter_by(user_id=user_id).order_by(Resume.created_at.desc()).first()
 
 
+def _job_match_target(*, title: str, description: str, city: str | None, country: str, work_mode: str) -> Any:
+    """Lightweight stand-in so deterministic match scoring also works for a pasted
+    company/job description that is not a published MAstry job."""
+    return SimpleNamespace(
+        title=title,
+        description=description,
+        city=city,
+        country=country or "India",
+        work_mode=work_mode or "hybrid",
+        skills=[],
+        graduation_years=[],
+        eligibility_rules={},
+    )
+
+
 def build_tailored_resume_version(
     user: Profile,
     job: Job,
     db: Session,
+    resume_id: str | None = None,
+    template_name: str = "mastry-clean",
+) -> ResumeVersion:
+    return _build_tailored_resume_version(
+        user,
+        db,
+        job=job,
+        title=job.title,
+        company_name=job.organization.name if job.organization else "Company",
+        description=job.description or "",
+        responsibilities=job.responsibilities or "",
+        work_mode=job.work_mode or "",
+        city=job.city,
+        country=job.country or "India",
+        resume_id=resume_id,
+        template_name=template_name,
+    )
+
+
+def tailor_resume_for_description(
+    user: Profile,
+    db: Session,
+    *,
+    job_title: str,
+    company_name: str,
+    company_description: str,
+    resume_id: str | None = None,
+    template_name: str = "mastry-clean",
+) -> ResumeVersion:
+    """Tailor the user's default resume against a free-text company/job description
+    (e.g. a JD pasted into the AI assistant). Produces a draft ResumeVersion with no
+    job linkage; all facts are still preserved from the default resume."""
+    return _build_tailored_resume_version(
+        user,
+        db,
+        job=None,
+        title=(job_title or "").strip() or "Target Role",
+        company_name=(company_name or "").strip() or "Company",
+        description=(company_description or "").strip(),
+        responsibilities="",
+        work_mode="",
+        city=None,
+        country="India",
+        resume_id=resume_id,
+        template_name=template_name,
+    )
+
+
+def _build_tailored_resume_version(
+    user: Profile,
+    db: Session,
+    *,
+    job: Job | None,
+    title: str,
+    company_name: str,
+    description: str,
+    responsibilities: str = "",
+    work_mode: str = "",
+    city: str | None = None,
+    country: str = "India",
     resume_id: str | None = None,
     template_name: str = "mastry-clean",
 ) -> ResumeVersion:
@@ -178,12 +255,14 @@ def build_tailored_resume_version(
             db.add(resume)
             db.flush()
 
-    match = calculate_job_match_score(base_text, job, student, user_skills)
-    company_name = job.organization.name if job.organization else "Company"
+    match_target = job if job is not None else _job_match_target(
+        title=title, description=description, city=city, country=country, work_mode=work_mode
+    )
+    match = calculate_job_match_score(base_text, match_target, student, user_skills)
     matched_str = ", ".join(match["matched_keywords"]) or "Foundational software & problem-solving"
     missing_str = ", ".join(match["missing_keywords"]) or "None"
     summary = (
-        f"Targeting {job.title} at {company_name} ({job.work_mode}, {job.city or job.country}). "
+        f"Targeting {title} at {company_name} ({work_mode or 'Flexible'}, {city or country}). "
         f"Built from default resume '{source_label}' emphasizing verified skills: {matched_str}."
     )
     llm_tailored = chat_json(
@@ -192,8 +271,8 @@ def build_tailored_resume_version(
             f"Education: {student.degree if student else 'Degree'} {student.branch if student else ''} "
             f"(Batch {student.graduation_year if student else 'N/A'}, CGPA {student.cgpa if student else 'N/A'})\n"
             f"Verified Skills: {', '.join(user_skills)}\n"
-            f"Target Job: {job.title} at {company_name}\n"
-            f"Job Description: {job.description}\nResponsibilities: {job.responsibilities or ''}\n\n"
+            f"Target Job: {title} at {company_name}\n"
+            f"Job Description: {description}\nResponsibilities: {responsibilities}\n\n"
             f"Default Resume:\n{base_text[:6000]}"
         ),
     )
@@ -232,9 +311,9 @@ def build_tailored_resume_version(
     )
 
     content_md = f"""# {user.full_name}
-{user.email}{f' | {user.phone}' if user.phone else ''} | {job.city or (student.preferred_locations[0] if student and student.preferred_locations else 'India')}
+{user.email}{f' | {user.phone}' if user.phone else ''} | {city or (student.preferred_locations[0] if student and student.preferred_locations else 'India')}
 
-## Target Summary ({job.title} — {company_name})
+## Target Summary ({title} — {company_name})
 {summary}
 
 ## Core Skills Matched to Job Description
@@ -252,10 +331,10 @@ def build_tailored_resume_version(
 - **Matched JD Keywords:** {matched_str}
 - **Optional Keywords to Add Only If Verified:** {missing_str}
 """
-    tailored_match = calculate_job_match_score(content_md, job, student, user_skills)
+    tailored_match = calculate_job_match_score(content_md, match_target, student, user_skills)
     best_ats_score = max(match["score"], tailored_match["score"])
     diff_notes = [
-        {"section": "Target Summary", "change": f"Added tailored summary aligned to {job.title} at {company_name}."},
+        {"section": "Target Summary", "change": f"Added tailored summary aligned to {title} at {company_name}."},
         {"section": "Core Skills", "change": f"Prioritized matched JD skills: {matched_str}."},
         {"section": "ATS Optimization", "change": f"ATS compatibility scored {best_ats_score}/100 (baseline {match['score']}/100)."},
         {"section": "Source Preservation", "change": f"All facts preserved from '{source_label}' without fabrication."},
@@ -267,8 +346,8 @@ def build_tailored_resume_version(
     version = ResumeVersion(
         user_id=user.id,
         resume_id=resume.id,
-        job_id=job.id,
-        title=f"{job.title} @ {company_name} — Tailored Resume",
+        job_id=job.id if job is not None else None,
+        title=f"{title} @ {company_name} — Tailored Resume",
         template_name=safe_template,
         content_markdown=content_md,
         tailored_summary=summary,
@@ -278,14 +357,15 @@ def build_tailored_resume_version(
         approved_by_student=False,
     )
     db.add(version)
-    db.add(ResumeAnalysis(
-        resume_id=resume.id,
-        job_id=job.id,
-        ats_score=best_ats_score,
-        matched_keywords=tailored_match["matched_keywords"],
-        missing_keywords=tailored_match["missing_keywords"],
-        recommendations=[f"Highlight {k} in project bullets if experienced." for k in tailored_match["missing_keywords"][:4]],
-    ))
+    if job is not None:
+        db.add(ResumeAnalysis(
+            resume_id=resume.id,
+            job_id=job.id,
+            ats_score=best_ats_score,
+            matched_keywords=tailored_match["matched_keywords"],
+            missing_keywords=tailored_match["missing_keywords"],
+            recommendations=[f"Highlight {k} in project bullets if experienced." for k in tailored_match["missing_keywords"][:4]],
+        ))
     db.commit()
     db.refresh(version)
     return version

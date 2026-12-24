@@ -42,7 +42,37 @@ def normalize_db_url(raw_url: str) -> tuple[str, dict, bool]:
 
 Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
 sqlalchemy_url, connect_args, is_sqlite = normalize_db_url(settings.database_url)
-engine = create_engine(sqlalchemy_url, pool_pre_ping=True, connect_args=connect_args)
+
+# Configure connection pool for higher concurrency
+# Pool size scales with number of workers: 5 connections per worker + overflow
+# Formula: pool_size = num_workers * 5, max_overflow = pool_size * 2
+is_prod = settings.app_env.lower() == "production"
+num_workers = settings.num_workers if is_prod else 1
+pool_size = num_workers * 5 if is_prod else 5
+max_overflow = pool_size * 2 if is_prod else 10
+pool_recycle = 3600  # Recycle connections after 1 hour to prevent stale connections
+
+engine = create_engine(
+    sqlalchemy_url,
+    pool_size=pool_size,
+    max_overflow=max_overflow,
+    pool_recycle=pool_recycle,
+    pool_pre_ping=True,
+    connect_args=connect_args
+)
+
+# Read replica engine (optional, for horizontal scaling)
+read_replica_engine = None
+if settings.database_read_replica_url and not is_sqlite:
+    replica_url, replica_args, _ = normalize_db_url(settings.database_read_replica_url)
+    read_replica_engine = create_engine(
+        replica_url,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        pool_recycle=pool_recycle,
+        pool_pre_ping=True,
+        connect_args=replica_args
+    )
 
 if is_sqlite and settings.supabase_url.strip():
     logger.warning(
@@ -64,9 +94,27 @@ if is_sqlite:
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
+# Read replica session (if configured)
+ReadReplicaSessionLocal = None
+if read_replica_engine:
+    ReadReplicaSessionLocal = sessionmaker(bind=read_replica_engine, autoflush=False, expire_on_commit=False)
+
 
 def get_db():
+    """Get a database session (primary/replica routing happens via custom session if needed)."""
     db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def get_read_db():
+    """Get a read-only database session from replica if configured, otherwise primary."""
+    if ReadReplicaSessionLocal:
+        db = ReadReplicaSessionLocal()
+    else:
+        db = SessionLocal()
     try:
         yield db
     finally:

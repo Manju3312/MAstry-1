@@ -42,6 +42,7 @@ function VerifyEmailInner() {
         user: AuthUser;
       }>("/auth/otp/verify", {
         method: "POST",
+        skipAuth: true,
         body: JSON.stringify({
           email: activeEmail,
           code: code.trim(),
@@ -51,7 +52,8 @@ function VerifyEmailInner() {
         setAuthSession(res.access_token, res.user);
       }
       setStatusMsg("Email verified! Redirecting...");
-      router.push(isRecruiterAccount(res.user) ? "/recruiter" : "/dashboard");
+      const { isAdminAccount } = await import("@/lib/api");
+      router.push(isAdminAccount(res.user) ? "/admin" : isRecruiterAccount(res.user) ? "/recruiter" : "/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid verification code.");
     } finally {
@@ -75,6 +77,7 @@ function VerifyEmailInner() {
         development_code?: string | null;
       }>("/auth/otp/send", {
         method: "POST",
+        skipAuth: true,
         body: JSON.stringify({ email: activeEmail }),
       });
       if (res.development_code) setCode(res.development_code);

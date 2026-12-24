@@ -450,7 +450,7 @@ def apply_to_verified_job(
         title="Application submitted",
         body=f"Your approved AI Career Agent application for {job.title} was submitted.",
         kind="application",
-        action_url=f"/dashboard/applications/{app_row.id}",
+        action_url="/dashboard",
     ))
     from app.models.entities import OrganizationMember
     for member in db.query(OrganizationMember).filter_by(organization_id=job.organization_id, status="active").all():
@@ -460,7 +460,7 @@ def apply_to_verified_job(
                 title="New application received",
                 body=f"{user.full_name} applied for {job.title}.",
                 kind="application",
-                action_url=f"/recruiter/jobs/{job.id}/applicants",
+                action_url="/recruiter",
             ))
 
     approval.status = "submitted"
@@ -516,30 +516,61 @@ def prepare_mock_interview(target_role: str, degree: str | None = None, branch: 
         if len(clean) >= 3:
             return clean[:5]
 
-    if stream == "management_finance":
+    if stream == "finance_commerce":
         return [
-            f"For a {target_role} role, walk through how you analyze unit economics (CAC, LTV, or working capital) in a real business case.",
-            "How would you prioritize competing stakeholder KPIs under tight quarterly budget constraints?",
-            "Tell me about a project, case competition, or internship where data backed your business recommendation.",
-            "How do you structure an executive summary when presenting insights to senior leadership?",
+            f"For a {target_role} role, walk through how a change in depreciation flows through the Income Statement, Cash Flow Statement, and Balance Sheet.",
+            "How do you evaluate a company's financial health using liquidity, solvency, profitability, and working-capital ratios?",
+            "Walk through a valuation, audit, taxation, or financial model you built and the key assumptions you stress-tested.",
+            "How do you communicate financial risk and variance insights to non-finance stakeholders?",
+        ]
+    if stream == "management_business":
+        return [
+            f"For a {target_role} role, walk through how you analyze unit economics (CAC, LTV, retention, or OTIF) in a real business case.",
+            "How would you prioritize competing stakeholder KPIs under tight quarterly budget or timeline constraints?",
+            "Tell me about a project, case competition, or internship where data backed your business, marketing, HR, or operations recommendation.",
+            "How do you structure an executive summary when presenting recommendations to leadership?",
         ]
     if stream == "core_eng":
         return [
-            f"Describe an engineering system or hardware/CAD simulation you designed for {target_role} and how you validated tolerances.",
-            "How do you diagnose root causes when lab measurements diverge from theoretical simulations?",
-            "Walk through safety, power, or thermal trade-offs in your capstone or industrial internship project.",
+            f"Describe an engineering system, circuit, structure, or hardware/CAD simulation you designed for {target_role} and how you validated tolerances.",
+            "How do you diagnose root causes when lab or site measurements diverge from theoretical calculations or simulations?",
+            "Walk through safety standards, codes (IS/ASME/ISO), power, or thermal trade-offs in your capstone or industrial internship project.",
         ]
-    if stream == "life_sciences":
+    if stream == "healthcare_pharma":
         return [
-            f"Explain how Good Clinical/Laboratory Practices (GCP/GLP) shape data integrity in a {target_role} workflow.",
-            "Walk through an assay, bioinformatics analysis, or literature review project and how you handled experimental variance.",
-            "How do you stay compliant with CDSCO/FDA documentation and pharmacovigilance reporting standards?",
+            f"Explain how Good Clinical/Laboratory/Manufacturing Practices (GCP/GLP/GMP) shape data integrity in a {target_role} workflow.",
+            "Walk through an assay, clinical protocol, bioinformatics analysis, or literature review project and how you handled variance.",
+            "How do you ensure compliance with CDSCO/FDA/EMA documentation and pharmacovigilance reporting standards?",
         ]
-    if stream == "design_humanities":
+    if stream == "law_governance":
         return [
-            f"Walk through a portfolio case study for {target_role}: user problem, research findings, iterations, and measurable impact.",
-            "How do you ensure accessibility (WCAG contrast, keyboard navigation) and clarity across mobile/desktop screens?",
-            "Tell me about constructive critique you received and how it reshaped your design or editorial work.",
+            f"Walk through how you structure legal research and risk analysis for a {target_role} case or contract review.",
+            "How do you balance statutory compliance, commercial practicality, and stakeholder interests when advising on policy or agreements?",
+            "Discuss a recent constitutional, regulatory, or privacy development (such as DPDP) relevant to organizations today.",
+        ]
+    if stream == "design_media":
+        return [
+            f"Walk through a portfolio case study for {target_role}: problem framing, research findings, iterations, and measurable impact.",
+            "How do you ensure accessibility (WCAG contrast, readability, keyboard navigation) and clarity across platforms?",
+            "Tell me about constructive critique you received and how it reshaped your design, architectural, or editorial work.",
+        ]
+    if stream == "sciences_research":
+        return [
+            f"Walk through a research experiment, statistical model, or lab study relevant to {target_role} and how you controlled confounding variables.",
+            "How do you validate accuracy, uncertainty, and reproducibility in your measurements or computations?",
+            "Explain a complex theoretical result from your discipline simply for a non-specialist audience.",
+        ]
+    if stream == "hospitality_retail_agri":
+        return [
+            f"Walk through how you improved customer experience, store/hotel operations, inventory turnover, or field yield for {target_role}.",
+            "How do you balance quality/safety standards (such as FSSAI/HACCP or SOPs) with cost and turnaround targets?",
+            "Describe a peak-demand or unexpected disruption you handled while keeping operations smooth.",
+        ]
+    if stream == "school_competitive":
+        return [
+            f"Walk through your preparation strategy and error-log process for {target_role} under timed exam conditions.",
+            "How do you decide which questions to attempt first vs skip to maximize accuracy and net score?",
+            "Explain one challenging core concept from your syllabus using first principles and a worked example.",
         ]
     if "ai" in target_role.lower() or "ml" in target_role.lower():
         return [

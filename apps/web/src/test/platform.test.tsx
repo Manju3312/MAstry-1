@@ -6,11 +6,17 @@ import { AuthProvider } from "@/components/AuthContext";
 import HomePage from "@/app/page";
 import LoginPage from "@/app/login/page";
 import RecruiterLoginPage from "@/app/recruiter/login/page";
+import { AiMarkdown } from "@/components/AiMarkdown";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/",
+}));
+
+vi.mock("@/lib/realtime", () => ({
+  useRealtimeTopics: () => {},
+  useSupabaseTableChanges: () => {},
 }));
 
 describe("MAstry redesigned platform invariants", () => {
@@ -66,5 +72,23 @@ describe("MAstry redesigned platform invariants", () => {
     fireEvent.change(emailInput, { target: { value: "someone@gmail.com" } });
 
     expect(screen.getByText(/official work or company domain email/i)).toBeInTheDocument();
+  });
+
+  it("renders partial streaming markdown headings without infinite looping", () => {
+    const trickySamples = [
+      "### ",
+      "## ",
+      "# ",
+      "Intro line\n### \nNext line",
+      "#### Subheading\n> \n---\n- \n1. ",
+      "```python\ndef f(x):\n    return x",
+    ];
+    for (const sample of trickySamples) {
+      const { unmount } = render(<AiMarkdown content={sample} />);
+      unmount();
+    }
+    render(<AiMarkdown content={"### Title\n#### Subheading\n**Bold** text"} />);
+    expect(screen.getByText("Title")).toBeInTheDocument();
+    expect(screen.getByText("Subheading")).toBeInTheDocument();
   });
 });

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from ai.prompts.education_domain import (
     EDUCATION_STREAMS,
@@ -11,6 +15,7 @@ from app.auth.dependencies import get_current_user, require_roles, serialize_pro
 from app.core.database import get_db
 from app.integrations.llm import chat_json
 from app.models.entities import (
+    AIMemoryItem,
     Application,
     Certification,
     Education,
@@ -20,6 +25,7 @@ from app.models.entities import (
     Resume,
     Skill,
     StudentProfile,
+    UserConsent,
     UserSkill,
 )
 from app.schemas.payloads import StudentProfileUpdate
@@ -168,6 +174,78 @@ def get_growth_roadmap(user: Profile = Depends(require_roles("student")), db: Se
             {"stage": "4. Mock Interviews & Placement Readiness", "completed": False, "detail": guidance},
         ],
     }
+
+
+@router.get("/me/export")
+def export_my_data(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    """DPDP Data Principal export: return the authenticated user's own stored records as JSON."""
+    profile_data = _serialize_student_profile(user, db)
+    resumes = db.query(Resume).filter_by(user_id=user.id).order_by(Resume.created_at.desc()).all()
+    apps = db.query(Application).filter_by(user_id=user.id).order_by(Application.created_at.desc()).all()
+    consents = db.query(UserConsent).filter_by(user_id=user.id).order_by(UserConsent.granted_at.desc()).all()
+    memories = (
+        db.query(AIMemoryItem)
+        .filter_by(user_id=user.id, is_active=True)
+        .order_by(AIMemoryItem.updated_at.desc())
+        .all()
+    )
+
+    bundle = {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "data_principal_id": user.id,
+        "account_type": user.account_type,
+        "account_status": user.status,
+        "profile": profile_data,
+        "resumes": [
+            {
+                "id": r.id,
+                "title": r.title,
+                "file_name": r.file_name,
+                "file_type": r.file_type,
+                "file_size_bytes": r.file_size_bytes,
+                "is_default": r.is_default,
+                "parsed_status": r.parsed_status,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in resumes
+        ],
+        "applications": [
+            {
+                "id": a.id,
+                "job_id": a.job_id,
+                "status": a.status,
+                "submission_channel": a.submission_channel,
+                "submitted_at": a.submitted_at.isoformat() if a.submitted_at else None,
+            }
+            for a in apps
+        ],
+        "consents": [
+            {
+                "id": c.id,
+                "consent_type": c.consent_type,
+                "version": c.version,
+                "granted": c.granted,
+                "granted_at": c.granted_at.isoformat() if c.granted_at else None,
+            }
+            for c in consents
+        ],
+        "ai_memory_items": [
+            {
+                "id": m.id,
+                "category": m.category,
+                "memory_key": m.memory_key,
+                "memory_value": m.memory_value,
+                "provenance": m.provenance,
+                "updated_at": m.updated_at.isoformat() if m.updated_at else None,
+            }
+            for m in memories
+        ],
+    }
+    return Response(
+        content=json.dumps(bundle, indent=2, default=str),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="mastry-data-export.json"'},
+    )
 
 
 @router.delete("/me")

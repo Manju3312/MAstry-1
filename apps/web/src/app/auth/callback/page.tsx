@@ -34,7 +34,8 @@ function CallbackInner() {
           body: JSON.stringify({ access_token: token, account_type: role, accepted_terms: true }),
         });
         setAuthSession(res.access_token, res.user);
-        router.push(isRecruiterAccount(res.user) ? "/recruiter" : "/dashboard");
+        const { isAdminAccount } = await import("@/lib/api");
+        router.push(isAdminAccount(res.user) ? "/admin" : isRecruiterAccount(res.user) ? "/recruiter" : "/dashboard");
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : "OAuth sign in failed.");
       }

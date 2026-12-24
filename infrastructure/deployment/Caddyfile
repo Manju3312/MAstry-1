@@ -1,0 +1,130 @@
+# Caddy Load Balancer Configuration for MAstry Platform
+# Caddy automatically handles HTTPS with Let's Encrypt
+#
+# Usage:
+#   1. Update upstream servers to match your instances
+#   2. Run: caddy run --config Caddyfile
+#   3. Or with Docker: docker run -p 80:80 -p 443:443 -v $(pwd)/Caddyfile:/etc/caddy/Caddyfile caddy
+
+api.mastry.com {
+    # Reverse proxy to upstream API servers
+    reverse_proxy {
+        # Load balancing strategy: round_robin, least_conn, ip_hash, random
+        least_conn
+
+        # Upstream servers - add/remove instances as needed
+        to 127.0.0.1:8000
+        to 127.0.0.1:8001
+        to 127.0.0.1:8002
+        to 127.0.0.1:8003
+
+        # For remote instances:
+        # to api1.mastry.com:8000
+        # to api2.mastry.com:8000
+
+        # Health checks
+        health_path /health
+        health_interval 10s
+        health_timeout 5s
+        health_status 200
+
+        # Maximum request body size (for file uploads)
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+
+        # Timeouts (important for long AI operations)
+        transport http {
+            dial_timeout 30s
+            response_header_timeout 120s
+            response_timeout 120s
+        }
+    }
+
+    # WebSocket support
+    @websocket {
+        header Upgrade *WebSocket*
+        header Connection *Upgrade*
+    }
+    reverse_proxy @websocket {
+        least_conn
+        to 127.0.0.1:8000
+        to 127.0.0.1:8001
+        to 127.0.0.1:8002
+        to 127.0.0.1:8003
+
+        # WebSocket-specific timeouts (much longer)
+        transport http {
+            dial_timeout 30s
+            response_header_timeout 604800s  # 7 days
+            response_timeout 604800s
+        }
+    }
+
+    # Health check endpoint - no rate limiting
+    handle /health {
+        reverse_proxy {
+            to 127.0.0.1:8000
+        }
+    }
+
+    # Logging
+    log {
+        output file /var/log/caddy/mastry_access.log
+        format json
+    }
+
+    # Security headers
+    header {
+        # Enable HSTS
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+
+        # Prevent clickjacking
+        X-Frame-Options "SAMEORIGIN"
+
+        # Prevent MIME type sniffing
+        X-Content-Type-Options "nosniff"
+
+        # XSS protection
+        X-XSS-Protection "1; mode=block"
+
+        # Referrer policy
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}
+
+# Development configuration (HTTP only, no SSL)
+# Uncomment for local development testing
+# :80 {
+#     reverse_proxy {
+#         least_conn
+#         to 127.0.0.1:8000
+#         to 127.0.0.1:8001
+#
+#         header_up X-Real-IP {remote_host}
+#         header_up X-Forwarded-For {remote_host}
+#         header_up X-Forwarded-Proto {scheme}"
+#
+#         transport http {
+#             dial_timeout 30s
+#             response_header_timeout 120s
+#             response_timeout 120s
+#         }
+#     }
+#
+#     @websocket {
+#         header Upgrade *WebSocket*
+#         header Connection *Upgrade*
+#     }
+#     reverse_proxy @websocket {
+#         least_conn
+#         to 127.0.0.1:8000
+#         to 127.0.0.1:8001
+#
+#         transport http {
+#             dial_timeout 30s
+#             response_header_timeout 604800s
+#             response_timeout 604800s
+#         }
+#     }
+# }

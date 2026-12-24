@@ -68,7 +68,8 @@ def _set_auth_cookie(response: Response, token: str) -> None:
         key="sb-access-token",
         value=token,
         max_age=settings.jwt_expire_minutes * 60,
-        httponly=False,
+        httponly=True,
+        secure=settings.app_env.lower() == "production",
         samesite="lax",
         path="/",
     )
@@ -143,7 +144,8 @@ def _check_otp(db: Session, user: Profile, code: str, purpose: str) -> EmailVeri
     if rec.attempts >= OTP_MAX_ATTEMPTS:
         raise HTTPException(429, "Too many incorrect attempts. Request a new code.")
     code_hash = hashlib.sha256(code.strip().encode("utf-8")).hexdigest()
-    if rec.code_hash != code_hash:
+    import hmac as _hmac
+    if not _hmac.compare_digest(rec.code_hash, code_hash):
         rec.attempts += 1
         db.commit()
         remaining = OTP_MAX_ATTEMPTS - rec.attempts
@@ -456,6 +458,10 @@ def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Re
             delete_supabase_auth_user(supa_uid)
             raise HTTPException(422, domain_err)
 
+        if not payload.accepted_terms:
+            delete_supabase_auth_user(supa_uid)
+            raise HTTPException(422, "Privacy Policy and Terms consent is required.")
+
         if not user:
             user = Profile(
                 id=supa_uid,
@@ -463,13 +469,14 @@ def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Re
                 password_hash=None,
                 full_name=full_name,
                 account_type="student",
-                email_verified=verified["email_confirmed"] or True,
+                email_verified=bool(verified["email_confirmed"]),
             )
             db.add(user)
         else:
             user.account_type = "student"
             user.full_name = user.full_name or full_name
-            user.email_verified = True
+            if verified["email_confirmed"]:
+                user.email_verified = True
         db.flush()
 
         _ensure_student_baseline(db, user)
@@ -497,7 +504,12 @@ def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Re
                 db.add(org)
                 db.flush()
                 org_id = org.id
-                db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role=requested_role, status="pending"))
+                existing_om = db.query(OrganizationMember).filter_by(organization_id=org.id, user_id=user.id).first()
+                if existing_om:
+                    existing_om.role = requested_role
+                    existing_om.status = "pending"
+                else:
+                    db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role=requested_role, status="pending"))
                 db.add(OrganizationVerification(organization_id=org.id, submitted_by=user.id, status="pending"))
 
             if not db.query(AccountRoleRequest).filter_by(user_id=user.id, requested_role=requested_role, status="pending").first():
@@ -530,6 +542,14 @@ def me(user: Profile = Depends(get_current_user), db: Session = Depends(get_db))
     return _serialize_user(db, user)
 
 
+@router.get("/session")
+def auth_session(user: Profile | None = Depends(get_optional_user), db: Session = Depends(get_db)):
+    """Return 200 cleanly during initial frontend hydration without logged-out 401 noise."""
+    if not user:
+        return {"authenticated": False, "user": None}
+    return {"authenticated": True, "user": _serialize_user(db, user)}
+
+
 @router.post("/otp/send")
 @limit("5/minute")
 def send_otp(
@@ -545,6 +565,16 @@ def send_otp(
             raise HTTPException(404, "No account found with this email address.")
     if target_user is None:
         raise HTTPException(401, "Authentication or email address is required.")
+
+    if target_user.email_verified:
+        return {
+            "already_verified": True,
+            "email_verified": True,
+            "message": "Email address is already verified.",
+            "email": target_user.email,
+            "email_sent": False,
+            "development_code": None,
+        }
 
     code, delivery = _issue_otp(db, target_user, "verify_email")
     db.commit()

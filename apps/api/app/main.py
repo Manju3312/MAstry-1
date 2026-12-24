@@ -24,11 +24,11 @@ from app.api.v1 import (
     ai_suite,
     applications,
     auth,
-    billing,
-    campus,
     community,
     jobs,
+    muae,
     organizations,
+    platform,
     profiles,
     realtime,
     recruiter,
@@ -107,6 +107,8 @@ if settings.app_env.lower() != "production":
         "http://127.0.0.1:3000",
         "http://localhost:3001",
         "http://127.0.0.1:3001",
+        "http://localhost:3002",
+        "http://127.0.0.1:3002",
     ):
         if dev_origin not in origins:
             origins.append(dev_origin)
@@ -132,12 +134,12 @@ for router in (
     applications.router,
     community.router,
     recruiter.router,
-    campus.router,
     admin.router,
-    billing.router,
+    platform.router,
     realtime.router,
     ai_suite.router,
     ai.router,
+    muae.router,
     ai.admin_router,
 ):
     app.include_router(router, prefix=settings.api_prefix)

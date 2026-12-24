@@ -1,6 +1,6 @@
 # MAstry — Database Entity Relationship Diagram
 
-This ERD describes the current 76-table application schema. Some operational and aggregate tables intentionally have no direct foreign-key relationship.
+This ERD describes the current 68-table application schema. Some operational and aggregate tables intentionally have no direct foreign-key relationship.
 
 ```mermaid
 erDiagram
@@ -64,7 +64,6 @@ erDiagram
     communities ||--o{ community_members : has
     profiles ||--o{ community_members : joins
     communities ||--o{ community_channels : contains
-    community_channels ||--o{ channel_permissions : controls
     community_channels ||--o{ messages : stores
     profiles ||--o{ messages : sends
     messages ||--o{ message_reactions : receives

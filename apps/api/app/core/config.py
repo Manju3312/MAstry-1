@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,11 +14,13 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_name: str = "MAstry API"
     api_prefix: str = "/api/v1"
+    num_workers: int = 1
 
     database_url: str = "sqlite:///./data/mastry.db"
     direct_url: str = ""
+    database_read_replica_url: str = ""  # Optional read replica for horizontal scaling
 
-    jwt_secret: str = "mastry-local-development-secret-change-in-production-32chars"
+    jwt_secret: str = secrets.token_urlsafe(32)
     jwt_issuer: str = "mastry-platform"
     jwt_expire_minutes: int = 720
     expose_dev_otp: bool = False
@@ -43,6 +46,14 @@ class Settings(BaseSettings):
     gemini_model: str = ""
     gemini_embedding_model: str = ""
     groq_api_key: str = ""
+    groq_model: str = ""
+    cohere_api_key: str = ""
+    cohere_model: str = "command-a-plus-05-2026"
+    cohere_rerank_model: str = "rerank-v4.0-fast"
+    self_hosted_llm_base_url: str = ""
+    self_hosted_llm_model: str = "Qwen/Qwen2.5-14B-Instruct"
+    self_hosted_llm_api_key: str = ""
+    ai_primary_provider: str = "groq"  # self_hosted | groq | cohere | gemini (auto-fails over)
 
     smtp_host: str = ""
     smtp_port: int = 587
@@ -52,11 +63,8 @@ class Settings(BaseSettings):
     email_from: str = "noreply@mastry.in"
     resend_api_key: str = ""
 
-    razorpay_key_id: str = ""
-    razorpay_key_secret: str = ""
-    razorpay_webhook_secret: str = ""
-
     demo_seed: bool = False
+    demo_password: str = ""
     enable_background_reminders: bool = True
     reminder_interval_seconds: int = 900
 
@@ -64,15 +72,14 @@ class Settings(BaseSettings):
     def _production_guards(self) -> "Settings":
         if self.app_env.lower() != "production":
             return self
-        if (
-            self.jwt_secret == "mastry-local-development-secret-change-in-production-32chars"
-            or len(self.jwt_secret) < 32
-        ):
+        if len(self.jwt_secret) < 32:
             raise ValueError("JWT_SECRET must be a strong random secret (>=32 chars) when APP_ENV=production")
         if self.expose_dev_otp:
             raise ValueError("EXPOSE_DEV_OTP must be false when APP_ENV=production")
         if self.demo_seed:
             raise ValueError("DEMO_SEED must be false when APP_ENV=production")
+        if self.demo_password:
+            raise ValueError("DEMO_PASSWORD must not be set when APP_ENV=production")
         if "localhost" in self.web_origin or "127.0.0.1" in self.web_origin:
             raise ValueError("WEB_ORIGIN must be the public app URL when APP_ENV=production")
         if not (self.resend_api_key or (self.smtp_host and self.smtp_user and self.smtp_password)):

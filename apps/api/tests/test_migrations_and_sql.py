@@ -45,13 +45,11 @@ def test_orm_models_match_the_current_supabase_public_table_inventory():
         "job_matches", "agent_runs", "agent_steps", "agent_approvals",
         "agent_tool_executions", "applications", "application_answers",
         "application_events", "application_consents", "communities",
-        "community_members", "community_channels", "channel_permissions",
+        "community_members", "community_channels",
         "messages", "message_reactions", "direct_conversations",
         "direct_conversation_members", "community_events", "moderation_reports",
-        "recruiter_interviews", "candidate_notes", "institution_members",
-        "campus_announcements", "placement_campaigns", "notifications",
-        "notification_preferences", "email_logs", "plans", "subscriptions",
-        "payments", "invoices", "audit_logs", "support_tickets",
+        "recruiter_interviews", "candidate_notes", "notifications",
+        "notification_preferences", "email_logs", "audit_logs", "support_tickets",
         "mock_interview_sessions", "ai_conversations", "ai_messages",
         "ai_knowledge_documents", "ai_feedback", "ai_usage_logs",
         "ai_knowledge_chunks", "ai_memory_items", "ai_learning_progress",
@@ -60,5 +58,5 @@ def test_orm_models_match_the_current_supabase_public_table_inventory():
     }
 
     mapped = {table_name.split(".")[-1] for table_name in Base.metadata.tables}
-    assert len(expected) == 76
+    assert len(expected) == 68
     assert mapped == expected

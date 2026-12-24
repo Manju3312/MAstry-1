@@ -21,8 +21,8 @@ The newer 0017 cleanup migration checks for table existence, data, and dependenc
 
 - Supabase project: `MAstry` (`ndzzjufygfkmiowinjak`)
 - Database: PostgreSQL 17.12
-- Application tables in `public`: 76
-- Public tables with RLS: 76
+- Application tables in `public`: 68
+- Public tables with RLS: 68
 - Public tables without a policy: 0
 
 Use a non-production Supabase branch or disposable database to validate a full replay before attempting to normalize production migration history.

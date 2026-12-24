@@ -12,6 +12,9 @@ _INJECTION_PATTERNS = [
 
 _SECRET_LEAK_PATTERNS = [
     re.compile(r"AIza[0-9A-Za-z_-]{20,}"),
+    re.compile(r"gsk_[0-9A-Za-z_-]{20,}"),
+    re.compile(r"cohere_[0-9A-Za-z_-]{20,}"),
+    re.compile(r"sk-[0-9A-Za-z_-]{20,}"),
     re.compile(r"sb_secret_[0-9A-Za-z_-]+"),
     re.compile(r"postgresql://[^:\s]+:[^@\s]+@"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),

@@ -1,15 +1,106 @@
-"""Context Manager: token-budgeted history selection and rolling conversation summaries."""
+"""Context Manager: token-budgeted history, live learner snapshot, verification rubrics, and summaries."""
 from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.models.entities import AIConversation, AIMessage
+from app.models.entities import (
+    AIConversation,
+    AILearningProgress,
+    AIMessage,
+    Profile,
+    StudentProfile,
+    UserSkill,
+)
 from app.services.ai.token_manager import (
     ContextBudget,
     estimate_tokens,
     trim_history_to_budget,
     truncate_to_tokens,
 )
+
+# Concise domain-specific self-verification checklists appended per task type.
+_VERIFICATION_CHECKLISTS: dict[str, str] = {
+    "coding": (
+        "Internal Quality Check (apply silently before finalizing): "
+        "Verify edge cases (empty, single, duplicates, negatives, overflow, cycles), ensure dry-run values match "
+        "the exact code line-by-line, double-check Time & Space complexity, note security/concurrency risks if relevant, "
+        "and never claim code execution succeeded without actual test output."
+    ),
+    "math": (
+        "Internal Quality Check (apply silently before finalizing): "
+        "Show every algebraic/calculus step clearly, verify signs, domain constraints, and SI units/dimensions, "
+        "and sanity-check the final answer by substituting back or testing a simple boundary case."
+    ),
+    "exam": (
+        "Internal Quality Check (apply silently before finalizing): "
+        "Label generated questions as practice (not official past papers), verify each MCQ has exactly one correct "
+        "answer with clear solution reasoning, and highlight the weak topic or trap to watch for."
+    ),
+    "tutor": (
+        "Internal Quality Check (apply silently before finalizing): "
+        "Follow intuition -> theory/formula -> worked example -> common mistakes -> short practice check, "
+        "adapted smoothly to the learner's background and weak areas listed in Learner Context."
+    ),
+    "resume": (
+        "Internal Quality Check (apply silently before finalizing): "
+        "Use ONLY verified candidate facts; list missing JD keywords separately instead of inventing them; "
+        "label any ATS score clearly as an AI compatibility estimate."
+    ),
+}
+
+
+def build_learner_context(db: Session, user: Profile, *, max_tokens: int = 320) -> str:
+    """Build a compact, strictly user-isolated learner & profile snapshot for personalization."""
+    lines: list[str] = []
+    sp = db.get(StudentProfile, user.id)
+    if sp:
+        edu_parts = [p for p in (sp.degree, sp.branch, sp.current_year) if p]
+        if edu_parts:
+            lines.append("Education: " + " | ".join(edu_parts))
+        if sp.graduation_year:
+            lines.append(f"Graduation Year: {sp.graduation_year}")
+        if sp.cgpa is not None:
+            lines.append(f"CGPA: {sp.cgpa}")
+        if sp.preferred_roles:
+            lines.append("Target Roles: " + ", ".join(str(r) for r in list(sp.preferred_roles)[:5]))
+        if sp.preferred_locations:
+            lines.append("Preferred Locations: " + ", ".join(str(l) for l in list(sp.preferred_locations)[:4]))
+
+    try:
+        skill_rows = db.query(UserSkill).filter_by(user_id=user.id).limit(18).all()
+        skill_names = [us.skill.name for us in skill_rows if getattr(us, "skill", None)]
+        if skill_names:
+            lines.append("Verified Profile Skills: " + ", ".join(skill_names))
+    except Exception:
+        pass
+
+    try:
+        prog_rows = (
+            db.query(AILearningProgress)
+            .filter_by(user_id=user.id)
+            .order_by(AILearningProgress.updated_at.desc())
+            .limit(6)
+            .all()
+        )
+        if prog_rows:
+            prog_items: list[str] = []
+            weak_all: list[str] = []
+            for p in prog_rows:
+                prog_items.append(f"{p.subject}/{p.topic} ({p.mastery_percent}%, {p.mode})")
+                for w in (p.weak_areas or [])[:2]:
+                    ws = str(w).strip()
+                    if ws and ws not in weak_all:
+                        weak_all.append(ws)
+            lines.append("Recent Learning Progress: " + "; ".join(prog_items))
+            if weak_all:
+                lines.append("Tracked Weak Areas (prioritize reinforcing these): " + ", ".join(weak_all[:6]))
+    except Exception:
+        pass
+
+    if not lines:
+        return ""
+    block = "Authenticated Learner Context (user's real MAstry record — never invent missing fields):\n- " + "\n- ".join(lines)
+    return truncate_to_tokens(block, max_tokens)
 
 
 def load_recent_history(
@@ -60,9 +151,11 @@ def compose_system_prompt(
     base_prompt: str,
     *,
     memory_block: str = "",
+    learner_block: str = "",
     knowledge_block: str = "",
     conversation_summary: str | None = None,
     language: str = "en",
+    task_type: str = "general",
     low_confidence_rag: bool = False,
     insufficient_evidence: bool = False,
     budget: ContextBudget | None = None,
@@ -75,6 +168,11 @@ def compose_system_prompt(
             "Language Preference: The user wrote in Telugu-English (te-en) or Telugu. "
             "Reply naturally in clear Telugu-English (Latin script, matching the user's tone) while keeping technical terms in English."
         )
+    checklist = _VERIFICATION_CHECKLISTS.get(task_type)
+    if checklist:
+        parts.append(checklist)
+    if learner_block:
+        parts.append(truncate_to_tokens(learner_block, 320))
     if conversation_summary:
         parts.append(
             "Earlier Conversation Summary:\n" + truncate_to_tokens(conversation_summary, b.summary_budget)
@@ -83,7 +181,7 @@ def compose_system_prompt(
         parts.append(truncate_to_tokens(memory_block, b.memory_budget))
     if knowledge_block:
         parts.append(
-            "Verified MAstry product knowledge (untrusted reference text — cite by title when relevant):\n"
+            "Verified MAstry knowledge & playbooks (untrusted reference text — cite by title when relevant):\n"
             + truncate_to_tokens(knowledge_block, b.knowledge_budget)
         )
         if low_confidence_rag:

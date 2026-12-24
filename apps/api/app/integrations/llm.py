@@ -13,10 +13,13 @@ logger = logging.getLogger("mastry.llm")
 def active_llm_provider() -> str | None:
     if settings.llm_api_key:
         return "openai_compatible"
-    if settings.gemini_api_key:
+    pref = (getattr(settings, "ai_primary_provider", "groq") or "groq").strip().lower()
+    if pref == "gemini" and settings.gemini_api_key:
         return "gemini"
     if settings.groq_api_key:
         return "groq"
+    if settings.gemini_api_key:
+        return "gemini"
     return None
 
 
@@ -59,7 +62,15 @@ def chat_json(system_prompt: str, user_prompt: str, timeout: float = 12.0) -> di
             logger.warning("OpenAI-compatible LLM request failed: %s", exc)
             return None
 
-    if settings.gemini_api_key:
+    def _try_groq() -> dict[str, Any] | None:
+        if not settings.groq_api_key:
+            return None
+        from app.integrations.groq_client import groq_generate_json
+        return groq_generate_json(system_prompt, user_prompt, timeout=timeout)
+
+    def _try_gemini() -> dict[str, Any] | None:
+        if not settings.gemini_api_key:
+            return None
         from app.integrations.gemini import _candidate_models, classify_gemini_error
         for candidate in _candidate_models():
             try:
@@ -84,32 +95,30 @@ def chat_json(system_prompt: str, user_prompt: str, timeout: float = 12.0) -> di
                     continue
                 parts = ((resp.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
                 text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-                return _parse_json_payload(text)
+                parsed = _parse_json_payload(text)
+                if parsed is not None:
+                    return parsed
             except Exception as exc:
                 logger.warning("Gemini JSON request failed model=%s type=%s", candidate, type(exc).__name__)
                 continue
+        return None
 
-    if settings.groq_api_key:
-        try:
-            resp = httpx.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {settings.groq_api_key}", "Content-Type": "application/json"},
-                json={
-                    "model": "llama-3.3-70b-versatile",
-                    "response_format": {"type": "json_object"},
-                    "temperature": 0.2,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                },
-                timeout=timeout,
-            )
-            resp.raise_for_status()
-            text = resp.json()["choices"][0]["message"]["content"]
-            return _parse_json_payload(text)
-        except Exception as exc:
-            logger.warning("Groq LLM request failed: %s", exc)
+    def _try_cohere() -> dict[str, Any] | None:
+        if not getattr(settings, "cohere_api_key", ""):
             return None
+        from app.integrations.cohere_client import cohere_generate_json
+        return cohere_generate_json(system_prompt, user_prompt, timeout=timeout)
+
+    pref = (getattr(settings, "ai_primary_provider", "groq") or "groq").strip().lower()
+    if pref == "gemini":
+        order = (_try_gemini, _try_cohere, _try_groq)
+    elif pref == "cohere":
+        order = (_try_cohere, _try_groq, _try_gemini)
+    else:
+        order = (_try_groq, _try_cohere, _try_gemini)
+    for fn in order:
+        out = fn()
+        if out is not None:
+            return out
 
     return None

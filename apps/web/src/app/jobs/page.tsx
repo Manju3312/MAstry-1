@@ -76,8 +76,8 @@ export default function JobsPage() {
       return;
     }
     try {
-      await apiFetch(`/saved-jobs/${jobId}`, { method: "POST" });
-      setSavedNotice("Saved status updated.");
+      const res = await apiFetch<{ saved: boolean; job_id: string }>(`/saved-jobs/${jobId}`, { method: "POST" });
+      setSavedNotice(res.saved ? "Job saved to your Student Hub." : "Job removed from saved jobs.");
     } catch (err) {
       setSavedNotice(err instanceof Error ? err.message : "Could not save job.");
     }

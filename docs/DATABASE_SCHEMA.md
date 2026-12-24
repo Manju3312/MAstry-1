@@ -2,7 +2,7 @@
 
 **Source of truth:** Supabase PostgreSQL project `ndzzjufygfkmiowinjak`, checked against `apps/api/app/models/entities.py`.
 
-The live `public` schema contains **76 tables**. The backend model inventory is being kept at **76 SQLAlchemy models**. Every public table has Row-Level Security enabled and at least one policy. Supabase-managed schemas such as `auth`, `storage`, and `realtime` are managed by Supabase and are not part of this application-table count.
+The live `public` schema contains **68 tables**. The backend model inventory is being kept at **68 SQLAlchemy models**. Every public table has Row-Level Security enabled and at least one policy. Supabase-managed schemas such as `auth`, `storage`, and `realtime` are managed by Supabase and are not part of this application-table count.
 
 ## 1. Identity and access — 7 tables
 
@@ -62,15 +62,12 @@ These persist job-match scores, workflow state, step outputs, execution history,
 
 Applications retain resume references, an application snapshot, custom-question answers, event history, consent evidence, and idempotency keys.
 
-## 8. Community and messaging — 10 tables
+## 8. Community and messaging — 9 tables
 
 - `communities`, `community_members`, `community_channels`
-- `channel_permissions`
 - `messages`, `message_reactions`
 - `direct_conversations`, `direct_conversation_members`
 - `community_events`, `moderation_reports`
-
-**Important dependency:** `channel_permissions` is read by the private `can_access_channel(uuid)` database function. It is a required access-control table.
 
 ## 9. Recruitment, institution, and platform operations — 15 tables
 
@@ -111,8 +108,8 @@ Embedding and full-text-search operations use explicit SQL in the backend AI/sea
 
 ## Security and integrity
 
-- All **76 / 76** public tables have RLS enabled.
-- All **76 / 76** public tables have at least one policy.
+- All **68 / 68** public tables have RLS enabled.
+- All **68 / 68** public tables have at least one policy.
 - User-owned AI data is protected by authenticated user-ownership predicates.
 - Tool logs are user-scoped for authenticated reads/inserts; evaluation records are readable to authenticated users because they contain aggregate evaluation metrics.
 - Supporting foreign-key indexes exist for `ai_cover_letters.job_id`, `ai_cover_letters.resume_id`, and `ai_tool_execution_logs.conversation_id`.
@@ -121,6 +118,6 @@ Embedding and full-text-search operations use explicit SQL in the backend AI/sea
 
 The following tables were retired by a guarded cleanup migration after confirming each had zero rows and no active application, incoming-FK, or routine dependencies:
 
-`user_sessions_metadata`, `job_locations`, `resume_version_facts`, `integration_submissions`, `community_roles`, `message_attachments`, `interview_participants`, `hiring_pipeline_events`.
+`user_sessions_metadata`, `job_locations`, `resume_version_facts`, `integration_submissions`, `community_roles`, `message_attachments`, `interview_participants`, `hiring_pipeline_events`, `channel_permissions`.
 
 They are historical migration artifacts only and are not part of the live schema.

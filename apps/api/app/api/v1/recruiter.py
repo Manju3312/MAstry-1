@@ -116,7 +116,11 @@ def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "empl
 
 @router.get("/company")
 def get_company(user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
-    om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
+    om = (
+        db.query(OrganizationMember)
+        .filter(OrganizationMember.user_id == user.id, OrganizationMember.status != "rejected")
+        .first()
+    )
     if not om:
         raise HTTPException(404, "No employer organization linked.")
     org = db.get(Organization, om.organization_id)
@@ -483,37 +487,38 @@ def update_application_stage(application_id: str, payload: StageUpdateRequest, u
         raise HTTPException(404, "Application not found in your organization.")
     if payload.status not in ALLOWED_STAGES:
         raise HTTPException(422, f"Invalid stage '{payload.status}'.")
+    if app_row.status == "withdrawn":
+        raise HTTPException(409, "Cannot update stage for a withdrawn application.")
     prev = app_row.status
     app_row.status = payload.status
     reply_note = (payload.note or "").strip() or f"Moved to {payload.status.replace('_', ' ')}"
     db.add(ApplicationEvent(application_id=app_row.id, event_type="stage_updated", previous_status=prev, new_status=payload.status, actor_user_id=user.id, source="recruiter", note=reply_note))
     db.add(Notification(user_id=app_row.user_id, title="Application update from recruiter", body=f"Status: {payload.status.replace('_', ' ').title()} — {reply_note}", kind="application", action_url="/dashboard"))
-    email_sent = False
-    if email_configured():
-        cand = db.get(Profile, app_row.user_id)
-        job = db.get(Job, app_row.job_id)
-        if cand and cand.email and job:
-            subj, html, text = application_status_email(
-                cand.full_name,
-                job.title,
-                org.name,
-                payload.status,
-                settings.web_origin,
-                reply_message=(payload.note or "").strip(),
-            )
-            send_transactional_email(
-                cand.email,
-                subj,
-                html,
-                text,
-                db=db,
-                user_id=cand.id,
-                category="application_update",
-                idempotency_key=f"stage-{app_row.id}-{payload.status}-{int(datetime.now(timezone.utc).timestamp())}",
-                background=True,
-            )
-            email_sent = True
+    cand = db.get(Profile, app_row.user_id)
+    job = db.get(Job, app_row.job_id)
     db.commit()
+    email_sent = False
+    if email_configured() and cand and cand.email and job:
+        subj, html, text = application_status_email(
+            cand.full_name,
+            job.title,
+            org.name,
+            payload.status,
+            settings.web_origin,
+            reply_message=(payload.note or "").strip(),
+        )
+        send_transactional_email(
+            cand.email,
+            subj,
+            html,
+            text,
+            db=db,
+            user_id=cand.id,
+            category="application_update",
+            idempotency_key=f"stage-{app_row.id}-{payload.status}-{secrets.token_hex(4)}",
+            background=True,
+        )
+        email_sent = True
     realtime_hub.emit(
         f"user:{app_row.user_id}",
         "application.updated",
@@ -545,21 +550,27 @@ def schedule_interview(application_id: str, title: str, scheduled_at: str, meeti
     app_row = db.get(Application, application_id)
     if not app_row or app_row.organization_id != org.id:
         raise HTTPException(404, "Application not found.")
-    dt = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+    if app_row.status in {"withdrawn", "rejected"}:
+        raise HTTPException(409, f"Cannot schedule an interview for a '{app_row.status}' application.")
+    try:
+        dt = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid scheduled_at ISO timestamp.") from exc
+    prev_status = app_row.status
     iv = RecruiterInterview(application_id=app_row.id, scheduled_by=user.id, title=title, scheduled_at=dt, meeting_link=meeting_link)
     db.add(iv)
     app_row.status = "interview"
-    db.add(Notification(user_id=app_row.user_id, title="Interview scheduled", body=f"{title} scheduled for {dt.strftime('%d %b %Y')}.", kind="interview", action_url=f"/dashboard/applications/{app_row.id}"))
-    if email_configured():
-        cand = db.get(Profile, app_row.user_id)
-        job = db.get(Job, app_row.job_id)
-        if cand and cand.email and job:
-            subj, html, text = interview_invite_email(
-                cand.full_name, job.title, org.name, title,
-                dt.strftime("%d %b %Y, %H:%M UTC"), meeting_link, settings.web_origin,
-            )
-            send_transactional_email(cand.email, subj, html, text, db=db, user_id=cand.id, category="interview", idempotency_key=f"interview-{iv.id}", background=True)
+    db.add(ApplicationEvent(application_id=app_row.id, event_type="interview_scheduled", previous_status=prev_status, new_status="interview", actor_user_id=user.id, source="recruiter", note=f"{title} scheduled for {dt.strftime('%d %b %Y')}"))
+    db.add(Notification(user_id=app_row.user_id, title="Interview scheduled", body=f"{title} scheduled for {dt.strftime('%d %b %Y')}.", kind="interview", action_url="/dashboard"))
+    cand = db.get(Profile, app_row.user_id)
+    job = db.get(Job, app_row.job_id)
     db.commit()
+    if email_configured() and cand and cand.email and job:
+        subj, html, text = interview_invite_email(
+            cand.full_name, job.title, org.name, title,
+            dt.strftime("%d %b %Y, %H:%M UTC"), meeting_link, settings.web_origin,
+        )
+        send_transactional_email(cand.email, subj, html, text, db=db, user_id=cand.id, category="interview", idempotency_key=f"interview-{iv.id}", background=True)
     iv_payload = {"id": iv.id, "application_id": app_row.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat(), "meeting_link": meeting_link}
     realtime_hub.emit(f"user:{app_row.user_id}", "interview.scheduled", iv_payload)
     realtime_hub.emit(f"org:{org.id}", "interview.scheduled", iv_payload)
@@ -568,9 +579,17 @@ def schedule_interview(application_id: str, title: str, scheduled_at: str, meeti
 
 @router.put("/company")
 def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
-    om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
+    om = (
+        db.query(OrganizationMember)
+        .filter(
+            OrganizationMember.user_id == user.id,
+            OrganizationMember.status != "rejected",
+            OrganizationMember.role.in_(["employer_admin", "recruiter"]),
+        )
+        .first()
+    )
     if not om:
-        raise HTTPException(404, "No employer organization linked.")
+        raise HTTPException(403, "Active or pending employer membership required.")
     org = db.get(Organization, om.organization_id)
     if not org:
         raise HTTPException(404, "Organization not found.")
@@ -587,9 +606,13 @@ def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(requir
 
 @router.post("/company/verification", status_code=201)
 def submit_company_verification(payload: OrgVerificationRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)), db: Session = Depends(get_db)):
-    om = db.query(OrganizationMember).filter_by(user_id=user.id).first()
+    om = (
+        db.query(OrganizationMember)
+        .filter(OrganizationMember.user_id == user.id, OrganizationMember.status != "rejected")
+        .first()
+    )
     if not om:
-        raise HTTPException(404, "No employer organization linked.")
+        raise HTTPException(403, "Employer organization membership required.")
     org = db.get(Organization, om.organization_id)
     if not org:
         raise HTTPException(404, "Organization not found.")
@@ -686,7 +709,7 @@ def get_recruiter_job(job_id: str, user: Profile = Depends(require_roles("recrui
 
 
 @router.put("/jobs/{job_id}")
-def update_recruiter_job(job_id: str, payload: JobCreateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+def replace_recruiter_job(job_id: str, payload: JobCreateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
     org = require_verified_org(user, db, "employer")
     job = db.get(Job, job_id)
     if not job or job.organization_id != org.id:
@@ -707,9 +730,19 @@ def update_recruiter_job(job_id: str, payload: JobCreateRequest, user: Profile =
     job.salary_max = payload.salary_max
     job.graduation_years = payload.graduation_years
     job.eligibility_rules = payload.eligibility_rules
+    if payload.application_requirements is not None:
+        job.application_requirements = normalize_application_requirements(payload.application_requirements)
+    if payload.deadline_at is not None:
+        try:
+            job.deadline_at = datetime.fromisoformat(payload.deadline_at.replace("Z", "+00:00")) if payload.deadline_at else None
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid deadline_at ISO timestamp.") from exc
     job.application_channel = payload.application_channel
     job.external_url = payload.external_url
-    if payload.submit_for_review and job.status == "draft":
+    if job.status in {"published", "rejected"} or job.verification_status == "verified":
+        job.status = "pending_review"
+        job.verification_status = "pending"
+    elif payload.submit_for_review and job.status == "draft":
         job.status = "pending_review"
     db.query(JobSkill).filter_by(job_id=job.id).delete()
     for s in payload.required_skills:
@@ -874,16 +907,21 @@ def list_recruiter_interviews(user: Profile = Depends(require_roles("recruiter",
 
 
 @router.post("/team/invite", status_code=201)
-def invite_team_member(email: str, role: str = "recruiter", user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
+def invite_team_member(email: str, role: str = "recruiter", user: Profile = Depends(require_roles("employer_admin")), db: Session = Depends(get_db)):
     org = require_verified_org(user, db, "employer")
-    member_user = db.query(Profile).filter_by(email=email.lower().strip()).first()
+    clean_email = email.lower().strip()
+    if domain_err := validate_role_email(clean_email, "recruiter"):
+        raise HTTPException(422, domain_err)
+    member_user = db.query(Profile).filter_by(email=clean_email).first()
     if not member_user:
         raise HTTPException(404, "No existing user found with that email. Have them sign up as a recruiter first.")
     existing = db.query(OrganizationMember).filter_by(organization_id=org.id, user_id=member_user.id).first()
     if existing:
         return {"id": existing.id, "status": existing.status, "email": member_user.email}
-    om = OrganizationMember(organization_id=org.id, user_id=member_user.id, role=role if role in {"recruiter", "employer_admin"} else "recruiter", status="active")
+    safe_role = role if role in {"recruiter", "employer_admin"} else "recruiter"
+    om = OrganizationMember(organization_id=org.id, user_id=member_user.id, role=safe_role, status="pending")
     db.add(om)
+    db.add(AuditLog(actor_user_id=user.id, action="team_member_invited", resource_type="organization", resource_id=org.id, detail={"email": clean_email, "role": safe_role}))
     db.commit()
     return {"id": om.id, "status": om.status, "email": member_user.email}
 
@@ -899,7 +937,7 @@ def recruiter_analytics(user: Profile = Depends(require_roles("recruiter", "empl
             "per_job": [],
         }
     jobs = db.query(Job).filter_by(organization_id=org.id).all()
-    apps = db.query(Application).filter_by(organization_id=org.id).all()
+    apps = db.query(Application).filter(Application.organization_id == org.id, Application.status != "draft").all()
     stages = {s: sum(1 for a in apps if a.status == s) for s in ["submitted", "under_review", "shortlisted", "assessment", "interview", "selected", "rejected"]}
     per_job = [
         {"job_id": j.id, "title": j.title, "status": j.status, "applications": sum(1 for a in apps if a.job_id == j.id), "shortlisted": sum(1 for a in apps if a.job_id == j.id and a.status in {"shortlisted", "interview", "selected"})}

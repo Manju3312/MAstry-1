@@ -6,9 +6,13 @@ services:
     plan: starter
     rootDir: .
     buildCommand: pip install uv && uv sync --frozen
-    startCommand: uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT --app-dir apps/api
+    startCommand: uv run python infrastructure/scripts/start_production.py
     healthCheckPath: /health
     envVars:
+      - key: NUM_WORKERS
+        value: "4"
+      - key: PORT
+        value: "8000"
       - key: APP_ENV
         value: production
       - key: DATABASE_URL
@@ -23,13 +27,21 @@ services:
         sync: false
       - key: REDIS_URL
         sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: COHERE_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
       - key: RESEND_API_KEY
         sync: false
-      - key: RAZORPAY_KEY_ID
+      - key: SMTP_HOST
         sync: false
-      - key: RAZORPAY_KEY_SECRET
+      - key: SMTP_USER
         sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: EMAIL_FROM
         sync: false
       - key: SENTRY_DSN
         sync: false
