@@ -99,7 +99,7 @@ export default function JobsPage() {
         </div>
         <Link
           href="/ai?agent=job-matching&prompt=Match%20my%20resume%20to%20the%20best%20verified%20jobs%20currently%20open"
-          className="mastry-ribbon-gradient inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm"
+          className="mastry-ribbon-gradient inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:opacity-95"
         >
           <Sparkles className="h-4 w-4" />
           Match Me with MAstry AI
@@ -173,6 +173,20 @@ export default function JobsPage() {
             <p className="mt-1 text-xs text-[#5A6B8C]">
               Try clearing filters or ask MAstry AI to help prepare your resume for upcoming openings.
             </p>
+            {(query || city || mode) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setCity("");
+                  setMode("");
+                  void fetchJobs("", "", "");
+                }}
+                className="mt-4 inline-flex items-center rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-4 py-2 text-xs font-bold text-[#061A48] hover:border-[#075BCC] hover:text-[#075BCC]"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
         ) : (
           jobs.map((job) => (
@@ -222,12 +236,12 @@ export default function JobsPage() {
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-[#EEF3FB] pt-3 text-xs">
-                <span className="inline-flex items-center gap-1 text-[#5A6B8C]">
-                  <MapPin className="h-3.5 w-3.5 text-[#079BEA]" />
-                  {job.city || job.country} · {job.work_mode}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF3FB] pt-3 text-xs">
+                <span className="inline-flex min-w-0 items-center gap-1 truncate text-[#5A6B8C]">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[#079BEA]" />
+                  <span className="truncate">{job.city || job.country} · {job.work_mode}</span>
                 </span>
-                <div className="flex items-center gap-3">
+                <div className="flex shrink-0 items-center gap-3">
                   <Link
                     href={`/ai?prompt=${encodeURIComponent(`Analyze my resume ATS fit for "${job.title}" (${job.slug || job.id}) and suggest improvements.`)}`}
                     className="inline-flex items-center gap-1 font-bold text-[#079BEA] hover:underline"

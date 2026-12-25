@@ -28,6 +28,12 @@
     background-color: var(--mastry-canvas);
     color: var(--mastry-ink);
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--mastry-cobalt);
+    outline-offset: 2px;
   }
 }
 

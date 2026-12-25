@@ -57,7 +57,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFE] text-[#111F3F]">
       <header className="sticky top-0 z-40 border-b border-[#DCE6F5] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-18 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:h-[72px] sm:px-6 lg:px-8">
           <div className="flex items-center gap-6">
             <BrandLogo href="/" />
             <nav className="hidden md:flex items-center gap-1" aria-label="Main navigation">
@@ -155,12 +155,19 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             <div className="flex flex-col gap-1.5">
               {navItems.map((item) => {
                 const Icon = item.icon;
+                const active =
+                  pathname === item.href ||
+                  (item.href !== "/" && pathname.startsWith(`${item.href}/`));
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#061A48] hover:bg-[#EFF7FF]"
+                    className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                      active
+                        ? "bg-[#EFF7FF] text-[#075BCC]"
+                        : "text-[#061A48] hover:bg-[#EFF7FF]"
+                    }`}
                   >
                     <Icon className="h-4 w-4 text-[#075BCC]" />
                     {item.label}
@@ -170,6 +177,14 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               <div className="mt-2 border-t border-slate-100 pt-3 flex flex-col gap-2">
                 {user ? (
                   <>
+                    <Link
+                      href={workspaceHref}
+                      onClick={() => setMobileOpen(false)}
+                      className="mastry-ribbon-gradient flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold text-white shadow-sm"
+                    >
+                      {isAdmin ? <ShieldCheck className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                      Open {workspaceLabel}
+                    </Link>
                     <div className="px-3 text-xs font-medium text-[#5A6B8C]">
                       Signed in as <strong className="text-[#061A48]">{user.full_name}</strong> ({isAdmin ? "Admin" : isRecruiter ? "Recruiter" : "Student"})
                     </div>
@@ -217,26 +232,39 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       <main className="flex-1">{children}</main>
 
       <footer className="border-t border-[#DCE6F5] bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-          <div className="flex flex-col gap-2">
-            <BrandLogo href="/" compact />
-            <p className="text-xs text-[#5A6B8C]">
-              Verified talent launchpad for Students &amp; Recruiters — powered by one unified MAstry AI.
-            </p>
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+          <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="flex flex-col gap-2.5 lg:col-span-5">
+              <BrandLogo href="/" compact />
+              <p className="max-w-sm text-xs leading-relaxed text-[#5A6B8C]">
+                Verified talent launchpad for Students &amp; Recruiters — powered by one unified MAstry AI.
+              </p>
+            </div>
+            <div className="lg:col-span-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#061A48]">Platform</p>
+              <div className="mt-3 flex flex-col gap-2 text-xs font-semibold text-[#495A7A]">
+                <Link href="/jobs" className="hover:text-[#075BCC]">Verified Jobs</Link>
+                <Link href="/opportunities" className="hover:text-[#075BCC]">Opportunities</Link>
+                <Link href="/community" className="hover:text-[#075BCC]">Community</Link>
+                <Link href="/ai" className="hover:text-[#075BCC]">MAstry AI</Link>
+                <Link href="/login" className="hover:text-[#075BCC]">Student Login</Link>
+              </div>
+            </div>
+            <div className="lg:col-span-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#061A48]">Legal &amp; Trust</p>
+              <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs font-semibold text-[#495A7A]">
+                <Link href="/policies" className="hover:text-[#075BCC]">Legal Center</Link>
+                <Link href="/privacy" className="hover:text-[#075BCC]">Privacy Policy</Link>
+                <Link href="/terms" className="hover:text-[#075BCC]">Terms of Service</Link>
+                <Link href="/ai-policy" className="hover:text-[#075BCC]">AI Policy</Link>
+                <Link href="/cookies" className="hover:text-[#075BCC]">Cookies</Link>
+                <Link href="/community-guidelines" className="hover:text-[#075BCC]">Guidelines</Link>
+                <Link href="/grievance" className="hover:text-[#075BCC]">Grievance</Link>
+              </div>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#495A7A]">
-            <Link href="/jobs" className="hover:text-[#075BCC]">Verified Jobs</Link>
-            <Link href="/opportunities" className="hover:text-[#075BCC]">Opportunities</Link>
-            <Link href="/community" className="hover:text-[#075BCC]">Community</Link>
-            <Link href="/ai" className="hover:text-[#075BCC]">MAstry AI</Link>
-            <Link href="/login" className="hover:text-[#075BCC]">Student Login</Link>
-            <Link href="/policies" className="hover:text-[#075BCC]">Policies</Link>
-            <Link href="/privacy" className="hover:text-[#075BCC]">Privacy</Link>
-            <Link href="/terms" className="hover:text-[#075BCC]">Terms</Link>
-            <Link href="/ai-policy" className="hover:text-[#075BCC]">AI Policy</Link>
-            <Link href="/cookies" className="hover:text-[#075BCC]">Cookies</Link>
-            <Link href="/community-guidelines" className="hover:text-[#075BCC]">Guidelines</Link>
-            <Link href="/grievance" className="hover:text-[#075BCC]">Grievance</Link>
+          <div className="mt-8 border-t border-[#EDF2FA] pt-5 text-center text-[11px] text-[#5A6B8C] sm:text-left">
+            © {new Date().getFullYear()} MAstry™. All rights reserved.
           </div>
         </div>
       </footer>

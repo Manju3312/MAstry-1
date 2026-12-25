@@ -148,10 +148,13 @@ function VerifyEmailInner() {
             </label>
             <input
               type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
               required
               maxLength={6}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
               placeholder="000000"
               className="mt-1.5 w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-4 py-3 text-center font-mono text-lg font-bold tracking-[0.35em] text-[#061A48] outline-none focus:border-[#075BCC]"
             />
