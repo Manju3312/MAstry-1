@@ -78,7 +78,7 @@ def _notify_admins(db: Session, event: str, detail: str) -> None:
         for prof in db.query(Profile).filter(Profile.id.in_(admin_ids)).all() if admin_ids else []:
             if not prof.email:
                 continue
-            subj, html, text = admin_alert_email(event, detail, f"{settings.web_origin}/admin")
+            subj, html, text = admin_alert_email(event, detail, f"{settings.primary_web_origin}/admin")
             send_transactional_email(prof.email, subj, html, text, db=db, user_id=prof.id, category="announcement", idempotency_key=f"admin-alert-{event}-{prof.id}-{int(datetime.now(timezone.utc).timestamp())}", background=True)
         db.commit()
     except Exception:
@@ -506,7 +506,7 @@ def update_application_stage(application_id: str, payload: StageUpdateRequest, u
             job.title,
             org.name,
             payload.status,
-            settings.web_origin,
+            settings.primary_web_origin,
             reply_message=(payload.note or "").strip(),
         )
         send_transactional_email(
@@ -570,7 +570,7 @@ def schedule_interview(application_id: str, title: str, scheduled_at: str, meeti
     if email_configured() and cand and cand.email and job:
         subj, html, text = interview_invite_email(
             cand.full_name, job.title, org.name, title,
-            dt.strftime("%d %b %Y, %H:%M UTC"), meeting_link, settings.web_origin,
+            dt.strftime("%d %b %Y, %H:%M UTC"), meeting_link, settings.primary_web_origin,
         )
         send_transactional_email(cand.email, subj, html, text, db=db, user_id=cand.id, category="interview", idempotency_key=f"interview-{iv.id}", background=True)
     iv_payload = {"id": iv.id, "application_id": app_row.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat(), "meeting_link": meeting_link}

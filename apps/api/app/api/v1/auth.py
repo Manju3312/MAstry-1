@@ -114,7 +114,7 @@ def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> tup
         expires_at=now + timedelta(minutes=OTP_TTL_MINUTES),
     ))
     db.flush()
-    subject, html_body, text_body = verification_email(code, purpose, settings.web_origin)
+    subject, html_body, text_body = verification_email(code, purpose, settings.primary_web_origin)
     delivery = send_transactional_email(
         to_email=user.email,
         subject=subject,
@@ -652,7 +652,7 @@ def verify_email(
 
     db.commit()
     confirm_supabase_auth_email(target_user.id)
-    subj, html, text = welcome_email(target_user.full_name, settings.web_origin)
+    subj, html, text = welcome_email(target_user.full_name, settings.primary_web_origin)
     send_transactional_email(target_user.email, subj, html, text, db=db, user_id=target_user.id, category="transactional", idempotency_key=f"welcome-{target_user.id}", background=True)
     db.commit()
     primary_type = resolve_primary_account_type(db, target_user)

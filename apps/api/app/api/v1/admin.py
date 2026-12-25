@@ -45,7 +45,7 @@ def _email_org_decision(db: Session, org: Organization, approved: bool, note: st
     if not email_configured() or not org.official_email:
         return
     try:
-        subj, html, text = org_verification_email(org.name, approved, note, settings.web_origin)
+        subj, html, text = org_verification_email(org.name, approved, note, settings.primary_web_origin)
         send_transactional_email(
             org.official_email, subj, html, text,
             db=db, category="recruiter",

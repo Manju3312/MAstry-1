@@ -210,26 +210,51 @@ def test_email_templates_render():
     assert "23 Dec 2026" in text
 
 
-def test_notify_application_emails_sends_to_account_and_alternate_form_email(monkeypatch):
+def test_notify_application_emails_sends_only_to_candidate_and_job_poster(monkeypatch):
     from app.api.v1 import applications as apps_mod
+    from app.core.config import settings
     from app.core.database import Base, engine
-    from app.models.entities import Application, Job
+    from app.models.entities import Application, Job, OrganizationMember
     from app.services.seed import seed_platform_data
 
     Base.metadata.create_all(bind=engine)
     sent: list[dict] = []
     monkeypatch.setattr(apps_mod, "email_configured", lambda: True)
+    monkeypatch.setattr(settings, "web_origin", "https://mastry-web.vercel.app,https://m-astry-1.vercel.app")
+    assert settings.primary_web_origin == "https://mastry-web.vercel.app"
     monkeypatch.setattr(
         apps_mod,
         "send_transactional_email",
-        lambda to_email, subj, html, text, **kw: sent.append({"to": to_email, "subj": subj, "category": kw.get("category"), "idem": kw.get("idempotency_key")}),
+        lambda to_email, subj, html, text, **kw: sent.append({
+            "to": to_email,
+            "subj": subj,
+            "html": html,
+            "category": kw.get("category"),
+            "idem": kw.get("idempotency_key"),
+        }),
     )
 
     with SessionLocal() as db:
         seed_platform_data(db)
         user = db.query(Profile).filter_by(email="student@mastry.in").first()
+        recruiter = db.query(Profile).filter_by(email="recruiter@mastry.in").first()
         job = db.query(Job).first()
-        assert user is not None and job is not None
+        assert user is not None and recruiter is not None and job is not None
+
+        # Add an unrelated second active member in the same company — must NOT get the email.
+        bystander = Profile(
+            email="bystander-colleague@mastry-test.example",
+            full_name="Bystander Colleague",
+            account_type="recruiter",
+            email_verified=True,
+            status="active",
+        )
+        db.add(bystander)
+        db.flush()
+        db.add(OrganizationMember(organization_id=job.organization_id, user_id=bystander.id, role="recruiter", status="active"))
+        db.flush()
+
+        job.created_by = recruiter.id
         app_row = Application(
             user_id=user.id,
             job_id=job.id,
@@ -241,9 +266,32 @@ def test_notify_application_emails_sends_to_account_and_alternate_form_email(mon
         db.add(app_row)
         db.flush()
         apps_mod.notify_application_emails(db, app_row, job, user)
-        db.rollback()
 
-    student_sent = [m for m in sent if m["category"] == "application"]
-    assert {m["to"] for m in student_sent} == {"student@mastry.in", "alt-aarav@example.com"}
-    assert all(job.title in m["subj"] for m in student_sent)
-    assert len({m["idem"] for m in student_sent}) == 2
+        # Case 1: ONLY the applying candidate gets confirmation, NOT alternate form email
+        student_sent = [m for m in sent if m["category"] == "application"]
+        assert [m["to"] for m in student_sent] == ["student@mastry.in"]
+        assert "https://mastry-web.vercel.app," not in student_sent[0]["html"]
+
+        # Case 2: ONLY the recruiter who posted the job gets the alert (NOT bystander, NOT org official_email)
+        recruiter_sent = [m for m in sent if m["category"] == "candidate_application"]
+        assert [m["to"] for m in recruiter_sent] == ["recruiter@mastry.in"]
+        assert "https://mastry-web.vercel.app/recruiter" in recruiter_sent[0]["html"]
+
+        # Case 3: If job creator is not an active member of that company, fall back ONLY to org official_email
+        sent.clear()
+        creator_mem = (
+            db.query(OrganizationMember)
+            .filter_by(organization_id=job.organization_id, user_id=recruiter.id)
+            .first()
+        )
+        assert creator_mem is not None
+        creator_mem.status = "inactive"
+        db.flush()
+        from app.models.entities import Organization
+        org = db.get(Organization, job.organization_id)
+        expected_org_email = org.official_email.strip().lower()
+        apps_mod.notify_application_emails(db, app_row, job, user)
+        recruiter_fb = [m for m in sent if m["category"] == "candidate_application"]
+        assert [m["to"] for m in recruiter_fb] == [expected_org_email]
+        creator_mem.status = "active"
+        db.commit()

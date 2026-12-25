@@ -423,13 +423,18 @@ def apply_to_job(
 
 
 def notify_application_emails(db: Session, app_row: Application, job: Job, candidate: Profile) -> None:
-    """Best-effort transactional emails: confirm to the student, alert the employer side."""
+    """Strictly scoped transactional emails:
+    - Candidate confirmation goes ONLY to the applying candidate's verified account email.
+    - Recruiter alert goes ONLY to the recruiter who posted that job in that company
+      (falling back to that company's official_email only if the job has no active creator).
+    """
     if not email_configured():
         return
     try:
         org = db.get(Organization, app_row.organization_id)
         org_name = org.name if org else "the employer"
-        applicants_url = f"{settings.web_origin}/recruiter"
+        base_origin = settings.primary_web_origin
+        applicants_url = f"{base_origin}/recruiter"
         snapshot_personal = (app_row.application_snapshot or {}).get("personal") or {}
         display_name = (snapshot_personal.get("full_name") or candidate.full_name or "Candidate").strip()
         submitted_label = (
@@ -438,55 +443,78 @@ def notify_application_emails(db: Session, app_row: Application, job: Job, candi
             else datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
         )
 
-        student_emails: list[str] = []
-        primary_email = (candidate.email or "").strip().lower()
-        if primary_email:
-            student_emails.append(primary_email)
-        form_email = str(snapshot_personal.get("email") or "").strip().lower()
-        if form_email and "@" in form_email and form_email not in student_emails:
-            student_emails.append(form_email)
+        # 1. Candidate confirmation -> ONLY that single applying candidate
+        candidate_email = (candidate.email or "").strip().lower()
+        if not candidate_email:
+            form_email = str(snapshot_personal.get("email") or "").strip().lower()
+            if "@" in form_email:
+                candidate_email = form_email
 
-        subj, html, text = application_confirmation_email(
-            display_name,
-            job.title,
-            org_name,
-            settings.web_origin,
-            location=job.city or "",
-            work_mode=job.work_mode or "",
-            application_id=app_row.id,
-            submitted_at=submitted_label,
-        )
-        for idx, addr in enumerate(student_emails):
-            idem_key = f"app-confirm-{app_row.id}" if idx == 0 else f"app-confirm-{app_row.id}-{addr}"
+        if candidate_email:
+            subj, html, text = application_confirmation_email(
+                display_name,
+                job.title,
+                org_name,
+                base_origin,
+                location=job.city or "",
+                work_mode=job.work_mode or "",
+                application_id=app_row.id,
+                submitted_at=submitted_label,
+            )
             send_transactional_email(
-                addr, subj, html, text,
-                db=db, user_id=candidate.id, category="application",
-                idempotency_key=idem_key, background=True,
+                candidate_email,
+                subj,
+                html,
+                text,
+                db=db,
+                user_id=candidate.id,
+                category="application",
+                idempotency_key=f"app-confirm-{app_row.id}",
+                background=True,
             )
 
-        recipients: set[str] = set()
-        if org and org.official_email:
-            recipients.add(org.official_email.strip().lower())
-        creator = db.get(Profile, job.created_by)
-        if creator and creator.email:
-            recipients.add(creator.email.strip().lower())
-        member_ids = [m.user_id for m in db.query(OrganizationMember).filter_by(organization_id=app_row.organization_id, status="active").all()]
-        member_emails = {p.id: p.email for p in db.query(Profile).filter(Profile.id.in_(member_ids)).all()} if member_ids else {}
-        for uid_, email_ in member_emails.items():
-            if uid_ != candidate.id and email_:
-                recipients.add(email_.strip().lower())
-        for se in student_emails:
-            recipients.discard(se)
+        # 2. Recruiter alert -> ONLY the recruiter who posted THIS job in THIS company
+        recruiter_email: str | None = None
+        recruiter_user_id: str | None = None
 
-        if recipients:
-            subj, html, text = new_applicant_alert_email(org_name, display_name, primary_email or form_email, job.title, applicants_url)
-            for addr in recipients:
-                owner_id = next((uid_ for uid_, em in member_emails.items() if em and em.strip().lower() == addr), None)
-                send_transactional_email(
-                    addr, subj, html, text,
-                    db=db, user_id=owner_id, category="candidate_application",
-                    idempotency_key=f"app-alert-{app_row.id}-{addr}", background=True,
+        if job.created_by and job.created_by != candidate.id:
+            creator = db.get(Profile, job.created_by)
+            creator_member = (
+                db.query(OrganizationMember)
+                .filter_by(
+                    organization_id=job.organization_id,
+                    user_id=job.created_by,
+                    status="active",
                 )
+                .first()
+            )
+            if creator and creator.email and creator_member:
+                addr = creator.email.strip().lower()
+                if addr != candidate_email:
+                    recruiter_email = addr
+                    recruiter_user_id = creator.id
+
+        # Fallback ONLY to that exact company's official_email if no active job-posting recruiter exists
+        if not recruiter_email and org and org.official_email:
+            addr = org.official_email.strip().lower()
+            if addr and addr != candidate_email:
+                recruiter_email = addr
+
+        if recruiter_email:
+            subj, html, text = new_applicant_alert_email(
+                org_name, display_name, candidate_email, job.title, applicants_url
+            )
+            send_transactional_email(
+                recruiter_email,
+                subj,
+                html,
+                text,
+                db=db,
+                user_id=recruiter_user_id,
+                category="candidate_application",
+                idempotency_key=f"app-alert-{app_row.id}-{recruiter_email}",
+                background=True,
+            )
         db.commit()
     except Exception:
         logger.exception("Failed to send application notification emails")

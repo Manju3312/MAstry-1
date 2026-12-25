@@ -69,6 +69,15 @@ class Settings(BaseSettings):
     enable_background_reminders: bool = True
     reminder_interval_seconds: int = 900
 
+    @property
+    def primary_web_origin(self) -> str:
+        """Return the first configured web origin (safe when WEB_ORIGIN is comma-separated for CORS)."""
+        for part in (self.web_origin or "").split(","):
+            clean = part.strip().rstrip("/")
+            if clean:
+                return clean
+        return "http://localhost:3002"
+
     @model_validator(mode="after")
     def _production_guards(self) -> "Settings":
         if self.app_env.lower() != "production":
