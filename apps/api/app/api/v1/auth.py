@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -276,7 +277,8 @@ def signup(payload: SignupRequest, request: Request, response: Response, db: Ses
         org_id: str | None = None
         if payload.organization_name and payload.organization_name.strip():
             org_name = payload.organization_name.strip()
-            slug = f"{org_name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(3)}"
+            org_base = re.sub(r"[^a-z0-9]+", "-", org_name.lower()).strip("-")[:40] or "org"
+            slug = f"{org_base}-{secrets.token_hex(3)}"
             org = Organization(
                 kind="institution" if requested_role == "institution_admin" else "employer",
                 name=org_name,
@@ -494,7 +496,8 @@ def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Re
             org_id: str | None = None
             if payload.organization_name and payload.organization_name.strip():
                 org_name = payload.organization_name.strip()
-                slug = f"{org_name.lower().replace(' ', '-')[:40]}-{secrets.token_hex(3)}"
+                org_base = re.sub(r"[^a-z0-9]+", "-", org_name.lower()).strip("-")[:40] or "org"
+                slug = f"{org_base}-{secrets.token_hex(3)}"
                 org = Organization(
                     kind="institution" if requested_role == "institution_admin" else "employer",
                     name=org_name,

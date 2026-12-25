@@ -37,8 +37,16 @@ def _serialize_run(run: AgentRun, db: Session) -> dict:
     approvals = db.query(AgentApproval).filter_by(run_id=run.id).all()
     tools = db.query(AgentToolExecution).filter_by(run_id=run.id).order_by(AgentToolExecution.created_at.asc()).all()
 
+    now = datetime.now(timezone.utc)
+    dirty_expired = False
     approvals_out = []
     for ap in approvals:
+        if ap.status == "pending" and ap.expires_at:
+            exp = ap.expires_at if ap.expires_at.tzinfo else ap.expires_at.replace(tzinfo=timezone.utc)
+            if exp < now:
+                ap.status = "expired"
+                ap.invalidated_reason = ap.invalidated_reason or "Approval window expired."
+                dirty_expired = True
         job = db.get(Job, ap.job_id)
         org = db.get(Organization, job.organization_id) if job else None
         rv = db.get(ResumeVersion, ap.resume_version_id) if ap.resume_version_id else None
@@ -58,6 +66,8 @@ def _serialize_run(run: AgentRun, db: Session) -> dict:
             "invalidated_reason": ap.invalidated_reason,
             "status": ap.status,
         })
+    if dirty_expired:
+        db.commit()
 
     return {
         "id": run.id,

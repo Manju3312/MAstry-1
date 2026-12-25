@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -174,7 +175,8 @@ def list_recruiter_jobs(user: Profile = Depends(require_roles("recruiter", "empl
 @router.post("/jobs", status_code=201)
 def create_job(payload: JobCreateRequest, user: Profile = Depends(require_roles("recruiter", "employer_admin")), db: Session = Depends(get_db)):
     org = require_verified_org(user, db, "employer")
-    slug = f"{payload.title.lower().replace(' ', '-')[:50]}-{secrets.token_hex(3)}"
+    base_slug = re.sub(r"[^a-z0-9]+", "-", payload.title.lower()).strip("-")[:50] or "job"
+    slug = f"{base_slug}-{secrets.token_hex(3)}"
     if payload.publish_immediately:
         initial_status = "published"
         ver_status = "verified"
