@@ -45,7 +45,11 @@ RETRY_BACKOFF_SECONDS = 1.5
 
 
 def email_configured() -> bool:
-    return bool(settings.resend_api_key or (settings.smtp_host and settings.smtp_user and settings.smtp_password))
+    return bool(
+        settings.resend_api_key
+        or settings.brevo_api_key
+        or (settings.smtp_host and settings.smtp_user and settings.smtp_password)
+    )
 
 
 def get_preference(db: Session, user_id: str) -> NotificationPreference:
@@ -72,8 +76,26 @@ def email_allowed(db: Session, user_id: str | None, category: str) -> bool:
     return True
 
 
+def _parse_sender(email_from: str) -> tuple[str, str]:
+    """Parse 'Display Name <addr@example.com>' or bare 'addr@example.com'."""
+    raw = (email_from or "noreply@mastry.in").strip()
+    if "<" in raw and ">" in raw:
+        name = raw.split("<", 1)[0].strip().strip('"') or "MAstry"
+        addr = raw.split("<", 1)[1].split(">", 1)[0].strip()
+        return name, addr
+    return "MAstry", raw
+
+
+def _active_provider_name() -> str:
+    if settings.resend_api_key:
+        return "resend"
+    if settings.brevo_api_key:
+        return "brevo"
+    return "smtp"
+
+
 def _deliver(to_email: str, subject: str, html_body: str, text_body: str) -> dict:
-    """Single delivery attempt via Resend or SMTP."""
+    """Single delivery attempt via HTTPS API (Resend / Brevo) or SMTP."""
     if settings.resend_api_key:
         resp = httpx.post(
             "https://api.resend.com/emails",
@@ -87,17 +109,52 @@ def _deliver(to_email: str, subject: str, html_body: str, text_body: str) -> dic
             },
             timeout=10.0,
         )
-        resp.raise_for_status()
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Resend HTTP {resp.status_code}: {resp.text[:250]}")
         return {"sent": True, "provider": "resend", "id": resp.json().get("id")}
 
+    if settings.brevo_api_key:
+        sender_name, sender_email = _parse_sender(settings.email_from)
+        resp = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={
+                "api-key": settings.brevo_api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            json={
+                "sender": {"name": sender_name, "email": sender_email},
+                "to": [{"email": to_email}],
+                "subject": subject,
+                "htmlContent": html_body,
+                "textContent": text_body,
+            },
+            timeout=10.0,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Brevo HTTP {resp.status_code}: {resp.text[:250]}")
+        return {"sent": True, "provider": "brevo", "id": resp.json().get("messageId")}
+
     if settings.smtp_host and settings.smtp_user and settings.smtp_password:
+        import socket
+
         msg = EmailMessage()
         msg["Subject"] = subject
         msg["From"] = settings.email_from
         msg["To"] = to_email
         msg.set_content(text_body)
         msg.add_alternative(html_body, subtype="html")
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
+        # Prefer IPv4 address to avoid Errno 101 on hosts without outbound IPv6 routing.
+        target_host = settings.smtp_host
+        try:
+            infos = socket.getaddrinfo(settings.smtp_host, settings.smtp_port, socket.AF_INET, socket.SOCK_STREAM)
+            if infos:
+                target_host = infos[0][4][0]
+        except OSError:
+            pass
+        with smtplib.SMTP(timeout=10) as smtp:
+            smtp._host = settings.smtp_host  # Preserve original hostname for STARTTLS certificate validation
+            smtp.connect(target_host, settings.smtp_port)
             if settings.smtp_starttls:
                 smtp.starttls()
             smtp.login(settings.smtp_user, settings.smtp_password)
@@ -110,7 +167,7 @@ def _deliver(to_email: str, subject: str, html_body: str, text_body: str) -> dic
 def _sanitize_error(exc: Exception) -> str:
     """Strip anything that could contain credentials from error text."""
     msg = str(exc)
-    for secret in (settings.smtp_password, settings.resend_api_key):
+    for secret in (settings.smtp_password, settings.resend_api_key, settings.brevo_api_key):
         if secret:
             msg = msg.replace(secret, "***")
     return msg[:500]
@@ -177,7 +234,7 @@ def send_transactional_email(
                 break
             except Exception as exc:  # noqa: BLE001 - boundary for provider failures
                 last_exc = exc
-                result = {"sent": False, "provider": "resend" if settings.resend_api_key else "smtp", "error": _sanitize_error(exc)}
+                result = {"sent": False, "provider": _active_provider_name(), "error": _sanitize_error(exc)}
                 if attempt < MAX_RETRIES - 1:
                     time.sleep(RETRY_BACKOFF_SECONDS)
         if last_exc and not result.get("sent"):

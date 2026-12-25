@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     email_from: str = "noreply@mastry.in"
     resend_api_key: str = ""
+    brevo_api_key: str = ""
 
     demo_seed: bool = False
     demo_password: str = ""
@@ -82,8 +83,8 @@ class Settings(BaseSettings):
             raise ValueError("DEMO_PASSWORD must not be set when APP_ENV=production")
         if "localhost" in self.web_origin or "127.0.0.1" in self.web_origin:
             raise ValueError("WEB_ORIGIN must be the public app URL when APP_ENV=production")
-        if not (self.resend_api_key or (self.smtp_host and self.smtp_user and self.smtp_password)):
-            raise ValueError("Email delivery (RESEND_API_KEY or SMTP_*) is required when APP_ENV=production")
+        if not (self.resend_api_key or self.brevo_api_key or (self.smtp_host and self.smtp_user and self.smtp_password)):
+            raise ValueError("Email delivery (RESEND_API_KEY, BREVO_API_KEY, or SMTP_*) is required when APP_ENV=production")
         return self
 
 
