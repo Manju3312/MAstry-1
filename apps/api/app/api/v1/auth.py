@@ -362,31 +362,35 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     if supabase_admin_configured():
         supa_sess = sign_in_supabase_with_password(email, payload.password)
         if not supa_sess:
-            # Support legacy accounts synced before password migration
-            if user and user.password_hash and verify_password(payload.password, user.password_hash):
-                create_supabase_auth_user(
-                    email=user.email,
-                    password=payload.password,
-                    full_name=user.full_name,
-                    account_type="student",
-                    email_confirm=user.email_verified,
-                    user_id=user.id,
-                )
-                if user.email_verified:
-                    confirm_supabase_auth_email(user.id)
-                    update_supabase_auth_password(user.id, payload.password)
-                    supa_sess = sign_in_supabase_with_password(user.email, payload.password)
-            elif user and not user.email_verified:
-                raise HTTPException(403, "Verify your email address first before signing in.")
-            else:
+            # Verify against local hash before revealing verification status or syncing legacy accounts.
+            local_ok = bool(user and user.password_hash and verify_password(payload.password, user.password_hash))
+            if not local_ok:
                 raise HTTPException(401, "Invalid email or password.")
+            if not user.email_verified:
+                raise HTTPException(403, "Verify your email address first before signing in.")
+            # Self-heal legacy / pre-migration accounts into Supabase Auth
+            create_supabase_auth_user(
+                email=user.email,
+                password=payload.password,
+                full_name=user.full_name,
+                account_type=resolve_primary_account_type(db, user),
+                email_confirm=True,
+                user_id=user.id,
+            )
+            confirm_supabase_auth_email(user.id)
+            update_supabase_auth_password(user.id, payload.password)
+            supa_sess = sign_in_supabase_with_password(user.email, payload.password)
         if not user and supa_sess and supa_sess.get("user_id"):
             user = db.get(Profile, supa_sess["user_id"]) or db.query(Profile).filter_by(email=email).first()
         if not user:
             raise HTTPException(401, "Account profile not found.")
+        if not user.email_verified:
+            raise HTTPException(403, "Verify your email address first before signing in.")
     else:
         if not user or not user.password_hash or not verify_password(payload.password, user.password_hash):
             raise HTTPException(401, "Invalid email or password.")
+        if not user.email_verified:
+            raise HTTPException(403, "Verify your email address first before signing in.")
 
     if user.status != "active":
         raise HTTPException(403, "Account is suspended or deleted.")
@@ -522,6 +526,7 @@ def oauth_exchange(payload: OAuthExchangeRequest, request: Request, response: Re
         if verified["email_confirmed"] and not user.email_verified:
             user.email_verified = True
             db.commit()
+            confirm_supabase_auth_email(user.id)
 
     assert user is not None
     primary_type = resolve_primary_account_type(db, user)

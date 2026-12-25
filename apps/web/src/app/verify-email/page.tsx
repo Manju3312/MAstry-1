@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, Mail, MailCheck } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { apiFetch, type AuthUser, isRecruiterAccount } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/supabase";
 
 function VerifyEmailInner() {
   const router = useRouter();
@@ -84,12 +85,30 @@ function VerifyEmailInner() {
       if (res.already_verified) {
         setStatusMsg(res.message);
       } else if (res.email_sent === false) {
-        setError("Could not deliver verification email. Check your spam folder or try again in 60s.");
+        setError("Our email service could not send the code right now. Try again shortly or use 'Continue with Google' below to verify instantly.");
       } else {
         setStatusMsg(res.message || `Verification code sent to ${activeEmail}.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send verification code.");
+    }
+  }
+
+  async function verifyWithGoogle() {
+    setError("");
+    const sb = getSupabaseClient();
+    if (!sb) {
+      setError("Google verification is not configured on this environment.");
+      return;
+    }
+    const { error: oauthErr } = await sb.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback?role=student`,
+      },
+    });
+    if (oauthErr) {
+      setError(oauthErr.message || "Google verification is unavailable right now.");
     }
   }
 
@@ -155,7 +174,14 @@ function VerifyEmailInner() {
           </button>
         </form>
 
-        <div className="mt-4 flex flex-col gap-2 text-center">
+        <div className="mt-4 flex flex-col gap-2.5 text-center">
+          <button
+            type="button"
+            onClick={() => void verifyWithGoogle()}
+            className="w-full rounded-xl border border-[#DCE6F5] bg-white py-2.5 text-xs font-bold text-[#061A48] hover:bg-[#F8FAFE]"
+          >
+            Continue with Google (instant email verification)
+          </button>
           <button
             type="button"
             onClick={() => void resendCode()}

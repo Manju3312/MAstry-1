@@ -69,7 +69,7 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
     const { error: oauthErr } = await sb.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/auth/callback?role=student`,
+        redirectTo: `${window.location.origin}/auth/callback?role=${encodeURIComponent(role)}`,
       },
     });
     if (oauthErr) {
@@ -188,15 +188,13 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
             </button>
           </form>
 
-          {!isRecruiter && (
-            <button
-              type="button"
-              onClick={() => void handleGoogleOAuth()}
-              className="mt-3 w-full rounded-xl border border-[#DCE6F5] bg-white py-2.5 text-xs font-bold text-[#061A48] hover:bg-[#F8FAFE]"
-            >
-              Continue with Google
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => void handleGoogleOAuth()}
+            className="mt-3 w-full rounded-xl border border-[#DCE6F5] bg-white py-2.5 text-xs font-bold text-[#061A48] hover:bg-[#F8FAFE]"
+          >
+            {isRecruiter ? "Continue with Google Workspace (Company Email)" : "Continue with Google"}
+          </button>
 
           <p className="mt-6 text-center text-xs text-[#5A6B8C]">
             New to MAstry?{" "}
