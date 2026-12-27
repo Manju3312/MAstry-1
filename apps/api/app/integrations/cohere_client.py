@@ -1,4 +1,4 @@
-"""Server-side Cohere API v2 client for MAstry AI (Neural RAG Rerank + Command A failover).
+"""Server-side Cohere API v2 client for MHAstry AI (Neural RAG Rerank + Command A failover).
 
 - API key stays server-side only (COHERE_API_KEY env var).
 - Pooled IPv4 keep-alive httpx client to avoid Windows IPv6 stall timeouts.

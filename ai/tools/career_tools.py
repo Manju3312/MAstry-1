@@ -1,4 +1,4 @@
-"""Allowlisted tools for the MAstry™ LangGraph Career Agent."""
+"""Allowlisted tools for the MHAstry™ LangGraph Career Agent."""
 from __future__ import annotations
 
 import hashlib
@@ -92,7 +92,7 @@ ALLOWLISTED_TOOLS = {
 
 def record_tool_exec(db: Session, run_id: str, tool_name: str, input_data: dict, output_data: dict, started: float, ok: bool = True) -> None:
     if tool_name not in ALLOWLISTED_TOOLS:
-        raise PermissionError(f"Tool '{tool_name}' is not in the MAstry agent allowlist.")
+        raise PermissionError(f"Tool '{tool_name}' is not in the MHAstry agent allowlist.")
     db.add(AgentToolExecution(
         run_id=run_id,
         tool_name=tool_name,

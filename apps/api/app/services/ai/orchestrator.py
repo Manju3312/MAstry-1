@@ -1,4 +1,4 @@
-"""Canonical MAstry AI Orchestrator.
+"""Canonical MHAstry AI Orchestrator.
 
 Executes the unified 13-step turn lifecycle:
 1. Authenticate caller (enforced by API dependency) & resolve active roles
@@ -117,11 +117,11 @@ def prepare_turn(
     # Load history + rolling summary within budget.
     history, conv_summary = load_recent_history(db, conv, budget=budget, exclude_last=True)
 
-    # Load user-isolated approved memory & real MAstry learner context snapshot.
+    # Load user-isolated approved memory & real MHAstry learner context snapshot.
     memory_block = build_memory_context(db, user.id, max_tokens=budget.memory_budget)
     learner_block = build_learner_context(db, user) if "student" in role_set else ""
 
-    # Only retrieve MAstry RAG when the query actually relates to MAstry/career playbooks!
+    # Only retrieve MHAstry RAG when the query actually relates to MHAstry/career playbooks!
     rag_res = (
         retrieve_context(db, message, max_tokens=budget.knowledge_budget)
         if decision.should_use_rag

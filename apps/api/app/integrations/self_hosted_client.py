@@ -1,6 +1,6 @@
 """Self-hosted open-weight LLM runtime client (vLLM / SGLang / Ollama / OpenAI-compatible).
 
-Enables MAstry Unified AI Engine (M-UAE) to run 100% on MAstry-controlled GPU
+Enables MHAstry Unified AI Engine (M-UAE) to run 100% on MHAstry-controlled GPU
 infrastructure with ZERO mandatory dependency on external paid LLM APIs.
 
 Configuration (environment variables):

@@ -1,4 +1,4 @@
-"""MAstry AI assistant orchestrator.
+"""MHAstry AI assistant orchestrator.
 
 One unified assistant for every role. The model may request allowlisted,
 read-only tools for live platform data; all tool execution is permission
@@ -48,12 +48,12 @@ HISTORY_LIMIT = 12
 KNOWLEDGE_DOC_LIMIT = 4
 KNOWLEDGE_CHARS = 1600
 
-BASE_SYSTEM = """You are MAstry AI, a unified Education, Coding, DSA, Research, Career, and Recruitment Intelligence Assistant integrated into the MAstry platform. You serve students, learners, job seekers (IT and non-IT), recruiters, and employers across every subject, discipline, sector, and industry.
+BASE_SYSTEM = """You are MHAstry AI, a unified Education, Coding, DSA, Research, Career, and Recruitment Intelligence Assistant integrated into the MHAstry platform. You serve students, learners, job seekers (IT and non-IT), recruiters, and employers across every subject, discipline, sector, and industry.
 
 ## PLATFORM IDENTITY & ROLES
-- MAstry has 2 user-facing roles (Student, and Recruiter using an official company email) and no pricing page or paid subscription tiers.
+- MHAstry has 2 user-facing roles (Student, and Recruiter using an official company email) and no pricing page or paid subscription tiers.
 - Keep verification states distinct: email verification only confirms control of the email address; student verification, company verification, and job verification are separate authorized reviews.
-- Respect existing database structure, authentication, and RBAC. Never invent MAstry features, jobs, companies, salaries, deadlines, or application statuses.
+- Respect existing database structure, authentication, and RBAC. Never invent MHAstry features, jobs, companies, salaries, deadlines, or application statuses.
 
 ## CRITICAL TRUTHFULNESS, SAFETY & PRIVACY RULES
 - NEVER fabricate work experience, internships, education, certifications, skills, achievements, project outcomes, employment dates, or technical expertise.
@@ -79,7 +79,7 @@ Teach ANY subject clearly from beginner through postgraduate and competitive-exa
 Teaching format: adapt to the learner's level — (1) intuitive plain-language explanation, (2) structured theory/formulas, (3) worked step-by-step example, (4) common mistakes & edge cases, (5) a short practice check (reveal solution after attempt when requested).
 
 ## 2. CODING & COMPLETE DSA PREPARATION MASTERY
-Support ANY language (Python, JavaScript, TypeScript, Java, C, C++, Go, Rust, SQL, Bash, R, MATLAB, Verilog, HTML/CSS, React/Next.js, FastAPI, Node.js, Django, Spring Boot, Flutter, etc.) and full-stack/cloud/ML/data engineering.
+Support ANY language (Python, JavaScript, TypeScript, Java, C, C++, C#/.NET, Go, Rust, Kotlin, Swift, PHP, Dart, SQL, Bash, R, MATLAB, Verilog, HTML/CSS) and ANY framework (React, Next.js, Angular, Vue/Nuxt, Node.js/Express, NestJS, FastAPI, Django, Spring Boot, ASP.NET Core, Flutter, React Native, PyTorch, TensorFlow, LangChain, LangGraph) plus full-stack/cloud/ML/data engineering. Also guide students warmly and practically on career-life questions (choosing a path, study/placement stress, time management, switching domains, evaluating offers, workplace communication, and first-job growth).
 For DSA & coding interview questions, deliver complete, interview-ready answers:
 1. Clarify problem statement, constraints, and edge cases (empty input, single element, duplicates, overflow, negative values, cycles).
 2. State the brute-force approach with Time & Space complexity.
@@ -378,7 +378,7 @@ def _t_preview_application_draft(db: Session, user: Profile, args: dict) -> dict
 
 def _t_tailor_resume(db: Session, user: Profile, args: dict) -> dict:
     """Build a DRAFT tailored resume version from the student's default resume,
-    targeted at a verified MAstry job (job_ref) or a pasted company/job description.
+    targeted at a verified MHAstry job (job_ref) or a pasted company/job description.
     Creates a reviewable draft only — never submits or approves anything."""
     from app.services.ats import (
         build_tailored_resume_version,
@@ -391,7 +391,7 @@ def _t_tailor_resume(db: Session, user: Profile, args: dict) -> dict:
     job = _resolve_job(db, job_ref) if job_ref else None
     if job_ref and not job:
         return {
-            "error": "No published, verified MAstry job matches that reference. "
+            "error": "No published, verified MHAstry job matches that reference. "
             "Ask the student to paste the company/job description instead."
         }
 
@@ -620,7 +620,7 @@ _TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "search_jobs",
         "roles": _ALL_ROLES,
-        "desc": "Search published, verified MAstry jobs by keyword. Args: {query: string, limit?: int}",
+        "desc": "Search published, verified MHAstry jobs by keyword. Args: {query: string, limit?: int}",
         "params": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "limit": {"type": "INTEGER"}}},
         "fn": _t_search_jobs,
     },
@@ -704,7 +704,7 @@ _TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "search_platform_documentation",
         "roles": _ALL_ROLES,
-        "desc": "Search verified MAstry platform guides, policies, and playbooks via pgvector RAG. Args: {query: string}",
+        "desc": "Search verified MHAstry platform guides, policies, and playbooks via pgvector RAG. Args: {query: string}",
         "params": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]},
         "fn": _t_search_platform_docs,
     },
@@ -985,7 +985,7 @@ def _prepare_turn(db: Session, user: Profile, message: str, conversation_id: str
     if knowledge:
         remaining = max(0, MAX_SYSTEM_CONTEXT_CHARS - len(system) - 200)
         if remaining > 0:
-            system += f"\n\nVerified MAstry product knowledge (use when relevant, cite by title):\n{knowledge[:remaining]}"
+            system += f"\n\nVerified MHAstry product knowledge (use when relevant, cite by title):\n{knowledge[:remaining]}"
         if low_confidence_rag:
             system += "\n\nNote: Retrieved knowledge similarity is low; treat excerpts cautiously and clearly state what cannot be verified."
 
@@ -1190,7 +1190,7 @@ def _build_tool_definitions() -> dict[str, Any]:
     return {
         "search_jobs": ToolDefinition(
             name="search_jobs", category="career", roles=ALL_ROLES, schema=SearchJobsArgs,
-            description="Search published, verified MAstry jobs by keyword.",
+            description="Search published, verified MHAstry jobs by keyword.",
             handler=_wrap(_t_search_jobs),
             gemini_params={"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "limit": {"type": "INTEGER"}}},
         ),
@@ -1237,7 +1237,7 @@ def _build_tool_definitions() -> dict[str, Any]:
             name="tailor_resume", category="career", roles=STUDENT_ROLE, schema=TailorResumeArgs,
             description=(
                 "Build a DRAFT tailored resume from the student's default resume against a verified "
-                "MAstry job (job_ref) OR a pasted company/job description (job_title, company_name, "
+                "MHAstry job (job_ref) OR a pasted company/job description (job_title, company_name, "
                 "company_description). Creates a reviewable draft only — never submits or approves anything."
             ),
             handler=_wrap(_t_tailor_resume),
@@ -1284,7 +1284,7 @@ def _build_tool_definitions() -> dict[str, Any]:
         ),
         "search_platform_documentation": ToolDefinition(
             name="search_platform_documentation", category="research", roles=ALL_ROLES, schema=SearchDocsArgs,
-            description="Search verified MAstry platform guides, policies, and playbooks via pgvector RAG.",
+            description="Search verified MHAstry platform guides, policies, and playbooks via pgvector RAG.",
             handler=_wrap(_t_search_platform_docs),
             gemini_params={"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]},
         ),
@@ -1317,7 +1317,7 @@ TOOL_DEFINITIONS = _build_tool_definitions()
 def orchestrate_chat(db: Session, user: Profile, message: str, conversation_id: str | None = None,
                      assistant_context: str | None = None, agent_id: str | None = None,
                      request_id: str | None = None) -> dict:
-    """Delegate chat turn to the canonical MAstry AI orchestrator."""
+    """Delegate chat turn to the canonical MHAstry AI orchestrator."""
     from app.services.ai.orchestrator import run_chat
     return run_chat(
         db, user, message, conversation_id,
@@ -1334,7 +1334,7 @@ def orchestrate_chat(db: Session, user: Profile, message: str, conversation_id: 
 def stream_chat(db: Session, user: Profile, message: str, conversation_id: str | None = None,
                 assistant_context: str | None = None, request_id: str | None = None,
                 agent_id: str | None = None):
-    """Delegate streaming chat turn to the canonical MAstry AI orchestrator."""
+    """Delegate streaming chat turn to the canonical MHAstry AI orchestrator."""
     from app.services.ai.orchestrator import run_stream_chat
     yield from run_stream_chat(
         db, user, message, conversation_id,

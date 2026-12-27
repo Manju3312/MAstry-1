@@ -144,7 +144,7 @@ def resolve_default_resume(user_id: str, db: Session, resume_id: str | None = No
 
 def _job_match_target(*, title: str, description: str, city: str | None, country: str, work_mode: str) -> Any:
     """Lightweight stand-in so deterministic match scoring also works for a pasted
-    company/job description that is not a published MAstry job."""
+    company/job description that is not a published MHAstry job."""
     return SimpleNamespace(
         title=title,
         description=description,
@@ -320,13 +320,13 @@ def _build_tailored_resume_version(
 {tailored_skills_str}
 {highlights_block}
 ## Education & Verified Profile
-{f"{student.degree or ''} {student.branch or ''} — {student.college_name or ''}".strip() or 'Verified MAstry Candidate'}
+{f"{student.degree or ''} {student.branch or ''} — {student.college_name or ''}".strip() or 'Verified MHAstry Candidate'}
 
 ## Verified Candidate Record (Preserved from Default Resume: {source_label})
 {base_text}
 
 ---
-### MAstry Fact-Preservation & Gap Review
+### MHAstry Fact-Preservation & Gap Review
 - **Baseline ATS Score:** {match['score']}/100 ({match['label']})
 - **Matched JD Keywords:** {matched_str}
 - **Optional Keywords to Add Only If Verified:** {missing_str}

@@ -19,7 +19,7 @@ vi.mock("@/lib/realtime", () => ({
   useSupabaseTableChanges: () => {},
 }));
 
-describe("MAstry redesigned platform invariants", () => {
+describe("MHAstry redesigned platform invariants", () => {
   it("enforces professional email domains for recruiters while allowing any email for students", () => {
     expect(validateEmailForRole("student@gmail.com", "student")).toBeNull();
     expect(validateEmailForRole("hr@gmail.com", "recruiter")).toMatch(/professional|official work/i);
@@ -54,8 +54,8 @@ describe("MAstry redesigned platform invariants", () => {
       </AuthProvider>
     );
 
-    expect(screen.getByText(/Student Sign In/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Create your student account/i })).toHaveAttribute("href", "/signup");
+    expect(screen.getByText(/Candidate Sign In/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Create your account/i })).toHaveAttribute("href", "/signup");
     expect(screen.queryByRole("button", { name: /^Recruiter$/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Recruiter Access/i)).not.toBeInTheDocument();
   });

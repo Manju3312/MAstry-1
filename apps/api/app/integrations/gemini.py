@@ -1,4 +1,4 @@
-"""Server-side Google Gemini client for the MAstry AI assistant.
+"""Server-side Google Gemini client for the MHAstry AI assistant.
 
 - API key stays server-side only (GEMINI_API_KEY env var).
 - Ordered model fallback using verified, currently supported Gemini model IDs.

@@ -40,7 +40,7 @@ def bootstrap_system_catalog(db: Session) -> dict[str, Role]:
         ("recruiter", "Verified company recruiter"),
         ("employer_admin", "Employer workspace administrator"),
         ("institution_admin", "College / TPO administrator"),
-        ("admin", "MAstry platform administrator"),
+        ("admin", "MHAstry platform administrator"),
     ]:
         row = db.query(Role).filter_by(name=rname).first()
         if not row:
@@ -49,8 +49,8 @@ def bootstrap_system_catalog(db: Session) -> dict[str, Role]:
             db.flush()
         role_map[rname] = row
 
-    if not db.query(JobSource).filter_by(name="MAstry Native Employer").first():
-        db.add(JobSource(name="MAstry Native Employer", source_type="native", sync_enabled=True))
+    if not db.query(JobSource).filter_by(name="MHAstry Native Employer").first():
+        db.add(JobSource(name="MHAstry Native Employer", source_type="native", sync_enabled=True))
 
     db.commit()
     return role_map
@@ -65,7 +65,7 @@ def seed_platform_data(db: Session) -> None:
     for email, full_name, acc_type, rname in [
         ("student@mastry.in", "Aarav Sharma (Demo Student)", "student", "student"),
         ("recruiter@mastry.in", "Ananya Rao (Demo Recruiter)", "recruiter", "recruiter"),
-        ("admin@mastry.in", "MAstry Platform Admin", "admin", "admin"),
+        ("admin@mastry.in", "MHAstry Platform Admin", "admin", "admin"),
     ]:
         u = db.query(Profile).filter_by(email=email).first()
         if not u:
@@ -174,12 +174,12 @@ def seed_platform_data(db: Session) -> None:
             db.add(OrganizationMember(organization_id=org.id, user_id=owner.id, role=role_name, status="active"))
         return org
 
-    emp_org = ensure_org("mastry-labs-demo", "employer", "MAstry Labs (Demo)", "MAstry Labs Pvt Ltd", "Hyderabad", "Telangana", "AI & Software", demo_users["recruiter"], "recruiter")
+    emp_org = ensure_org("mastry-labs-demo", "employer", "MHAstry Labs (Demo)", "MHAstry Labs Pvt Ltd", "Hyderabad", "Telangana", "AI & Software", demo_users["recruiter"], "recruiter")
 
     # 6. Job Sources & Seeded Verified Jobs
-    src = db.query(JobSource).filter_by(name="MAstry Native Employer").first()
+    src = db.query(JobSource).filter_by(name="MHAstry Native Employer").first()
     if not src:
-        src = JobSource(name="MAstry Native Employer", source_type="native", sync_enabled=True)
+        src = JobSource(name="MHAstry Native Employer", source_type="native", sync_enabled=True)
         db.add(src)
         db.flush()
 
@@ -219,9 +219,9 @@ def seed_platform_data(db: Session) -> None:
 
     # 7. Opportunities
     for title, slug, cat, org_name, mode, loc, desc in [
-        ("MAstry India AI Buildathon 2027 (Demo)", "mastry-ai-buildathon-2027", "hackathon", "MAstry Community", "online", "Pan-India", "48-hour student AI agent & full-stack engineering hackathon."),
-        ("National Campus Placement Readiness Challenge (Demo)", "campus-readiness-challenge", "competition", "MAstry Campus Network", "online", "Pan-India", "Aptitude, DSA, and system design challenge for 2027 graduates."),
-        ("Women in AI & Systems Fellowship (Demo)", "women-in-ai-fellowship", "fellowship", "MAstry Foundation", "hybrid", "Hyderabad / Remote", "Mentorship fellowship for final-year engineering students."),
+        ("MHAstry India AI Buildathon 2027 (Demo)", "mastry-ai-buildathon-2027", "hackathon", "MHAstry Community", "online", "Pan-India", "48-hour student AI agent & full-stack engineering hackathon."),
+        ("National Campus Placement Readiness Challenge (Demo)", "campus-readiness-challenge", "competition", "MHAstry Campus Network", "online", "Pan-India", "Aptitude, DSA, and system design challenge for 2027 graduates."),
+        ("Women in AI & Systems Fellowship (Demo)", "women-in-ai-fellowship", "fellowship", "MHAstry Foundation", "hybrid", "Hyderabad / Remote", "Mentorship fellowship for final-year engineering students."),
     ]:
         if not db.query(Opportunity).filter_by(slug=slug).first():
             db.add(Opportunity(title=title, slug=slug, category=cat, organizer=org_name, mode=mode, location=loc, deadline_at=datetime.now(timezone.utc) + timedelta(days=30), description=desc, published=True))
@@ -243,7 +243,7 @@ def seed_platform_data(db: Session) -> None:
         ch3 = CommunityChannel(community_id=comm.id, name="announcements", slug="announcements", channel_type="announcement", description="Weekly challenges & hiring updates")
         db.add_all([ch1, ch2, ch3])
         db.flush()
-        db.add(Message(channel_id=ch1.id, sender_id=student.id, body="Welcome to MAstry Community! Share your AI Career Agent builds, resume tips, or interview questions here."))
+        db.add(Message(channel_id=ch1.id, sender_id=student.id, body="Welcome to MHAstry Community! Share your AI Career Agent builds, resume tips, or interview questions here."))
         db.add(CommunityEvent(community_id=comm.id, title="Weekly Resume & LangGraph Office Hours", description="Live peer review session.", starts_at=datetime.now(timezone.utc) + timedelta(days=5), location="Online", created_by=student.id))
 
     db.commit()

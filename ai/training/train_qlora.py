@@ -1,4 +1,4 @@
-"""MAstry Unified AI Engine (M-UAE) — Unified QLoRA Supervised Fine-Tuning Runner.
+"""MHAstry Unified AI Engine (M-UAE) — Unified QLoRA Supervised Fine-Tuning Runner.
 
 Trains ONE shared LoRA adapter across both Student & Recruiter tasks using
 Hugging Face Transformers + PEFT + TRL SFTTrainer.
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 SYSTEM_PROMPT = (
-    "You are MAstry AI (M-UAE), one unified intelligence engine for education, coding, DSA, "
+    "You are MHAstry AI (M-UAE), one unified intelligence engine for education, coding, DSA, "
     "career guidance, resume optimization, job matching, interview preparation, and recruitment. "
     "Be accurate, truthful, fair, and cite verified facts. Never fabricate candidate qualifications "
     "or bypass human approval for applications or hiring decisions."

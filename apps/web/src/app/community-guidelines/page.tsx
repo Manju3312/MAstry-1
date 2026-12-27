@@ -5,11 +5,11 @@ export default function CommunityGuidelinesPage() {
   return (
     <LegalLayout
       title="Community Guidelines & Moderation Policy"
-      subtitle="Standards for keeping MAstry's community channels, discussions, and events respectful, safe, honest, and genuinely helpful for everyone."
+      subtitle="Standards for keeping MHAstry's community channels, discussions, and events respectful, safe, honest, and genuinely helpful for everyone."
     >
       <LegalSection id="be-respectful" title="1. Respect & Constructive Collaboration">
         <p>
-          MAstry brings together students, freshers, working professionals, and recruiters. Treat every
+          MHAstry brings together students, freshers, working professionals, and recruiters. Treat every
           member with respect. Harassment, hate speech, bullying, discrimination, threats, or personal
           attacks are strictly prohibited in all channels, replies, and events.
         </p>

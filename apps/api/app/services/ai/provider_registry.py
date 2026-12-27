@@ -115,7 +115,7 @@ class ModelProvider(ABC):
 
 
 class GeminiProvider(ModelProvider):
-    """Primary MAstry AI provider backed by the hardened Gemini client."""
+    """Primary MHAstry AI provider backed by the hardened Gemini client."""
 
     name = "gemini"
 
@@ -372,7 +372,7 @@ from app.integrations.self_hosted_client import (
 
 
 class SelfHostedProvider(ModelProvider):
-    """MAstry-owned open-weight LLM runtime (vLLM / SGLang / Ollama OpenAI-compatible)."""
+    """MHAstry-owned open-weight LLM runtime (vLLM / SGLang / Ollama OpenAI-compatible)."""
 
     name = "self_hosted"
 

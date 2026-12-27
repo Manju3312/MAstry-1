@@ -12,7 +12,7 @@ from typing import Any
 RESUME_TEMPLATES: dict[str, dict[str, Any]] = {
     "mastry-classic": {
         "id": "mastry-classic",
-        "name": "MAstry Classic ATS",
+        "name": "MHAstry Classic ATS",
         "best_for": "Corporate, consulting, banking & strict ATS portals",
         "layout": "single-column",
         "ats_rating": "ATS-Optimal",
@@ -247,7 +247,7 @@ def render_resume_html(markdown_content: str, template_name: str | None = None, 
     </header>
     {body_markup}
     <div class="footer-note">
-      <span>Generated via MAstry AI Resume Studio · Template: {pill_badge}</span>
+      <span>Generated via MHAstry AI Resume Studio · Template: {pill_badge}</span>
       <span>Verified candidate facts only — review before applying</span>
     </div>
   </article>
@@ -267,7 +267,7 @@ def _strip_md_bold(text: str) -> str:
 
 
 def render_resume_pdf(markdown_content: str, template_name: str | None = None, title: str = "Resume") -> bytes:
-    """Render a real, ATS-parseable vector A4 PDF matching the chosen MAstry template."""
+    """Render a real, ATS-parseable vector A4 PDF matching the chosen MHAstry template."""
     import io
     import pymupdf
 
@@ -322,7 +322,7 @@ li {{ margin: 0 0 3px 0; font-size: 9.6px; }}
   <p class="contact">{html.escape(contact)}</p>
 </div>
 {body_sections}
-<p class="meta">MAstry AI Resume Studio &middot; Template: {html.escape(tpl['name'])} &middot; Verified candidate facts only</p>
+<p class="meta">MHAstry AI Resume Studio &middot; Template: {html.escape(tpl['name'])} &middot; Verified candidate facts only</p>
 </body></html>"""
 
     buf = io.BytesIO()
@@ -492,7 +492,7 @@ def render_resume_docx(markdown_content: str, template_name: str | None = None, 
     # Subtle template footer
     footer_p = section.footer.paragraphs[0]
     footer_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    fr = footer_p.add_run(f"MAstry AI Resume Studio · {tpl['name']} · Verified candidate facts only")
+    fr = footer_p.add_run(f"MHAstry AI Resume Studio · {tpl['name']} · Verified candidate facts only")
     fr.font.name = font_name
     fr.font.size = Pt(7.5)
     fr.font.color.rgb = RGBColor(100, 116, 139)

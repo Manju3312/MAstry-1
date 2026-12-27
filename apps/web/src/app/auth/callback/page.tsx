@@ -34,6 +34,11 @@ function CallbackInner() {
           body: JSON.stringify({ access_token: token, account_type: role, accepted_terms: true }),
         });
         setAuthSession(res.access_token, res.user);
+        const nextPath = searchParams.get("next");
+        if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
+          router.push(nextPath);
+          return;
+        }
         const { isAdminAccount } = await import("@/lib/api");
         router.push(isAdminAccount(res.user) ? "/admin" : isRecruiterAccount(res.user) ? "/recruiter" : "/dashboard");
       } catch (err) {

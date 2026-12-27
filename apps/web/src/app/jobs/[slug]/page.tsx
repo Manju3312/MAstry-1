@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, CheckCircle2, MapPin, Rocket, Sparkles, XCircle } from "lucide-react";
+import { ArrowLeft, BadgeCheck, CheckCircle2, MapPin, Rocket, Share2, Sparkles, XCircle } from "lucide-react";
 import { apiFetch, type JobItem } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import { JobApplicationForm } from "@/components/JobApplicationForm";
@@ -28,6 +28,7 @@ export default function JobDetailPage() {
     expires_at?: string | null;
   } | null>(null);
   const [submittingApproval, setSubmittingApproval] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -137,12 +138,35 @@ export default function JobDetailPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
-      <Link href="/jobs" className="inline-flex items-center gap-1.5 text-xs font-bold text-[#075BCC]">
-        <ArrowLeft className="h-3.5 w-3.5" /> All Verified Jobs
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-semibold text-[#5A6B8C]">
+          <Link href="/" className="hover:text-[#075BCC]">Home</Link>
+          <span>/</span>
+          <Link href="/jobs" className="inline-flex items-center gap-1 font-bold text-[#075BCC] hover:underline">
+            <ArrowLeft className="h-3.5 w-3.5" /> Verified Jobs
+          </Link>
+          <span>/</span>
+          <span className="max-w-[220px] truncate text-[#061A48] sm:max-w-sm">{job.title}</span>
+        </nav>
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof window !== "undefined" && navigator.clipboard) {
+              void navigator.clipboard.writeText(window.location.href).then(() => {
+                setCopiedLink(true);
+                setTimeout(() => setCopiedLink(false), 2000);
+              });
+            }
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE6F5] bg-white px-3 py-1.5 text-xs font-bold text-[#061A48] hover:border-[#075BCC] hover:bg-[#EFF7FF]"
+        >
+          <Share2 className="h-3.5 w-3.5 text-[#075BCC]" />
+          {copiedLink ? "Link Copied" : "Share Role"}
+        </button>
+      </div>
 
       <div className="mt-4 grid gap-6 lg:grid-cols-12">
-        <div className="rounded-3xl border border-[#DCE6F5] bg-white p-6 shadow-xs lg:col-span-7 space-y-5">
+        <div className="rounded-3xl border border-[#E7E7F1] bg-white p-6 shadow-xs lg:col-span-7 space-y-5">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-[#5A6B8C]">
               <span>{job.company_name}</span>
@@ -220,11 +244,11 @@ export default function JobDetailPage() {
         </div>
 
         <aside className="space-y-4 lg:col-span-5">
-          <div className="rounded-3xl border border-[#DCE6F5] bg-white p-6 shadow-xs space-y-4">
+          <div className="rounded-3xl border border-[#E7E7F1] bg-white p-6 shadow-xs space-y-4">
             <div>
               <h2 className="text-base font-extrabold text-[#061A48]">Apply to {job.company_name}</h2>
               <p className="mt-1 text-xs text-[#5A6B8C]">
-                Design a company-tailored resume in MAstry AI for the best ATS score, or apply directly below.
+                Design a company-tailored resume in MHAstry AI for the best ATS score, or apply directly below.
               </p>
             </div>
 
@@ -234,7 +258,7 @@ export default function JobDetailPage() {
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-[#075BCC]/30 bg-[#EFF7FF] px-3 py-2.5 text-xs font-bold text-[#075BCC] hover:bg-[#DCEBFF]"
               >
                 <Sparkles className="h-4 w-4" />
-                Tailor in MAstry AI
+                Tailor in MHAstry AI
               </Link>
               {user && !appliedMsg && (
                 <button
@@ -314,16 +338,16 @@ export default function JobDetailPage() {
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span>{appliedMsg}</span>
                 </div>
-                <Link href="/dashboard" className="inline-block font-bold text-[#075BCC] underline">
-                  Open Student Hub Applications →
+                <Link href="/dashboard/applications" className="inline-block font-bold text-[#075BCC] underline">
+                  Track Application Status →
                 </Link>
               </div>
             ) : !user ? (
               <Link
                 href={`/login?next=/jobs/${job.slug || job.id}`}
-                className="block w-full rounded-xl bg-[#061A48] py-3 text-center text-xs font-bold text-white hover:bg-[#075BCC]"
+                className="block w-full rounded-full bg-[#275DF5] py-3 text-center text-xs font-bold text-white shadow-xs transition hover:bg-[#1E4AD4]"
               >
-                Sign in as Student to Apply
+                Sign in to Apply
               </Link>
             ) : (
               <JobApplicationForm

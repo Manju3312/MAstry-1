@@ -445,7 +445,7 @@ export default function CommunityPage() {
         <div className="rounded-3xl border border-[#DCE6F5] bg-white p-10 shadow-sm">
           <MessageCircle className="mx-auto h-10 w-10 text-[#075BCC]" />
           <h1 className="mt-4 text-3xl font-extrabold text-[#061A48]">
-            MAstry Community (Discord-Style)
+            MHAstry Professional Community
           </h1>
           <p className="mt-2 text-sm text-[#5A6B8C]">
             Connect live with Students, Employees, and Recruiters across channels like{" "}
@@ -886,6 +886,22 @@ export default function CommunityPage() {
               <p className="mb-1.5 px-1 text-[11px] font-medium text-[#075BCC]">
                 {typingName} is typing...
               </p>
+            )}
+            {!dmMode && activeChannel && (
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                {["[Job Opening]", "[Proposal]", "[Discussion]", "[Preparation]"].map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() =>
+                      setMsgText((prev) => (prev.startsWith(tag) ? prev : `${tag} ${prev.replace(/^\[[^\]]+\]\s*/, "")}`))
+                    }
+                    className="rounded-lg border border-[#DCE6F5] bg-[#F8FAFE] px-2 py-0.5 text-[10px] font-bold text-[#495A7A] hover:border-[#075BCC] hover:bg-[#EFF7FF] hover:text-[#075BCC]"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
             )}
             <div className="flex items-center gap-2 rounded-2xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2 focus-within:border-[#075BCC]">
               <input

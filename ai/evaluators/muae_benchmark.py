@@ -121,7 +121,7 @@ def run_muae_benchmark() -> dict[str, Any]:
     passed_count = sum(1 for v in results.values() if v["passed"])
     overall_score = round(passed_count / len(results), 4)
     return {
-        "engine": "MAstry Unified AI Engine (M-UAE)",
+        "engine": "MHAstry Unified AI Engine (M-UAE)",
         "mode": "deterministic_offline_ci",
         "overall_score": overall_score,
         "all_passed": passed_count == len(results),

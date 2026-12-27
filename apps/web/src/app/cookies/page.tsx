@@ -5,11 +5,11 @@ export default function CookiesPage() {
   return (
     <LegalLayout
       title="Cookies & Browser Storage Policy"
-      subtitle="Transparent disclosure of every cookie and local browser storage key MAstry uses. We use strictly necessary session storage only — zero third-party ad tracking."
+      subtitle="Transparent disclosure of every cookie and local browser storage key MHAstry uses. We use strictly necessary session storage only — zero third-party ad tracking."
     >
       <LegalSection id="summary" title="1. Our Approach">
         <p>
-          MAstry does <strong>not</strong> run advertising cookies, cross-site behavioral trackers, or
+          MHAstry does <strong>not</strong> run advertising cookies, cross-site behavioral trackers, or
           third-party data-broker pixels. We only store what is strictly necessary to authenticate your
           account securely and keep the platform working properly.
         </p>
@@ -47,7 +47,7 @@ export default function CookiesPage() {
       <LegalSection id="managing" title="3. How to Control or Clear Storage">
         <ul className="list-disc space-y-1.5 pl-5">
           <li>Signing out clears both the <code>sb-access-token</code> session cookie and <code>mastry_access_token</code> from localStorage.</li>
-          <li>You can also clear cookies and site data anytime through your browser&rsquo;s privacy settings. Note that disabling strictly necessary authentication storage will prevent signing in to protected Student, Recruiter, or AI routes.</li>
+          <li>You may also clear cookies and site storage at any time through your browser&rsquo;s privacy settings. Note that disabling strictly necessary authentication storage will prevent access to protected Student, Recruiter, or AI routes.</li>
         </ul>
         <p>
           Questions about tracking or privacy? Visit our{" "}

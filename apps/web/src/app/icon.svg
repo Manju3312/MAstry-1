@@ -3,5 +3,6 @@
   <path d="M12 46V21L26 35L42 19V46L34 40V30L26 38L18 30V41L12 46Z" fill="#061A48"/>
   <path d="M26 35L42 19V30L26 42V35Z" fill="#079BEA"/>
   <path d="M31 12L42 7L53 12L42 17L31 12Z" fill="#061A48"/>
-  <path d="M14 48C28 45 43 36 51 22" stroke="#075BCC" stroke-width="3" stroke-linecap="round"/>
+  <path d="M49 14V21" stroke="#E0B03C" stroke-width="2" stroke-linecap="round"/>
+  <path d="M10 47C24 52 43 44 52 26" stroke="#E0B03C" stroke-width="3.2" stroke-linecap="round"/>
 </svg>

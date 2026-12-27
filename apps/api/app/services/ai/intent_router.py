@@ -12,7 +12,7 @@ _TELUGU_LATIN = re.compile(
     re.I,
 )
 
-# Queries clearly about MAstry platform, jobs, applications, verification, policies, DSA prep, exams, or industry playbooks.
+# Queries clearly about MHAstry platform, jobs, applications, verification, policies, DSA prep, exams, or industry playbooks.
 _PLATFORM_RAG_HINTS = re.compile(
     r"\b(mastry|verif(?:y|ied|ication)|badge|auto[- ]?apply|approval|payload|recruiter|student hub|community|"
     r"discord|eligibility|backlogs?|cgpa|resume|ats|cover letter|screening|interview|exam|aptitude|practice|"
@@ -97,10 +97,10 @@ def detect_language(message: str) -> str:
 
 
 def should_retrieve_platform_rag(message: str, agent_id: str) -> bool:
-    """Only query MAstry pgvector docs when the question benefits from platform/domain playbooks.
+    """Only query MHAstry pgvector docs when the question benefits from platform/domain playbooks.
 
     Prevents forcing greetings, pure math, and standalone coding syntax questions
-    through MAstry product documentation.
+    through MHAstry product documentation.
     """
     text = (message or "").strip()
     if len(text) < 8:

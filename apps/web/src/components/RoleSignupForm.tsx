@@ -86,27 +86,27 @@ export function RoleSignupForm({ role }: { role: LoginRole }) {
       <div className="grid overflow-hidden rounded-3xl border border-[#DCE6F5] bg-white shadow-xl shadow-[#061A48]/5 lg:grid-cols-12">
         <div className="mastry-ribbon-gradient flex flex-col justify-between p-8 text-white lg:col-span-5">
           <div>
-            <BrandLogo href="/" compact />
+            <BrandLogo href="/" compact onDark />
             <h1 className="mt-8 text-2xl font-extrabold leading-snug">
-              {isRecruiter ? "Create Recruiter Account" : "Create your Student account"}
+              {isRecruiter ? "Create Recruiter Account" : "Create your account"}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-white/85">
               {isRecruiter
-                ? "Register your organization with a professional company email to publish verified openings and manage hiring."
-                : "Join MAstry with any email, verify with a quick OTP, and start using MAstry AI across resumes, interviews, and jobs."}
+                ? "Register your organization using an official corporate email address to publish verified requisitions and manage recruitment workflows."
+                : "Register with your preferred email address, complete verification, and access MHAstry AI for resumes, interviews, and verified opportunities."}
             </p>
           </div>
           <div className="mt-8 rounded-2xl bg-white/10 p-4 text-xs leading-relaxed text-white/90">
             {isRecruiter ? (
               <>
-                <strong className="block text-cyan-200">Recruiter Verification</strong>
-                Recruiters must sign up using an official company domain email. Your company goes
-                through admin verification before jobs go live.
+                <strong className="block text-cyan-200">Employer Verification</strong>
+                Recruiters must register with an official organization domain email. All employer
+                accounts undergo administrative verification prior to publishing requisitions.
               </>
             ) : (
               <>
-                <strong className="block text-cyan-200">Student Launchpad</strong>
-                Build ATS-ready resumes, practice interviews, ask MAstry AI anything, and apply to verified jobs.
+                <strong className="block text-cyan-200">Candidate Platform</strong>
+                Prepare ATS-aligned resumes, conduct structured interview preparation, leverage MHAstry AI, and apply to verified positions.
               </>
             )}
           </div>
@@ -115,10 +115,10 @@ export function RoleSignupForm({ role }: { role: LoginRole }) {
         <div className="p-8 lg:col-span-7">
           <div className="mb-6">
             <span className="inline-flex rounded-lg bg-[#EFF7FF] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#075BCC]">
-              {isRecruiter ? "Recruiter Registration" : "Student Registration"}
+              {isRecruiter ? "Recruiter Registration" : "Candidate Registration"}
             </span>
             <h2 className="mt-2 text-xl font-extrabold text-[#061A48]">
-              {isRecruiter ? "Register your company" : "Get started on MAstry"}
+              {isRecruiter ? "Register your company" : "Get started on MHAstry"}
             </h2>
           </div>
 
@@ -152,7 +152,7 @@ export function RoleSignupForm({ role }: { role: LoginRole }) {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={isRecruiter ? "you@yourcompany.com" : "you@gmail.com"}
+                  placeholder={isRecruiter ? "talent@company.com" : "name@example.com"}
                   className="w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] py-2.5 pl-10 pr-3.5 text-sm text-[#061A48] outline-none focus:border-[#075BCC]"
                 />
               </div>
@@ -291,7 +291,7 @@ export function RoleSignupForm({ role }: { role: LoginRole }) {
                 ? "Creating account..."
                 : isRecruiter
                   ? "Create Recruiter Account"
-                  : "Create Student Account"}
+                  : "Create Account"}
             </button>
           </form>
 

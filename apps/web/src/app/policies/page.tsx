@@ -9,12 +9,12 @@ const POLICY_CARDS = [
     badge: "DPDP Act 2023 & GDPR-Aligned",
     icon: ShieldCheck,
     summary:
-      "What personal data MAstry collects, how resumes and profiles stay private, third-party processors (Supabase, Groq, Cohere, Gemini, email), retention, and your rights to access, export, or delete your account.",
+      "What personal data MHAstry collects, how resumes and profiles stay private, third-party processors (Supabase, Groq, Cohere, Gemini, email), retention, and your rights to access, export, or delete your account.",
   },
   {
     href: "/terms",
     title: "Terms of Service",
-    badge: "Everyone Using MAstry",
+    badge: "Everyone Using MHAstry",
     icon: FileText,
     summary:
       "Rules governing Students, Recruiters, verified organizations, and Visitors — including zero-fee job posting standards, organization verification, acceptable use, IP rights, and liability limits.",
@@ -22,10 +22,10 @@ const POLICY_CARDS = [
   {
     href: "/ai-policy",
     title: "AI Transparency & Safety Policy",
-    badge: "Unified MAstry AI",
+    badge: "Unified MHAstry AI",
     icon: Bot,
     summary:
-      "How MAstry AI processes prompts and documents, strict anti-fabrication rules for resumes, mandatory human review before application submission, exam integrity rules, and AI memory controls.",
+      "How MHAstry AI processes prompts and documents, strict anti-fabrication rules for resumes, mandatory human review before application submission, exam integrity rules, and AI memory controls.",
   },
   {
     href: "/cookies",
@@ -33,7 +33,7 @@ const POLICY_CARDS = [
     badge: "Zero Ad Tracking",
     icon: Cookie,
     summary:
-      "Exact strictly necessary cookies and local storage keys MAstry uses to keep you signed in securely — no third-party advertising cookies or cross-site trackers.",
+      "Exact strictly necessary cookies and local storage keys MHAstry uses to keep you signed in securely — no third-party advertising cookies or cross-site trackers.",
   },
   {
     href: "/community-guidelines",
@@ -41,7 +41,7 @@ const POLICY_CARDS = [
     badge: "Safe Collaboration",
     icon: Users,
     summary:
-      "Standards for Discord-style channels, peer discussions, and events: no scams, harassment, fake job links, leaked exam papers, or unauthorized sharing of private resumes.",
+      "Standards for moderated community channels, peer discussions, and events: no scams, harassment, fraudulent job links, leaked exam papers, or unauthorized sharing of private resumes.",
   },
   {
     href: "/grievance",
@@ -49,7 +49,7 @@ const POLICY_CARDS = [
     badge: "Rights & Support",
     icon: AlertCircle,
     summary:
-      "Submit privacy complaints, fake job reports, security disclosures, or DPDP data access, correction, export, and deletion requests directly inside MAstry.",
+      "Submit privacy complaints, fake job reports, security disclosures, or DPDP data access, correction, export, and deletion requests directly inside MHAstry.",
   },
 ];
 
@@ -57,7 +57,7 @@ export default function PoliciesHubPage() {
   return (
     <LegalLayout
       title="Legal & Policies Center"
-      subtitle="Clear, transparent policies covering everyone who visits or uses MAstry — Students, Minors & Guardians, Recruiters, Employers, Community Members, and AI Users."
+      subtitle="Clear, transparent policies covering everyone who visits or uses MHAstry — Students, Minors & Guardians, Recruiters, Employers, Community Members, and AI Users."
     >
       <LegalSection id="overview" title="All Platform Policies">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

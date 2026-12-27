@@ -63,6 +63,13 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
   const [questions, setQuestions] = useState<CustomQuestionItem[]>([]);
   const [resumes, setResumes] = useState<PrefillResume[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState("");
+  const [tailoredVersion, setTailoredVersion] = useState<{
+    id: string;
+    title: string;
+    ats_score: number;
+    template_name?: string;
+  } | null>(null);
+  const [tailoring, setTailoring] = useState(false);
   const [alreadyApplied, setAlreadyApplied] = useState(false);
   const [existingStatus, setExistingStatus] = useState("");
 
@@ -235,6 +242,7 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
     }
     return {
       resume_id: selectedResumeId || null,
+      resume_version_id: tailoredVersion?.id || null,
       personal,
       education,
       professional,
@@ -253,7 +261,7 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
         method: "PUT",
         body: JSON.stringify(buildPayload()),
       });
-      setNotice("Application draft saved. You can finish and submit anytime.");
+      setNotice("Application draft saved. You may complete and submit it when ready.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save draft.");
     } finally {
@@ -333,7 +341,7 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
       });
       setAlreadyApplied(true);
       onSubmitted(
-        "Application submitted! Your details, answers, and resume were sent to the recruiter."
+        "Application submitted successfully. Your profile, responses, and resume have been delivered to the hiring team."
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit application.");
@@ -356,8 +364,8 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
             {existingStatus ? ` (Status: ${existingStatus.replace("_", " ")})` : ""}.
           </span>
         </div>
-        <Link href="/dashboard" className="inline-block font-bold text-[#075BCC] underline">
-          Track status &amp; recruiter replies in Student Hub →
+        <Link href="/dashboard/applications" className="inline-block font-bold text-[#075BCC] underline">
+          Track status &amp; recruiter replies in Applications →
         </Link>
       </div>
     );
@@ -500,20 +508,69 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
               ))}
             </select>
           )}
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#075BCC]/30 bg-white px-3 py-1.5 text-[11px] font-bold text-[#075BCC] hover:bg-[#EFF7FF]">
-            <Upload className="h-3.5 w-3.5" />
-            {uploadingPdf ? "Uploading PDF..." : "Upload New PDF Resume"}
-            <input
-              type="file"
-              accept=".pdf,application/pdf"
-              className="hidden"
-              disabled={uploadingPdf}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handlePdfUpload(file);
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#075BCC]/30 bg-white px-3 py-1.5 text-[11px] font-bold text-[#075BCC] hover:bg-[#EFF7FF]">
+              <Upload className="h-3.5 w-3.5" />
+              {uploadingPdf ? "Uploading PDF..." : "Upload New PDF Resume"}
+              <input
+                type="file"
+                accept=".pdf,application/pdf"
+                className="hidden"
+                disabled={uploadingPdf}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handlePdfUpload(file);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={tailoring || resumes.length === 0}
+              onClick={async () => {
+                setTailoring(true);
+                setError("");
+                setNotice("");
+                try {
+                  const res = await apiFetch<{ id: string; title: string; ats_score: number; template_name?: string }>("/resumes/tailor", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      job_id: jobId,
+                      resume_id: selectedResumeId || undefined,
+                      template_name: "mastry-classic",
+                    }),
+                  });
+                  setTailoredVersion(res);
+                  setNotice(`Resume aligned to this job description (estimated ATS score: ${res.ats_score}/100). Please review prior to submission.`);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Unable to optimize resume at this time. Please upload a PDF resume first.");
+                } finally {
+                  setTailoring(false);
+                }
               }}
-            />
-          </label>
+              className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:opacity-95 disabled:opacity-50"
+            >
+              {tailoring ? "Optimizing Resume..." : "Tailor Resume to JD (ATS)"}
+            </button>
+          </div>
+          {tailoredVersion && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900">
+              <span className="font-bold">
+                Tailored Attached · ATS {tailoredVersion.ats_score}/100
+              </span>
+              <div className="flex items-center gap-2">
+                <Link href="/ai/resumes" className="font-bold text-[#075BCC] underline">
+                  Preview PDF/Word
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setTailoredVersion(null)}
+                  className="font-semibold text-slate-600 hover:text-red-600"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {showStd("linkedin_url") && (
@@ -830,7 +887,7 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
             onChange={(e) => setSaveToProfile(e.target.checked)}
             className="mt-0.5 rounded border-slate-300"
           />
-          Save updated contact, education, and link details back to my MAstry profile.
+          Save updated contact, education, and link details back to my MHAstry profile.
         </label>
         <label className="flex items-start gap-2 text-[11px] text-[#495A7A]">
           <input

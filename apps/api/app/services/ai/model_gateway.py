@@ -44,7 +44,7 @@ _HIGH_REASONING_TASKS = frozenset({"coding", "math", "reasoning", "exam", "resea
 
 
 class ModelGateway:
-    """Single gateway through which all MAstry AI capabilities invoke LLMs (with automatic failover)."""
+    """Single gateway through which all MHAstry AI capabilities invoke LLMs (with automatic failover)."""
 
     def __init__(self, provider: ModelProvider | None = None) -> None:
         self._explicit_provider = provider

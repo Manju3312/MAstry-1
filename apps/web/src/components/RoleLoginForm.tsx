@@ -67,14 +67,19 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
       setError("OAuth is not configured on this environment. Use email and password.");
       return;
     }
+    const nextPath = searchParams.get("next");
+    const safeNext = nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "";
+    const callbackUrl = safeNext
+      ? `${window.location.origin}/auth/callback?role=${encodeURIComponent(role)}&next=${encodeURIComponent(safeNext)}`
+      : `${window.location.origin}/auth/callback?role=${encodeURIComponent(role)}`;
     const { error: oauthErr } = await sb.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/auth/callback?role=${encodeURIComponent(role)}`,
+        redirectTo: callbackUrl,
       },
     });
     if (oauthErr) {
-      setError(oauthErr.message || "Google sign-in is unavailable right now.");
+      setError(oauthErr.message || "Google sign-in is temporarily unavailable. Please try again shortly.");
     }
   }
 
@@ -86,25 +91,25 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
         {/* Left Brand Panel */}
         <div className="mastry-ribbon-gradient flex flex-col justify-between p-8 text-white lg:col-span-5">
           <div>
-            <BrandLogo href="/" compact />
+            <BrandLogo href="/" compact onDark />
             <h1 className="mt-8 text-2xl font-extrabold leading-snug">
-              {isRecruiter ? "Recruiter Workspace Sign In" : "Student Sign In"}
+              {isRecruiter ? "Recruiter Workspace Sign In" : "Candidate Sign In"}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-white/85">
               {isRecruiter
-                ? "Sign in with your official company email to post verified openings, review applicants, and schedule interviews."
-                : "Sign in to explore verified jobs, build ATS-ready resumes with MAstry AI, and track your applications live."}
+                ? "Sign in with your official corporate email address to publish verified requisitions, evaluate candidates, and coordinate interviews."
+                : "Sign in to explore verified opportunities, optimize ATS-ready resumes with MHAstry AI, and monitor application progress."}
             </p>
           </div>
 
           <div className="mt-8 space-y-2 rounded-2xl bg-white/10 p-4 backdrop-blur-xs">
             <p className="text-xs font-bold uppercase tracking-wider text-cyan-200">
-              {isRecruiter ? "Official Domain Required" : "Verified Student Launchpad"}
+              {isRecruiter ? "Corporate Domain Required" : "Candidate Access"}
             </p>
             <p className="text-xs leading-relaxed text-white/90">
               {isRecruiter
-                ? "Use your professional company email address. Personal webmail domains are blocked for recruiter access."
-                : "Use any personal or college email address to access your Student Hub and MAstry AI workspace."}
+                ? "Please use an official organization email address. Personal webmail domains are restricted for recruiter workspaces."
+                : "Sign in with any personal, institutional, or work email address to access your Candidate Hub and MHAstry AI workspace."}
             </p>
           </div>
         </div>
@@ -113,10 +118,10 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
         <div className="p-8 lg:col-span-7">
           <div className="mb-6">
             <span className="inline-flex rounded-lg bg-[#EFF7FF] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#075BCC]">
-              {isRecruiter ? "Recruiter Access" : "Student Portal"}
+              {isRecruiter ? "Recruiter Access" : "Candidate Portal"}
             </span>
             <h2 className="mt-2 text-xl font-extrabold text-[#061A48]">
-              {isRecruiter ? "Sign in as Recruiter" : "Welcome back, Student"}
+              {isRecruiter ? "Sign in as Recruiter" : "Welcome back"}
             </h2>
           </div>
 
@@ -208,9 +213,9 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
           </button>
 
           <p className="mt-6 text-center text-xs text-[#5A6B8C]">
-            New to MAstry?{" "}
+            New to MHAstry?{" "}
             <Link href={signupHref} className="font-bold text-[#075BCC] hover:underline">
-              {isRecruiter ? "Create your recruiter account" : "Create your student account"}
+              {isRecruiter ? "Create your recruiter account" : "Create your account"}
             </Link>
           </p>
         </div>

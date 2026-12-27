@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MAstry™ — Learn · Skill · Apply · Get Hired",
+  title: "MHAstry™ — Bridging Talent & Opportunities",
   description:
-    "Verified career and recruitment launchpad for Students and Recruiters, powered by one unified MAstry AI.",
+    "Verified career and recruitment launchpad for Students and Recruiters, powered by one unified MHAstry AI.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

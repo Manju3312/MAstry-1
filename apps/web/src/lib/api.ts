@@ -560,7 +560,7 @@ export async function streamUnifiedAiChat(
   });
 
   if (!res.ok || !res.body) {
-    let detail = `MAstry AI stream failed (${res.status})`;
+    let detail = `MHAstry AI stream failed (${res.status})`;
     try {
       const errBody = await res.json();
       if (errBody?.detail) detail = String(errBody.detail);

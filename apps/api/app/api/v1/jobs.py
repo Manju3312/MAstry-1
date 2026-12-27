@@ -59,7 +59,7 @@ def serialize_job(job: Job, db: Session, viewer: Profile | None = None) -> dict:
         "deadline_at": job.deadline_at.isoformat() if job.deadline_at else None,
         "status": job.status,
         "verification_status": job.verification_status,
-        "source_name": job.source.name if job.source else "MAstry Native Employer",
+        "source_name": job.source.name if job.source else "MHAstry Native Employer",
         "freshness_checked_at": job.freshness_checked_at.isoformat() if job.freshness_checked_at else None,
         "created_at": job.created_at.isoformat(),
         "match_preview": match_preview,

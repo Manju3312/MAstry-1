@@ -1,7 +1,7 @@
-"""Branded transactional email templates for MAstry™.
+"""Branded transactional email templates for MHAstry™.
 
 Every template returns (subject, html_body, text_body). HTML is responsive,
-uses the MAstry palette, and always ships a plain-text alternative.
+uses the MHAstry palette, and always ships a plain-text alternative.
 No secrets, OTPs, or tokens are ever embedded in logs — templates only
 receive already-generated content.
 """
@@ -30,7 +30,7 @@ def _layout(title: str, body_html: str, cta_text: str = "", cta_url: str = "") -
 <tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid {BORDER};border-radius:16px;overflow:hidden;">
   <tr><td style="background:{DARK};padding:22px 32px;">
-    <span style="color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-0.5px;">MAstry&#8482;</span>
+    <span style="color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-0.5px;">MHAstry&#8482;</span>
     <span style="color:#9DB8E8;font-size:12px;margin-left:10px;">LEARN &bull; SKILL &bull; APPLY &bull; GET HIRED</span>
   </td></tr>
   <tr><td style="padding:32px;">
@@ -40,10 +40,10 @@ def _layout(title: str, body_html: str, cta_text: str = "", cta_url: str = "") -
   </td></tr>
   <tr><td style="padding:20px 32px;border-top:1px solid {BORDER};">
     <p style="margin:0;font-size:12px;color:{MUTED};line-height:1.6;">
-      You received this email because you have a MAstry&trade; account.
+      You received this email because you have a MHAstry&trade; account.
       Manage notification preferences from your dashboard settings.
     </p>
-    <p style="margin:8px 0 0;font-size:12px;color:{MUTED};">&copy; MAstry&trade; — India</p>
+    <p style="margin:8px 0 0;font-size:12px;color:{MUTED};">&copy; MHAstry&trade; — India</p>
   </td></tr>
 </table>
 </td></tr></table>
@@ -65,30 +65,30 @@ def _code_block(code: str) -> str:
 
 def verification_email(code: str, purpose: str = "verify_email", web_origin: str = "") -> tuple[str, str, str]:
     is_reset = purpose == "reset_password"
-    subject = "Reset your MAstry™ password" if is_reset else "Verify your MAstry™ email"
+    subject = "Reset your MHAstry™ password" if is_reset else "Verify your MHAstry™ email"
     intro = (
-        "We received a request to reset your MAstry&trade; password. Enter this code to continue:"
+        "We received a request to reset your MHAstry&trade; password. Enter this code to continue:"
         if is_reset else
-        "Welcome to MAstry&trade;! Enter this code to verify your email address and activate your account:"
+        "Welcome to MHAstry&trade;! Enter this code to verify your email address and activate your account:"
     )
     expiry = "This code expires in <b>10 minutes</b>." if is_reset else "This code expires in <b>10 minutes</b>."
     warn = "If you didn't request a password reset, you can safely ignore this email — your password stays unchanged."
     html = _layout(
         "Password Reset" if is_reset else "Verify Your Email",
-        _p(intro) + _code_block(code) + _p(expiry + " Never share this code with anyone.") + _p(f'<span style="color:{MUTED};font-size:13px;">{warn if is_reset else "If you didn't create a MAstry&trade; account, ignore this email."}</span>'),
+        _p(intro) + _code_block(code) + _p(expiry + " Never share this code with anyone.") + _p(f'<span style="color:{MUTED};font-size:13px;">{warn if is_reset else "If you didn't create a MHAstry&trade; account, ignore this email."}</span>'),
     )
     text = f"{intro}\n\n{code}\n\nExpires in 10 minutes. Never share this code."
     return subject, html, text
 
 
 def welcome_email(full_name: str, web_origin: str = "") -> tuple[str, str, str]:
-    subject = "Welcome to MAstry™ — your career journey starts here"
+    subject = "Welcome to MHAstry™ — your career journey starts here"
     body = (
         _p(f"Hi {full_name},")
-        + _p("Your MAstry&trade; account is ready. Discover verified jobs, tailor your resume with the AI Career Agent, and track every application in one place.")
+        + _p("Your MHAstry&trade; account is ready. Discover verified jobs, tailor your resume with the AI Career Agent, and track every application in one place.")
     )
-    html = _layout("Welcome to MAstry™", body, "Explore Jobs", f"{web_origin}/jobs")
-    text = f"Hi {full_name},\n\nYour MAstry account is ready. Explore jobs: {web_origin}/jobs"
+    html = _layout("Welcome to MHAstry™", body, "Explore Jobs", f"{web_origin}/jobs")
+    text = f"Hi {full_name},\n\nYour MHAstry account is ready. Explore jobs: {web_origin}/jobs"
     return subject, html, text
 
 
@@ -139,14 +139,14 @@ def application_confirmation_email(
     ])
     body = (
         _p(f"Hi {safe_name},")
-        + _p(f"You have successfully applied for <b>{safe_title}</b> at <b>{safe_org}</b> on MAstry&trade;. Here is your confirmation summary:")
+        + _p(f"You have successfully applied for <b>{safe_title}</b> at <b>{safe_org}</b> on MHAstry&trade;. Here is your confirmation summary:")
         + summary_card
         + _p("Track status updates, recruiter replies, and interview schedules anytime from your student dashboard.")
     )
     html = _layout("Application Confirmation", body, "Track My Applications", f"{web_origin}/dashboard")
     text = (
         f"Hi {candidate_name},\n\n"
-        f"You have successfully applied for {job_title} at {org_name} on MAstry.\n\n"
+        f"You have successfully applied for {job_title} at {org_name} on MHAstry.\n\n"
         f"{details_txt}\n\n"
         f"Track your application: {web_origin}/dashboard"
     )
@@ -157,7 +157,7 @@ def new_applicant_alert_email(org_name: str, candidate_name: str, candidate_emai
     subject = f"New application: {candidate_name} applied for {job_title}"
     body = (
         _p(f"Hi {org_name} team,")
-        + _p(f"<b>{candidate_name}</b> ({candidate_email}) just applied for <b>{job_title}</b> on MAstry&trade;.")
+        + _p(f"<b>{candidate_name}</b> ({candidate_email}) just applied for <b>{job_title}</b> on MHAstry&trade;.")
     )
     html = _layout("New Application Received", body, "Review Applicants", applicants_url)
     text = f"Hi {org_name} team,\n\n{candidate_name} ({candidate_email}) applied for {job_title}.\nReview: {applicants_url}"
@@ -206,7 +206,7 @@ def interview_invite_email(candidate_name: str, job_title: str, org_name: str, t
 
 
 def org_verification_email(org_name: str, approved: bool, note: str, web_origin: str) -> tuple[str, str, str]:
-    subject = f"MAstry™ organization verification {'approved' if approved else 'update'}"
+    subject = f"MHAstry™ organization verification {'approved' if approved else 'update'}"
     verdict = "approved" if approved else "needs attention"
     body = (
         _p(f"The verification request for <b>{org_name}</b> was <b>{verdict}</b>.")
@@ -218,7 +218,7 @@ def org_verification_email(org_name: str, approved: bool, note: str, web_origin:
 
 
 def admin_alert_email(event: str, detail: str, admin_url: str = "") -> tuple[str, str, str]:
-    subject = f"[MAstry Admin] {event}"
+    subject = f"[MHAstry Admin] {event}"
     body = _p(f"<b>{event}</b>") + _p(detail)
     html = _layout("Admin Alert", body, "Open Admin Panel", admin_url or None)
     text = f"{event}\n\n{detail}"
@@ -226,7 +226,7 @@ def admin_alert_email(event: str, detail: str, admin_url: str = "") -> tuple[str
 
 
 def security_alert_email(user_name: str, event: str, web_origin: str) -> tuple[str, str, str]:
-    subject = "Security alert — MAstry™ account activity"
+    subject = "Security alert — MHAstry™ account activity"
     body = (
         _p(f"Hi {user_name},")
         + _p(f"We detected account activity that may need your attention: <b>{event}</b>.")

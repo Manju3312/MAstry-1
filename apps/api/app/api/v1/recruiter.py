@@ -495,7 +495,7 @@ def update_application_stage(application_id: str, payload: StageUpdateRequest, u
     app_row.status = payload.status
     reply_note = (payload.note or "").strip() or f"Moved to {payload.status.replace('_', ' ')}"
     db.add(ApplicationEvent(application_id=app_row.id, event_type="stage_updated", previous_status=prev, new_status=payload.status, actor_user_id=user.id, source="recruiter", note=reply_note))
-    db.add(Notification(user_id=app_row.user_id, title="Application update from recruiter", body=f"Status: {payload.status.replace('_', ' ').title()} — {reply_note}", kind="application", action_url="/dashboard"))
+    db.add(Notification(user_id=app_row.user_id, title="Application update from recruiter", body=f"Status: {payload.status.replace('_', ' ').title()} — {reply_note}", kind="application", action_url="/dashboard/applications"))
     cand = db.get(Profile, app_row.user_id)
     job = db.get(Job, app_row.job_id)
     db.commit()
@@ -563,7 +563,7 @@ def schedule_interview(application_id: str, title: str, scheduled_at: str, meeti
     db.add(iv)
     app_row.status = "interview"
     db.add(ApplicationEvent(application_id=app_row.id, event_type="interview_scheduled", previous_status=prev_status, new_status="interview", actor_user_id=user.id, source="recruiter", note=f"{title} scheduled for {dt.strftime('%d %b %Y')}"))
-    db.add(Notification(user_id=app_row.user_id, title="Interview scheduled", body=f"{title} scheduled for {dt.strftime('%d %b %Y')}.", kind="interview", action_url="/dashboard"))
+    db.add(Notification(user_id=app_row.user_id, title="Interview scheduled", body=f"{title} scheduled for {dt.strftime('%d %b %Y')}.", kind="interview", action_url="/dashboard/applications"))
     cand = db.get(Profile, app_row.user_id)
     job = db.get(Job, app_row.job_id)
     db.commit()
@@ -1121,3 +1121,183 @@ def reorder_job_questions(
     job.screening_questions = [q.question_text for q in ordered]
     db.commit()
     return [serialize_custom_question(q) for q in ordered]
+
+
+@router.post("/jobs/{job_id}/ai-shortlist")
+def ai_shortlist_job_applicants(
+    job_id: str,
+    payload: dict,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    """Score and rank submitted applicants against the job's JD + required skills + custom keywords.
+
+    When `apply_shortlist=true`, moves qualifying (`submitted`/`reviewing`/`under_review`) candidates with
+    `ats_score >= min_ats_score` into `shortlisted` and sends strictly that candidate's status email.
+    Never automatically rejects any candidate.
+    """
+    from app.models.entities import Resume
+    from app.services.ats import calculate_job_match_score
+
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+
+    try:
+        min_score = max(0, min(100, int(payload.get("min_ats_score", 65))))
+    except (TypeError, ValueError):
+        min_score = 65
+
+    raw_kw = payload.get("keywords") or []
+    if isinstance(raw_kw, str):
+        custom_keywords = [k.strip() for k in raw_kw.split(",") if k.strip()]
+    elif isinstance(raw_kw, list):
+        custom_keywords = [str(k).strip() for k in raw_kw if str(k).strip()]
+    else:
+        custom_keywords = []
+    apply_shortlist = bool(payload.get("apply_shortlist", False))
+
+    apps = (
+        db.query(Application)
+        .filter(
+            Application.organization_id == org.id,
+            Application.job_id == job.id,
+            Application.status.notin_(["draft", "withdrawn"]),
+        )
+        .all()
+    )
+
+    ranked: list[dict] = []
+    newly_shortlisted = 0
+    shortlisted_notifications: list[tuple[str, str, str, int]] = []
+
+    for a in apps:
+        cand = db.get(Profile, a.user_id)
+        sp = db.get(StudentProfile, a.user_id)
+        rv = db.get(ResumeVersion, a.resume_version_id) if a.resume_version_id else None
+        res = db.get(Resume, a.resume_id) if a.resume_id else None
+        user_skills = [us.skill.name for us in db.query(UserSkill).filter_by(user_id=a.user_id).all() if us.skill]
+
+        if rv and rv.content_markdown:
+            resume_text = rv.content_markdown
+        elif res and res.raw_text:
+            resume_text = res.raw_text
+        else:
+            prof = (a.application_snapshot or {}).get("professional") or {}
+            resume_text = " ".join(str(v) for v in prof.values() if v)
+
+        match = calculate_job_match_score(resume_text, job, student=sp, user_skills=user_skills)
+        base_score = int(match.get("score", 0))
+        matched_kw = list(match.get("matched_keywords") or [])
+        missing_kw = list(match.get("missing_keywords") or [])
+        eligibility_passed = bool(match.get("eligibility_passed", True))
+        eligibility_reasons = list(match.get("eligibility_reasons") or [])
+
+        if custom_keywords:
+            hay = f"{resume_text} {' '.join(user_skills)}".lower()
+            extra_matched = [k for k in custom_keywords if k.lower() in hay]
+            extra_missing = [k for k in custom_keywords if k.lower() not in hay]
+            extra_pct = int((len(extra_matched) / len(custom_keywords)) * 100)
+            blended_score = int(round(0.65 * base_score + 0.35 * extra_pct))
+            for k in extra_matched:
+                if k.lower() not in {x.lower() for x in matched_kw}:
+                    matched_kw.append(k)
+            for k in extra_missing:
+                if k.lower() not in {x.lower() for x in missing_kw}:
+                    missing_kw.append(k)
+        else:
+            blended_score = base_score
+
+        qualifies = blended_score >= min_score and eligibility_passed
+        updated_status = a.status
+
+        if apply_shortlist and qualifies and a.status in {"submitted", "reviewing", "under_review"}:
+            prev = a.status
+            a.status = "shortlisted"
+            updated_status = "shortlisted"
+            newly_shortlisted += 1
+            note = f"AI-assisted ATS shortlist (score {blended_score}/100, threshold {min_score}/100). Confirmed by recruiter."
+            db.add(
+                ApplicationEvent(
+                    application_id=a.id,
+                    event_type="stage_updated",
+                    previous_status=prev,
+                    new_status="shortlisted",
+                    actor_user_id=user.id,
+                    source="recruiter",
+                    note=note,
+                )
+            )
+            db.add(
+                Notification(
+                    user_id=a.user_id,
+                    title="Application Shortlisted",
+                    body=f"Your application for {job.title} at {org.name} has been shortlisted for the next stage of review (ATS score: {blended_score}/100).",
+                    kind="application",
+                    action_url="/dashboard/applications",
+                )
+            )
+            shortlisted_notifications.append((a.id, a.user_id, cand.full_name if cand else "Candidate", blended_score))
+
+        snap_p = (a.application_snapshot or {}).get("personal") or {}
+        ranked.append({
+            "application_id": a.id,
+            "candidate_id": a.user_id,
+            "candidate_name": snap_p.get("full_name") or (cand.full_name if cand else "Candidate"),
+            "candidate_email": snap_p.get("email") or (cand.email if cand else ""),
+            "status": updated_status,
+            "ats_score": blended_score,
+            "stored_ats_score": rv.ats_score if rv else None,
+            "eligibility_passed": eligibility_passed,
+            "eligibility_reasons": eligibility_reasons,
+            "matched_keywords": matched_kw[:12],
+            "missing_keywords": missing_kw[:10],
+            "qualifies": qualifies,
+            "recommended_action": "Shortlist" if qualifies else "Human Review",
+            "fairness_note": "Advisory ATS/keyword match only — human recruiter decides final shortlisting and rejections.",
+        })
+
+    if apply_shortlist and newly_shortlisted > 0:
+        db.commit()
+        for app_id, uid, full_name, score_val in shortlisted_notifications:
+            cand = db.get(Profile, uid)
+            if email_configured() and cand and cand.email:
+                subj, html, text = application_status_email(
+                    full_name,
+                    job.title,
+                    org.name,
+                    "shortlisted",
+                    settings.primary_web_origin,
+                    reply_message=f"We are pleased to inform you that your application for {job.title} has been shortlisted for the next stage of our selection process.",
+                )
+                send_transactional_email(
+                    cand.email,
+                    subj,
+                    html,
+                    text,
+                    db=db,
+                    user_id=uid,
+                    category="application_update",
+                    idempotency_key=f"ai-shortlist-{app_id}-{secrets.token_hex(3)}",
+                    background=True,
+                )
+            realtime_hub.emit(
+                f"user:{uid}",
+                "application.updated",
+                {"id": app_id, "status": "shortlisted", "ats_score": score_val},
+            )
+        realtime_hub.emit(f"org:{org.id}", "application.updated", {"job_id": job.id, "shortlisted_count": newly_shortlisted})
+
+    ranked.sort(key=lambda x: (x["qualifies"], x["ats_score"]), reverse=True)
+    return {
+        "job_id": job.id,
+        "job_title": job.title,
+        "min_ats_score": min_score,
+        "keywords_used": custom_keywords or [s.skill_name for s in job.skills],
+        "total_applicants": len(ranked),
+        "qualifying_count": sum(1 for r in ranked if r["qualifies"]),
+        "newly_shortlisted": newly_shortlisted,
+        "apply_shortlist": apply_shortlist,
+        "candidates": ranked,
+    }

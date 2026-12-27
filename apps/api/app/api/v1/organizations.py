@@ -278,7 +278,7 @@ def invite_org_member(
 
     target_user = db.query(Profile).filter_by(email=target_email).first()
     if not target_user:
-        raise HTTPException(404, "Target user must sign up on MAstry™ first before being added to an organization.")
+        raise HTTPException(404, "Target user must sign up on MHAstry™ first before being added to an organization.")
 
     allowed_member_roles = {"institution_admin"} if org.kind == "institution" else {"recruiter", "employer_admin"}
     target_role = payload.role if payload.role in allowed_member_roles else ("institution_admin" if org.kind == "institution" else "recruiter")

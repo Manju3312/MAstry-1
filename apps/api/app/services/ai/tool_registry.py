@@ -1,4 +1,4 @@
-"""Central Pydantic-validated tool registry for MAstry AI capabilities."""
+"""Central Pydantic-validated tool registry for MHAstry AI capabilities."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

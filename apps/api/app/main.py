@@ -83,9 +83,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="MAstry™ API",
+    title="MHAstry™ API",
     version="1.0.0",
-    description="LEARN • SKILL • APPLY • GET HIRED — Backend API",
+    description="BRIDGING TALENT & OPPORTUNITIES — Backend API",
     lifespan=lifespan,
 )
 app.state.limiter = limiter
@@ -177,7 +177,7 @@ def health():
             }
     return {
         "status": "healthy",
-        "service": "MAstry API",
+        "service": "MHAstry API",
         "database": database_info,
         "supabase_project_configured": bool(settings.supabase_url.strip()),
     }
@@ -185,4 +185,4 @@ def health():
 
 @app.get("/")
 def root():
-    return {"brand": "MAstry™", "tagline": "LEARN • SKILL • APPLY • GET HIRED", "docs": "/docs", "api_prefix": settings.api_prefix}
+    return {"brand": "MHAstry™", "tagline": "BRIDGING TALENT & OPPORTUNITIES", "docs": "/docs", "api_prefix": settings.api_prefix}

@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=str(_ROOT_ENV), extra="ignore")
 
     app_env: str = "development"
-    app_name: str = "MAstry API"
+    app_name: str = "MHAstry API"
     api_prefix: str = "/api/v1"
     num_workers: int = 1
 

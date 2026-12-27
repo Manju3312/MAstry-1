@@ -1,4 +1,4 @@
-"""Unified MAstry AI intelligence architecture package."""
+"""Unified MHAstry AI intelligence architecture package."""
 from __future__ import annotations
 
 __all__ = [

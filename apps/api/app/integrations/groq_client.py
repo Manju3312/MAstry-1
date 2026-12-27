@@ -1,4 +1,4 @@
-"""Server-side Groq Cloud API client for the MAstry AI unified assistant.
+"""Server-side Groq Cloud API client for the MHAstry AI unified assistant.
 
 - API key stays server-side only (GROQ_API_KEY env var).
 - OpenAI-compatible /chat/completions adapter with SSE streaming, strict JSON

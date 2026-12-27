@@ -1,4 +1,4 @@
-"""MAstry AI modular specialist agents registry."""
+"""MHAstry AI modular specialist agents registry."""
 from .registry import (
     SPECIALIST_AGENTS,
     get_agent_spec,

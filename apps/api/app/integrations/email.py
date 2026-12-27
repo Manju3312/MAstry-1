@@ -80,10 +80,10 @@ def _parse_sender(email_from: str) -> tuple[str, str]:
     """Parse 'Display Name <addr@example.com>' or bare 'addr@example.com'."""
     raw = (email_from or "noreply@mastry.in").strip()
     if "<" in raw and ">" in raw:
-        name = raw.split("<", 1)[0].strip().strip('"') or "MAstry"
+        name = raw.split("<", 1)[0].strip().strip('"') or "MHAstry"
         addr = raw.split("<", 1)[1].split(">", 1)[0].strip()
         return name, addr
-    return "MAstry", raw
+    return "MHAstry", raw
 
 
 def _active_provider_name() -> str:

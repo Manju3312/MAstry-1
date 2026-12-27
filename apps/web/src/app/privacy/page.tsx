@@ -5,14 +5,14 @@ export default function PrivacyPage() {
   return (
     <LegalLayout
       title="Privacy Policy"
-      subtitle="Aligned with India's Digital Personal Data Protection (DPDP) Act 2023 and core GDPR privacy principles. Applies to everyone who visits or uses MAstry."
+      subtitle="Aligned with India's Digital Personal Data Protection (DPDP) Act 2023 and core GDPR privacy principles. Applies to everyone who visits or uses MHAstry."
     >
       <LegalSection id="scope" title="1. Scope & Who We Are">
         <p>
-          This Privacy Policy explains how MAstry (&ldquo;MAstry&rdquo;, &ldquo;we&rdquo;, &ldquo;our&rdquo;,
+          This Privacy Policy explains how MHAstry (&ldquo;MHAstry&rdquo;, &ldquo;we&rdquo;, &ldquo;our&rdquo;,
           &ldquo;us&rdquo;) collects, uses, stores, shares, and protects personal data for anyone who visits
           our website, creates a Student or Recruiter account, posts jobs, joins community channels, or uses
-          MAstry AI.
+          MHAstry AI.
         </p>
         <p>
           <strong>Data Fiduciary Details:</strong> [Insert Registered Legal Entity Name, Registered Office
@@ -64,7 +64,7 @@ export default function PrivacyPage() {
         <ul className="list-disc space-y-1.5 pl-5">
           <li>Provide authentication, email verification, role-based access, and platform security.</li>
           <li>Match students with verified job listings and calculate transparent eligibility/relevance scores.</li>
-          <li>Generate ATS-safe PDF/Word resume drafts, cover letters, mock interviews, and tutoring responses via MAstry AI.</li>
+          <li>Generate ATS-safe PDF/Word resume drafts, cover letters, mock interviews, and tutoring responses via MHAstry AI.</li>
           <li>Deliver applications and candidate snapshots to recruiters <strong>only</strong> after the student explicitly applies or approves submission.</li>
           <li>Send transactional notifications (verification codes, application confirmations, recruiter status updates, interview reminders).</li>
           <li>Prevent fraud, spam, fake job postings, and unauthorized access, and comply with applicable law.</li>
@@ -77,7 +77,7 @@ export default function PrivacyPage() {
 
       <LegalSection id="sharing" title="4. Third-Party Processors & Data Sharing">
         <p>
-          To operate MAstry reliably, limited data is processed by infrastructure and AI service providers
+          To operate MHAstry reliably, limited data is processed by infrastructure and AI service providers
           under least-privilege access:
         </p>
         <div className="overflow-x-auto rounded-2xl border border-[#DCE6F5]">
@@ -97,7 +97,7 @@ export default function PrivacyPage() {
               </tr>
               <tr>
                 <td className="px-4 py-2.5 font-semibold">AI Inference &amp; Ranking</td>
-                <td className="px-4 py-2.5">Groq, Cohere, Google Gemini (and optional self-hosted MAstry model runtime)</td>
+                <td className="px-4 py-2.5">Groq, Cohere, Google Gemini (and optional self-hosted MHAstry model runtime)</td>
                 <td className="px-4 py-2.5">Natural-language tutoring, resume analysis, embeddings, and semantic reranking.</td>
               </tr>
               <tr>
@@ -127,7 +127,7 @@ export default function PrivacyPage() {
       <LegalSection id="minors" title="5. Children & Minors (Under 18)">
         <p>
           If a user indicates they are a minor (under 18 years of age under India&rsquo;s DPDP Act 2023),
-          MAstry records explicit <code>parental_consent</code> at signup. We do not perform targeted
+          MHAstry records explicit <code>parental_consent</code> at signup. We do not perform targeted
           advertising, commercial tracking, or harmful profiling of minors. Parents or legal guardians may
           review, export, or request deletion of a minor&rsquo;s data via the{" "}
           <Link href="/grievance" className="font-semibold text-[#075BCC] underline">
@@ -156,7 +156,7 @@ export default function PrivacyPage() {
             Grievance &amp; Requests
           </Link>
           , your account is marked deleted and removed from active platform access. Individual AI
-          conversations and AI memory items can also be deleted directly inside MAstry AI.
+          conversations and AI memory items can also be deleted directly inside MHAstry AI.
         </p>
       </LegalSection>
 
@@ -171,7 +171,7 @@ export default function PrivacyPage() {
             </Link>{" "}
             page when signed in).
           </li>
-          <li><strong>Right to Correction:</strong> Update inaccurate profile, education, or skill details anytime in your Student Hub.</li>
+          <li><strong>Right to Correction:</strong> Update inaccurate profile, education, or skill details at any time in your Student Hub.</li>
           <li><strong>Right to Erasure &amp; Withdraw Consent:</strong> Request account deletion or withdraw consent at any time.</li>
           <li><strong>Right to Grievance Redressal:</strong> Submit privacy complaints through our dedicated grievance channel.</li>
         </ul>
@@ -179,7 +179,7 @@ export default function PrivacyPage() {
 
       <LegalSection id="changes" title="9. Updates to This Policy">
         <p>
-          We may update this Privacy Policy as MAstry evolves. Material updates will be reflected by an
+          We may update this Privacy Policy as MHAstry evolves. Material updates will be reflected by an
           updated version number and effective date at the top of this page and recorded for new consents.
         </p>
       </LegalSection>

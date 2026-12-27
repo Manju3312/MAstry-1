@@ -6,15 +6,17 @@
 }
 
 :root {
-  --mastry-navy: #061a48;
-  --mastry-cobalt: #075bcc;
+  --mastry-navy: #121224;
+  --mastry-cobalt: #275df5;
   --mastry-azure: #079bea;
-  --mastry-ice: #eff7ff;
-  --mastry-canvas: #f8fafe;
+  --mastry-gold: #e0b03c;
+  --mastry-gold-soft: #fdf6e3;
+  --mastry-ice: #f1f5ff;
+  --mastry-canvas: #f7f8fa;
   --mastry-paper: #ffffff;
-  --mastry-border: #dce6f5;
-  --mastry-ink: #111f3f;
-  --mastry-muted: #5a6b8c;
+  --mastry-border: #e7e7f1;
+  --mastry-ink: #121224;
+  --mastry-muted: #474d6a;
 }
 
 @layer base {
@@ -38,12 +40,35 @@
 }
 
 .mastry-grid-bg {
-  background-image:
-    linear-gradient(to right, rgba(7, 91, 204, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(7, 91, 204, 0.045) 1px, transparent 1px);
-  background-size: 40px 40px;
+  background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(39, 93, 245, 0.08), transparent 65%),
+    linear-gradient(180deg, #ffffff 0%, #f7f8fa 38%, #f7f8fa 100%);
 }
 
 .mastry-ribbon-gradient {
-  background: linear-gradient(135deg, #061a48 0%, #075bcc 58%, #079bea 100%);
+  background: linear-gradient(135deg, #0b1c48 0%, #275df5 65%, #079bea 100%);
+}
+
+.naukri-search-bar {
+  box-shadow: 0 20px 44px -14px rgba(18, 18, 36, 0.12), 0 4px 12px rgba(39, 93, 245, 0.06);
+}
+
+.naukri-card {
+  border: 1px solid #e7e7f1;
+  background-color: #ffffff;
+  transition: box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.naukri-card:hover {
+  border-color: #cfd6ea;
+  box-shadow: 0 10px 26px rgba(18, 18, 36, 0.07);
+}
+
+.mhastry-gold-pill {
+  background: linear-gradient(90deg, #fdf6e3 0%, #fff9ea 100%);
+  border: 1px solid rgba(224, 176, 60, 0.45);
+  color: #8a6400;
+}
+
+.mhastry-gold-accent {
+  background: linear-gradient(90deg, #d4a017 0%, #f0c954 55%, #d4a017 100%);
 }

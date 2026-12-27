@@ -1,4 +1,4 @@
-"""MAstry AI assistant API: chat, conversation history, feedback, usage,
+"""MHAstry AI assistant API: chat, conversation history, feedback, usage,
 and the admin knowledge centre."""
 from __future__ import annotations
 

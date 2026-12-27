@@ -33,7 +33,7 @@ export function LegalLayout({ title, subtitle, children }: LegalLayoutProps) {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-[#075BCC]">
-              MAstry Legal &amp; Trust Center
+              MHAstry Legal &amp; Trust Center
             </p>
             <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-[#061A48] sm:text-3xl">
               {title}
@@ -87,7 +87,7 @@ export function LegalLayout({ title, subtitle, children }: LegalLayoutProps) {
         <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs leading-relaxed text-amber-950">
           <p className="font-bold">Important Legal Notice</p>
           <p className="mt-1">
-            These policies accurately describe how the MAstry platform currently operates (including
+            These policies accurately describe how the MHAstry platform currently operates (including
             authentication, private storage, DPDP rights, community moderation, and AI workflows).
             Before commercial public launch, the platform operator should insert the registered
             company legal name, physical office address, and designated Grievance Officer contact

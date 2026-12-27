@@ -223,7 +223,7 @@ def admin_approve_role_request(
     req.status = "approved"
     req.reviewed_by = user.id
     req.reviewed_at = datetime.now(timezone.utc)
-    req.review_note = note or "Approved by MAstry Super Admin"
+    req.review_note = note or "Approved by MHAstry Super Admin"
 
     db.add(
         Notification(
@@ -344,14 +344,14 @@ def admin_approve_profile_verification(
     row.status = "verified"
     row.reviewed_by = user.id
     row.reviewed_at = now
-    row.review_notes = note or "Verified by MAstry team"
+    row.review_notes = note or "Verified by MHAstry team"
     row.expires_at = now + timedelta(days=expires_days)
 
     db.add(
         Notification(
             user_id=row.user_id,
             title="Student profile verified",
-            body="Your MAstry student verification has been approved.",
+            body="Your MHAstry student verification has been approved.",
             kind="verification",
             action_url="/dashboard",
         )

@@ -1,4 +1,4 @@
-"""MAstry Unified AI Engine (M-UAE) gateway routes.
+"""MHAstry Unified AI Engine (M-UAE) gateway routes.
 
 Extends the existing /api/v1/ai namespace without creating a second AI service:
 - GET  /api/v1/ai/health       -> runtime, failover, self-hosted & RAG status (zero secrets)
@@ -77,7 +77,7 @@ def muae_health(db: Session = Depends(get_db)) -> dict[str, Any]:
     training_env = check_training_environment()
 
     return {
-        "engine": "MAstry Unified AI Engine (M-UAE)",
+        "engine": "MHAstry Unified AI Engine (M-UAE)",
         "architecture": "single_unified_engine",
         "primary_provider": primary.name,
         "fallback_providers": fallbacks,
@@ -104,7 +104,7 @@ def muae_models(user: Profile = Depends(get_current_user), db: Session = Depends
     """Expose the single unified model registry and role/task tiering configuration."""
     roles = get_active_role_names(db, user.id)
     return {
-        "engine": "MAstry Unified AI Engine (M-UAE)",
+        "engine": "MHAstry Unified AI Engine (M-UAE)",
         "single_engine_policy": "Student and recruiter workflows share one unified AI engine scoped by RBAC.",
         "caller_roles": roles,
         "primary_provider": get_primary_provider().name,

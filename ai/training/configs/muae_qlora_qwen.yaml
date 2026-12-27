@@ -1,4 +1,4 @@
-# MAstry Unified AI Engine (M-UAE) — Single Shared QLoRA Fine-Tuning Config
+# MHAstry Unified AI Engine (M-UAE) — Single Shared QLoRA Fine-Tuning Config
 # Trains ONE unified LoRA adapter across BOTH Student & Recruiter tasks on top of
 # a single commercially permissible open-weight foundation model (Apache-2.0).
 

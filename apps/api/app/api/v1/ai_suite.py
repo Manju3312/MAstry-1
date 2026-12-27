@@ -1,4 +1,4 @@
-"""MAstry AI Specialist Suite APIs:
+"""MHAstry AI Specialist Suite APIs:
 - GET  /ai/agents                       list specialist agents for caller's role
 - CRUD /ai/memory                       candidate-isolated personal AI memory
 - CRUD /ai/learning                     AI Tutor learning progress & weak areas
@@ -265,7 +265,7 @@ def list_practice_tests(user: Profile = Depends(get_current_user), db: Session =
 def generate_practice_test(payload: PracticeTestCreateRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     ai_out = chat_json(
         (
-            "You are the MAstry AI Exam Preparation Agent. Generate original PRACTICE questions (never claim they are official past papers).\n"
+            "You are the MHAstry AI Exam Preparation Agent. Generate original PRACTICE questions (never claim they are official past papers).\n"
             "Return strict JSON: {\"questions\": [{\"id\": \"q1\", \"question\": \"...\", \"type\": \"mcq\"|\"descriptive\", "
             "\"options\": [\"A\", \"B\", \"C\", \"D\"], \"correct_answer\": \"...\", \"explanation\": \"...\"}]}"
         ),
@@ -389,7 +389,7 @@ def generate_cover_letter(payload: CoverLetterGenerateRequest, user: Profile = D
 
     ai_out = chat_json(
         (
-            "You are the MAstry AI Cover Letter Agent. Write a crisp, factual, company-specific cover letter in Markdown "
+            "You are the MHAstry AI Cover Letter Agent. Write a crisp, factual, company-specific cover letter in Markdown "
             "using ONLY verified candidate information. NEVER fabricate employers, degrees, dates, or achievements.\n"
             "Return strict JSON: {\"content_markdown\": \"...\"}"
         ),

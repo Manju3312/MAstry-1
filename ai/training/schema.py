@@ -1,4 +1,4 @@
-"""Standardized record schema for the MAstry Unified AI Engine (M-UAE) dataset pipeline.
+"""Standardized record schema for the MHAstry Unified AI Engine (M-UAE) dataset pipeline.
 
 Every student and recruiter training example shares this single JSONL contract
 with strict license, consent, PII, and provenance metadata.
@@ -36,7 +36,7 @@ ConsentStatus = Literal["original_mastry", "public_open_license", "explicitly_co
 PIIClassification = Literal["none", "anonymized", "contains_pii"]
 ReviewerStatus = Literal["approved", "pending_review", "rejected"]
 
-# Only commercially permissible open licenses & original/consented MAstry sources may enter training.
+# Only commercially permissible open licenses & original/consented MHAstry sources may enter training.
 ALLOWED_COMMERCIAL_LICENSES: frozenset[str] = frozenset({
     "apache-2.0",
     "mit",

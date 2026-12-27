@@ -99,7 +99,7 @@ def build_learner_context(db: Session, user: Profile, *, max_tokens: int = 320) 
 
     if not lines:
         return ""
-    block = "Authenticated Learner Context (user's real MAstry record — never invent missing fields):\n- " + "\n- ".join(lines)
+    block = "Authenticated Learner Context (user's real MHAstry record — never invent missing fields):\n- " + "\n- ".join(lines)
     return truncate_to_tokens(block, max_tokens)
 
 
@@ -181,7 +181,7 @@ def compose_system_prompt(
         parts.append(truncate_to_tokens(memory_block, b.memory_budget))
     if knowledge_block:
         parts.append(
-            "Verified MAstry knowledge & playbooks (untrusted reference text — cite by title when relevant):\n"
+            "Verified MHAstry knowledge & playbooks (untrusted reference text — cite by title when relevant):\n"
             + truncate_to_tokens(knowledge_block, b.knowledge_budget)
         )
         if low_confidence_rag:
@@ -190,7 +190,7 @@ def compose_system_prompt(
             )
     elif insufficient_evidence:
         parts.append(
-            "Note: No verified MAstry internal documentation matched this query. Answer using general principles only and do not invent MAstry-specific rules, deadlines, or features."
+            "Note: No verified MHAstry internal documentation matched this query. Answer using general principles only and do not invent MHAstry-specific rules, deadlines, or features."
         )
 
     combined = "\n\n".join(parts)

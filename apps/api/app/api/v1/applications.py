@@ -110,7 +110,7 @@ def _get_job_questions(job: Job, db: Session) -> list[JobApplicationQuestion]:
 
 
 def _sync_permitted_profile_fields(user: Profile, db: Session, snapshot: dict) -> None:
-    """Optionally update student's permitted MAstry profile fields without forcing overwrite of ownership."""
+    """Optionally update student's permitted MHAstry profile fields without forcing overwrite of ownership."""
     personal = snapshot.get("personal") or {}
     edu = snapshot.get("education") or {}
     if personal.get("full_name"):
@@ -404,12 +404,12 @@ def apply_to_job(
     if payload.save_to_profile:
         _sync_permitted_profile_fields(user, db, snapshot)
 
-    db.add(ApplicationConsent(application_id=app_row.id, user_id=user.id, consented=True, consent_text="Candidate confirmed native MAstry application submission."))
-    db.add(ApplicationEvent(application_id=app_row.id, event_type="application_submitted", new_status="submitted", actor_user_id=user.id, source="native", note="Submitted via MAstry."))
-    db.add(Notification(user_id=user.id, title="Application submitted", body=f"Your application for {job.title} was submitted.", kind="application", action_url="/dashboard"))
+    db.add(ApplicationConsent(application_id=app_row.id, user_id=user.id, consented=True, consent_text="Candidate confirmed native MHAstry application submission."))
+    db.add(ApplicationEvent(application_id=app_row.id, event_type="application_submitted", new_status="submitted", actor_user_id=user.id, source="native", note="Submitted via MHAstry."))
+    db.add(Notification(user_id=user.id, title="Application submitted", body=f"Your application for {job.title} was submitted.", kind="application", action_url="/dashboard/applications"))
     for member in db.query(OrganizationMember).filter_by(organization_id=job.organization_id, status="active").all():
         if member.user_id != user.id:
-            db.add(Notification(user_id=member.user_id, title="New application received", body=f"{snapshot['personal']['full_name'] or user.full_name} applied for {job.title}.", kind="application", action_url="/recruiter"))
+            db.add(Notification(user_id=member.user_id, title="New application received", body=f"{snapshot['personal']['full_name'] or user.full_name} applied for {job.title}.", kind="application", action_url="/recruiter/applicants"))
     db.commit()
     _notify_application_emails(db, app_row, job, user)
     serialized = serialize_application(app_row, db)

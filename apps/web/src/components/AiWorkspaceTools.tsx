@@ -278,7 +278,7 @@ export function AiWorkspaceTools({
           count: 5,
         }),
       });
-      onNotice("Practice test generated from MAstry AI Exam Prep Agent.");
+      onNotice("Practice test generated from MHAstry AI Exam Prep Agent.");
       await onRefreshAll();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not generate practice test.");
@@ -538,7 +538,7 @@ export function AiWorkspaceTools({
                   onClick={() =>
                     void downloadAuthFile(
                       `/resumes/versions/${tailored.id}/download?format=pdf&template=${encodeURIComponent(selectedTemplate)}`,
-                      `MAstry-Resume-${selectedTemplate}.pdf`
+                      `MHAstry-Resume-${selectedTemplate}.pdf`
                     )
                   }
                   className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95"
@@ -550,7 +550,7 @@ export function AiWorkspaceTools({
                   onClick={() =>
                     void downloadAuthFile(
                       `/resumes/versions/${tailored.id}/download?format=docx&template=${encodeURIComponent(selectedTemplate)}`,
-                      `MAstry-Resume-${selectedTemplate}.docx`
+                      `MHAstry-Resume-${selectedTemplate}.docx`
                     )
                   }
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#061A48] px-4 py-2 text-xs font-bold text-white hover:bg-[#075BCC]"
@@ -562,7 +562,7 @@ export function AiWorkspaceTools({
                   onClick={() =>
                     void downloadAuthFile(
                       `/resumes/versions/${tailored.id}/download?format=html&template=${encodeURIComponent(selectedTemplate)}`,
-                      `MAstry-Resume-${selectedTemplate}.html`
+                      `MHAstry-Resume-${selectedTemplate}.html`
                     )
                   }
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[#075BCC]/30 bg-white px-3 py-2 text-xs font-bold text-[#075BCC] hover:bg-[#EFF7FF]"
@@ -605,7 +605,7 @@ export function AiWorkspaceTools({
             onChange={(e) => onSelectJobId(e.target.value)}
             className="w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2 text-xs font-semibold text-[#061A48]"
           >
-            <option value="">Optional: pick a verified MAstry job...</option>
+            <option value="">Optional: pick a verified MHAstry job...</option>
             {jobs.map((j) => (
               <option key={j.id} value={j.id}>
                 {j.title} — {j.company_name}
@@ -816,7 +816,7 @@ export function AiWorkspaceTools({
             <h2 className="text-lg font-extrabold text-[#061A48]">Personal AI Memory</h2>
           </div>
           <p className="text-xs text-[#5A6B8C]">
-            Private and isolated to your account. Edit or delete any preference MAstry AI should remember.
+            Private and isolated to your account. Edit or delete any preference MHAstry AI should remember.
           </p>
           <div className="grid gap-2 sm:grid-cols-3">
             <select value={memCat} onChange={(e) => setMemCat(e.target.value)} className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2 text-xs font-semibold">

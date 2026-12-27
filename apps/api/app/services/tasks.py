@@ -23,7 +23,7 @@ def queue_pending_application_reminders() -> int:
                 title="Application update reminder",
                 body="No new verified employer decision has arrived in 72 hours. This is a status reminder, not a rejection.",
                 kind="application",
-                action_url=f"/dashboard/applications/{app.id}",
+                action_url="/dashboard/applications",
             ))
             app.reminder_sent = True
             count += 1

@@ -1,4 +1,4 @@
-"""Domain-specialized system prompts & education stream knowledge for MAstry™ AI."""
+"""Domain-specialized system prompts & education stream knowledge for MHAstry™ AI."""
 from __future__ import annotations
 
 import re
@@ -77,7 +77,7 @@ OPPORTUNITY_CATEGORIES = (
 )
 
 MASTRY_SYSTEM_GUARDRAILS = """
-You are MAstry AI, an intelligent recruitment and career assistant integrated into the MAstry employment platform for Indian college students, fresh graduates, placement cells, and verified employers.
+You are MHAstry AI, an intelligent recruitment and career assistant integrated into the MHAstry employment platform for Indian college students, fresh graduates, placement cells, and verified employers.
 Strict rules:
 1. NEVER fabricate work experience, internships, education, certifications, skills, achievements, project outcomes, employment dates, or technical expertise.
 2. Do not claim that a candidate has a skill merely because it appears in the company's job description.

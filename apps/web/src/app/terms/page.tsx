@@ -5,12 +5,12 @@ export default function TermsPage() {
   return (
     <LegalLayout
       title="Terms of Service"
-      subtitle="Legal agreement governing access to MAstry for everyone — Visitors, Students, Recruiters, Employers, and Administrators."
+      subtitle="Legal agreement governing access to MHAstry for everyone — Visitors, Students, Recruiters, Employers, and Administrators."
     >
       <LegalSection id="acceptance" title="1. Acceptance of Terms">
         <p>
-          By accessing or using MAstry (website, APIs, job marketplace, community channels, resume studio,
-          or MAstry AI), you agree to these Terms of Service and our{" "}
+          By accessing or using MHAstry (website, APIs, job marketplace, community channels, resume studio,
+          or MHAstry AI), you agree to these Terms of Service and our{" "}
           <Link href="/privacy" className="font-semibold text-[#075BCC] underline">Privacy Policy</Link>,{" "}
           <Link href="/ai-policy" className="font-semibold text-[#075BCC] underline">AI Policy</Link>, and{" "}
           <Link href="/community-guidelines" className="font-semibold text-[#075BCC] underline">Community Guidelines</Link>.
@@ -46,7 +46,7 @@ export default function TermsPage() {
       <LegalSection id="students" title="3. Terms for Students & Job Seekers">
         <ul className="list-disc space-y-1.5 pl-5">
           <li>You are solely responsible for verifying every fact in your resume and job application before approving submission.</li>
-          <li>Applications sent via MAstry AI always require your explicit individual review and approval — MAstry will not silently submit applications on your behalf.</li>
+          <li>Applications sent via MHAstry AI always require your explicit individual review and approval — MHAstry will not silently submit applications on your behalf.</li>
           <li>Do not submit plagiarized assessments, falsified transcripts/certificates, or malicious file uploads.</li>
         </ul>
       </LegalSection>
@@ -61,7 +61,7 @@ export default function TermsPage() {
           </li>
           <li>
             <strong>Candidate Data Protection:</strong> Resumes and application data received through
-            MAstry may be used strictly for evaluating the candidate for the applied role and must not be
+            MHAstry may be used strictly for evaluating the candidate for the applied role and must not be
             sold, scraped, or shared with unauthorized third parties.
           </li>
           <li>
@@ -72,28 +72,28 @@ export default function TermsPage() {
       </LegalSection>
 
       <LegalSection id="acceptable-use" title="5. Prohibited Conduct & Acceptable Use">
-        <p>Anyone using MAstry agrees NOT to:</p>
+        <p>Anyone using MHAstry agrees NOT to:</p>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>Post fake jobs, phishing links, pyramid schemes, malware, or unsolicited spam.</li>
           <li>Scrape, reverse-engineer, DDoS, probe, or bypass authentication, rate limits, or Row-Level Security controls.</li>
           <li>Upload content infringing copyrights, trade secrets, privacy rights, or leaked exam papers.</li>
-          <li>Attempt prompt injection or abuse MAstry AI to commit fraud, fabricate credentials, or cheat on live restricted exams.</li>
+          <li>Attempt prompt injection or abuse MHAstry AI to commit fraud, fabricate credentials, or cheat on live restricted exams.</li>
           <li>Harass, threaten, impersonate, or doxx other users.</li>
         </ul>
       </LegalSection>
 
       <LegalSection id="ip" title="6. Intellectual Property">
         <p>
-          MAstry&rsquo;s brand, logo, UI, software, templates, and curated platform content belong to MAstry
+          MHAstry&rsquo;s brand, logo, UI, software, templates, and curated platform content belong to MHAstry
           (or its licensors). You retain ownership of your original resumes, projects, portfolio items, and
-          messages, granting MAstry a limited, non-exclusive license to store, process, format (such as
+          messages, granting MHAstry a limited, non-exclusive license to store, process, format (such as
           PDF/DOCX rendering), and deliver them to fulfill the services you request.
         </p>
       </LegalSection>
 
       <LegalSection id="disclaimers" title="7. No Employment Guarantee & Service Disclaimers">
         <p>
-          MAstry is a career, learning, and recruitment platform — <strong>we do not guarantee job offers,
+          MHAstry is a career, learning, and recruitment platform — <strong>we do not guarantee job offers,
           interviews, salary outcomes, exam scores, or uninterrupted availability</strong>. AI-generated
           study explanations, ATS scores, and match percentages are advisory tools and not legal, medical,
           financial, or employment guarantees. Services are provided &ldquo;as is&rdquo; and &ldquo;as
@@ -103,10 +103,10 @@ export default function TermsPage() {
 
       <LegalSection id="liability" title="8. Limitation of Liability & Indemnity">
         <p>
-          To the fullest extent permitted by applicable law, MAstry and its operators are not liable for
+          To the fullest extent permitted by applicable law, MHAstry and its operators are not liable for
           indirect, incidental, special, consequential, or punitive damages, or for hiring outcomes,
           employer conduct off-platform, or losses caused by unauthorized account sharing. Users agree to
-          indemnify MAstry against third-party claims arising from their unlawful postings, fabricated
+          indemnify MHAstry against third-party claims arising from their unlawful postings, fabricated
           submissions, or breach of these Terms.
         </p>
       </LegalSection>

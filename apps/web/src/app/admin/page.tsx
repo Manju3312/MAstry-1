@@ -109,7 +109,7 @@ export default function AdminConsolePage() {
         method: "POST",
         body: JSON.stringify({
           decision: approve ? "approve" : "reject",
-          note: approve ? "Approved by MAstry Admin" : "Rejected by MAstry Admin",
+          note: approve ? "Approved by MHAstry Admin" : "Rejected by MHAstry Admin",
         }),
       });
       setNotice("Decision recorded.");

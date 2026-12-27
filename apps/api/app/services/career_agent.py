@@ -1,9 +1,9 @@
-"""MAstry Career Agent workflow — apply pipeline with human-in-the-loop approval.
+"""MHAstry Career Agent workflow — apply pipeline with human-in-the-loop approval.
 
 Single-AI consolidation: this is a deterministic orchestration of the shared
 career tools (same records, steps, tool-execution audit rows, and approval
 gates as before) without a separate agent framework. All generative work still
-goes through the shared LLM integrations used by the MAstry AI assistant.
+goes through the shared LLM integrations used by the MHAstry AI assistant.
 """
 from __future__ import annotations
 

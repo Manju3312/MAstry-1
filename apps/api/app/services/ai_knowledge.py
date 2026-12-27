@@ -1,4 +1,4 @@
-"""MAstry AI knowledge pipeline: extraction, chunking, embedding, retrieval.
+"""MHAstry AI knowledge pipeline: extraction, chunking, embedding, retrieval.
 
 - Provenance-preserving extraction for PDF (per page), DOCX (per section),
   Markdown (per heading), TXT/CSV/JSON/HTML.

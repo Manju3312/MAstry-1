@@ -85,7 +85,7 @@ function VerifyEmailInner() {
       if (res.already_verified) {
         setStatusMsg(res.message);
       } else if (res.email_sent === false) {
-        setError("Our email service could not send the code right now. Try again shortly or use 'Continue with Google' below to verify instantly.");
+        setError("Our email delivery service is temporarily unable to send the verification code. Please try again shortly or select 'Continue with Google' below to verify your account immediately.");
       } else {
         setStatusMsg(res.message || `Verification code sent to ${activeEmail}.`);
       }
@@ -108,7 +108,7 @@ function VerifyEmailInner() {
       },
     });
     if (oauthErr) {
-      setError(oauthErr.message || "Google verification is unavailable right now.");
+      setError(oauthErr.message || "Google verification is temporarily unavailable. Please try again shortly.");
     }
   }
 

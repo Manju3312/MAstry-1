@@ -1,4 +1,4 @@
-"""Thread-safe WebSocket Realtime Hub for MAstry.
+"""Thread-safe WebSocket Realtime Hub for MHAstry.
 
 Supports instant push notifications across:
 - `public:marketplace`   (new verified jobs, stats changes, communities, opportunities)
