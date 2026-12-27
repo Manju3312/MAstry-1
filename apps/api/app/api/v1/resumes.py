@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import require_roles
 from app.core.config import settings
 from app.core.database import get_db
-from app.integrations.supabase_client import create_signed_resume_url, upload_resume_object
+from app.integrations.supabase_client import create_signed_resume_url, delete_private_object, upload_resume_object
 from app.models.entities import Job, Organization, Profile, Resume, ResumeFact, ResumeVersion
 from app.schemas.payloads import TailorResumeRequest
 from app.services.ats import (
@@ -130,6 +130,77 @@ def set_default_resume(resume_id: str, user: Profile = Depends(require_roles("st
     return _serialize_resume(r)
 
 
+@router.patch("/{resume_id}")
+def update_resume(
+    resume_id: str,
+    payload: dict,
+    user: Profile = Depends(require_roles("student")),
+    db: Session = Depends(get_db),
+):
+    r = db.get(Resume, resume_id)
+    if not r or r.user_id != user.id:
+        raise HTTPException(404, "Resume not found.")
+    if "title" in payload:
+        clean_title = str(payload["title"] or "").strip()[:160]
+        if len(clean_title) < 2:
+            raise HTTPException(422, "Resume title must be at least 2 characters.")
+        r.title = clean_title
+    if payload.get("is_default") is True:
+        db.query(Resume).filter_by(user_id=user.id).update({"is_default": False})
+        r.is_default = True
+    db.commit()
+    db.refresh(r)
+    return _serialize_resume(r)
+
+
+@router.delete("/{resume_id}")
+def delete_resume(
+    resume_id: str,
+    user: Profile = Depends(require_roles("student")),
+    db: Session = Depends(get_db),
+):
+    from app.models.entities import AICoverLetter, Application, OpportunityApplication, ResumeAnalysis
+    r = db.get(Resume, resume_id)
+    if not r or r.user_id != user.id:
+        raise HTTPException(404, "Resume not found.")
+    was_default = bool(r.is_default)
+    sp = r.storage_path or ""
+
+    # Explicitly detach SET NULL refs and delete child rows for SQLite parity
+    ver_ids = [v.id for v in db.query(ResumeVersion).filter_by(resume_id=r.id).all()]
+    if ver_ids:
+        db.query(Application).filter(Application.resume_version_id.in_(ver_ids)).update({"resume_version_id": None}, synchronize_session=False)
+    db.query(Application).filter_by(resume_id=r.id).update({"resume_id": None})
+    db.query(OpportunityApplication).filter_by(resume_id=r.id).update({"resume_id": None})
+    db.query(AICoverLetter).filter_by(resume_id=r.id).update({"resume_id": None})
+    db.query(ResumeFact).filter_by(resume_id=r.id).delete()
+    db.query(ResumeAnalysis).filter_by(resume_id=r.id).delete()
+    db.query(ResumeVersion).filter_by(resume_id=r.id).delete()
+    db.delete(r)
+    db.flush()
+
+    if was_default:
+        nxt = db.query(Resume).filter_by(user_id=user.id).order_by(Resume.created_at.desc()).first()
+        if nxt:
+            nxt.is_default = True
+    db.commit()
+
+    # Best-effort file cleanup after DB commit
+    if sp.startswith("supabase://"):
+        parts = sp.removeprefix("supabase://").split("/", 1)
+        if len(parts) == 2:
+            delete_private_object(parts[0], parts[1])
+    elif sp:
+        try:
+            lp = Path(sp)
+            if lp.exists() and lp.is_file():
+                lp.unlink()
+        except OSError:
+            pass
+
+    return {"deleted": True, "id": resume_id}
+
+
 @router.get("/{resume_id}/download")
 def download_resume(resume_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
     r = db.get(Resume, resume_id)
@@ -196,6 +267,18 @@ def approve_version(version_id: str, user: Profile = Depends(require_roles("stud
     v.approved_at = datetime.now(timezone.utc)
     db.commit()
     return _serialize_version(v, db)
+
+
+@router.delete("/versions/{version_id}")
+def delete_version(version_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    from app.models.entities import Application
+    v = db.get(ResumeVersion, version_id)
+    if not v or v.user_id != user.id:
+        raise HTTPException(404, "Resume version not found.")
+    db.query(Application).filter_by(resume_version_id=v.id).update({"resume_version_id": None})
+    db.delete(v)
+    db.commit()
+    return {"deleted": True, "id": version_id}
 
 
 @router.get("/templates")

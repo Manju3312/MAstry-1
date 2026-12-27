@@ -528,6 +528,8 @@ def withdraw_application(application_id: str, user: Profile = Depends(require_ro
     app_row = db.get(Application, application_id)
     if not app_row or app_row.user_id != user.id:
         raise HTTPException(404, "Application not found.")
+    if app_row.status in {"withdrawn", "rejected", "selected"}:
+        raise HTTPException(409, f"Cannot withdraw an application that is already {app_row.status}.")
     prev = app_row.status
     app_row.status = "withdrawn"
     db.add(ApplicationEvent(application_id=app_row.id, event_type="application_withdrawn", previous_status=prev, new_status="withdrawn", actor_user_id=user.id, source="candidate", note="Withdrawn by student."))

@@ -414,6 +414,8 @@ class SavedJob(Base):
 class Opportunity(Base):
     __tablename__ = "opportunities"
     id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    organization_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"), index=True)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="SET NULL"))
     title: Mapped[str] = mapped_column(String(220), nullable=False)
     slug: Mapped[str] = mapped_column(String(240), unique=True, nullable=False)
     category: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -425,6 +427,28 @@ class Opportunity(Base):
     apply_url: Mapped[str | None] = mapped_column(Text)
     published: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OpportunityApplication(Base):
+    __tablename__ = "opportunity_applications"
+    __table_args__ = (
+        UniqueConstraint("opportunity_id", "user_id", name="uq_opportunity_application_user"),
+    )
+    id: Mapped[str] = mapped_column(UUIDStr, primary_key=True, default=uid)
+    opportunity_id: Mapped[str] = mapped_column(ForeignKey("opportunities.id", ondelete="CASCADE"), nullable=False, index=True)
+    organization_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    resume_id: Mapped[str | None] = mapped_column(ForeignKey("resumes.id", ondelete="SET NULL"))
+    full_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(40))
+    college_or_company: Mapped[str | None] = mapped_column(String(220))
+    portfolio_url: Mapped[str | None] = mapped_column(Text)
+    motivation: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32), default="submitted", nullable=False)
+    recruiter_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 # ----------------------------- RESUME CENTER -----------------------------

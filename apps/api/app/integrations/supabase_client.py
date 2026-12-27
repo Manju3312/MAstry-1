@@ -211,3 +211,13 @@ def upload_resume_object(object_path: str, content: bytes, content_type: str) ->
 
 def create_signed_resume_url(object_path: str, expires_in: int = 3600) -> str | None:
     return create_signed_private_url(settings.supabase_storage_bucket or "resumes", object_path, expires_in)
+
+
+def delete_private_object(bucket: str, object_path: str) -> None:
+    client = get_supabase_admin()
+    if not client or not object_path:
+        return
+    try:
+        client.storage.from_(bucket.strip()).remove([object_path])
+    except Exception as exc:
+        logger.warning("Supabase Storage delete skipped for %s/%s: %s", bucket, object_path, exc)

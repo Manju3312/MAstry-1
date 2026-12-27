@@ -246,6 +246,62 @@ def react_message(message_id: str, emoji: str = "👍", user: Profile = Depends(
     return {"ok": True}
 
 
+@router.patch("/messages/{message_id}")
+def update_message(
+    message_id: str,
+    payload: MessageCreateRequest,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    msg_row = db.get(Message, message_id)
+    if not msg_row:
+        raise HTTPException(404, "Message not found.")
+    if msg_row.sender_id != user.id:
+        raise HTTPException(403, "You can only edit your own messages.")
+    clean = payload.body.strip()
+    if not clean:
+        raise HTTPException(422, "Message body cannot be empty.")
+    msg_row.body = clean
+    db.commit()
+    db.refresh(msg_row)
+    out = {"id": msg_row.id, "body": msg_row.body, "sender_id": msg_row.sender_id}
+    if msg_row.channel_id:
+        realtime_hub.emit(f"channel:{msg_row.channel_id}", "message.updated", out)
+    elif msg_row.conversation_id:
+        realtime_hub.emit(f"dm:{msg_row.conversation_id}", "dm.updated", out)
+    return out
+
+
+@router.delete("/messages/{message_id}")
+def delete_message(
+    message_id: str,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    msg_row = db.get(Message, message_id)
+    if not msg_row:
+        raise HTTPException(404, "Message not found.")
+    can_delete = msg_row.sender_id == user.id
+    if not can_delete and msg_row.channel_id:
+        ch = db.get(CommunityChannel, msg_row.channel_id)
+        if ch:
+            mem = db.query(CommunityMember).filter_by(community_id=ch.community_id, user_id=user.id).first()
+            if mem and mem.role_name in {"owner", "admin", "moderator"}:
+                can_delete = True
+    if not can_delete:
+        raise HTTPException(403, "You can only delete your own messages.")
+    ch_id = msg_row.channel_id
+    conv_id = msg_row.conversation_id
+    db.query(MessageReaction).filter_by(message_id=msg_row.id).delete()
+    db.delete(msg_row)
+    db.commit()
+    if ch_id:
+        realtime_hub.emit(f"channel:{ch_id}", "message.deleted", {"id": message_id})
+    elif conv_id:
+        realtime_hub.emit(f"dm:{conv_id}", "dm.deleted", {"id": message_id})
+    return {"deleted": True, "id": message_id}
+
+
 @router.get("/messages/conversations")
 def list_conversations(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     memberships = db.query(DirectConversationMember).filter_by(user_id=user.id).all()

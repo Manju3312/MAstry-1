@@ -100,10 +100,10 @@ class JobCreateRequest(BaseModel):
     city: str | None = None
     state: str | None = None
     country: str = "India"
-    experience_min_months: int = 0
-    experience_max_months: int | None = None
-    salary_min: float | None = None
-    salary_max: float | None = None
+    experience_min_months: int = Field(default=0, ge=0, le=1200)
+    experience_max_months: int | None = Field(default=None, ge=0, le=1200)
+    salary_min: float | None = Field(default=None, ge=0, le=1_000_000_000)
+    salary_max: float | None = Field(default=None, ge=0, le=1_000_000_000)
     graduation_years: list[int] = Field(default_factory=list)
     eligibility_rules: dict[str, Any] = Field(default_factory=dict)
     application_requirements: dict[str, Any] | None = None

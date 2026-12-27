@@ -10,11 +10,21 @@ import {
   FileText,
   GraduationCap,
   Sparkles,
+  Trash2,
   Upload,
   UserCheck,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
-import { API_V1, apiFetch, type ApplicationItem, getStoredToken, type JobItem, type ResumeItem, type ResumeVersionItem } from "@/lib/api";
+import {
+  API_V1,
+  apiFetch,
+  type ApplicationItem,
+  getStoredToken,
+  type JobItem,
+  type OpportunityApplicationItem,
+  type ResumeItem,
+  type ResumeVersionItem,
+} from "@/lib/api";
 import { useRealtimeTopics } from "@/lib/realtime";
 
 interface StudentProfileData {
@@ -49,6 +59,7 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
   const [resumes, setResumes] = useState<ResumeItem[]>([]);
   const [resumeVersions, setResumeVersions] = useState<ResumeVersionItem[]>([]);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [oppApplications, setOppApplications] = useState<OpportunityApplicationItem[]>([]);
   const [savedJobs, setSavedJobs] = useState<JobItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
@@ -69,11 +80,12 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
     if (!user) return;
     setLoading(true);
     try {
-      const [prof, resList, versionsList, appList, savedList] = await Promise.all([
+      const [prof, resList, versionsList, appList, oppAppList, savedList] = await Promise.all([
         apiFetch<StudentProfileData>("/profiles/me"),
         apiFetch<ResumeItem[]>("/resumes").catch(() => []),
         apiFetch<ResumeVersionItem[]>("/resumes/versions").catch(() => []),
         apiFetch<ApplicationItem[]>("/applications").catch(() => []),
+        apiFetch<OpportunityApplicationItem[]>("/opportunities/me/applications").catch(() => []),
         apiFetch<JobItem[]>("/saved-jobs").catch(() => []),
       ]);
       setProfile(prof);
@@ -87,6 +99,7 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
       setResumes(resList);
       setResumeVersions(versionsList);
       setApplications(appList);
+      setOppApplications(oppAppList);
       setSavedJobs(savedList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load student hub.");
@@ -96,11 +109,21 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
   }, [user]);
 
   useRealtimeTopics(user ? [`user:${user.id}`] : [], (msg) => {
-    if (["application.created", "application.updated", "interview.scheduled"].includes(msg.event)) {
+    if (
+      [
+        "application.created",
+        "application.updated",
+        "interview.scheduled",
+        "opportunity.applied",
+        "opportunity.application_updated",
+      ].includes(msg.event)
+    ) {
       if (msg.event === "interview.scheduled") {
         setNotice(`New interview scheduled: ${String(msg.payload?.title || "Interview")}`);
       } else if (msg.event === "application.updated") {
         setNotice(`Application status updated to ${String(msg.payload?.status || "").replace("_", " ")}`);
+      } else if (msg.event === "opportunity.application_updated") {
+        setNotice(`Program application status updated to ${String(msg.payload?.status || "").replace("_", " ")}`);
       }
       void loadAll();
     }
@@ -111,11 +134,12 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
     let active = true;
     async function init() {
       try {
-        const [prof, resList, versionsList, appList, savedList] = await Promise.all([
+        const [prof, resList, versionsList, appList, oppAppList, savedList] = await Promise.all([
           apiFetch<StudentProfileData>("/profiles/me"),
           apiFetch<ResumeItem[]>("/resumes").catch(() => []),
           apiFetch<ResumeVersionItem[]>("/resumes/versions").catch(() => []),
           apiFetch<ApplicationItem[]>("/applications").catch(() => []),
+          apiFetch<OpportunityApplicationItem[]>("/opportunities/me/applications").catch(() => []),
           apiFetch<JobItem[]>("/saved-jobs").catch(() => []),
         ]);
         if (!active) return;
@@ -130,6 +154,7 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
         setResumes(resList);
         setResumeVersions(versionsList);
         setApplications(appList);
+        setOppApplications(oppAppList);
         setSavedJobs(savedList);
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : "Could not load student hub.");
@@ -207,6 +232,42 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not withdraw application.");
+    }
+  }
+
+  async function withdrawOppApp(appId: string) {
+    try {
+      await apiFetch(`/opportunities/applications/${appId}/withdraw`, { method: "POST" });
+      setNotice("Program application withdrawn.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not withdraw program application.");
+    }
+  }
+
+  async function deleteResumeItem(resumeId: string) {
+    if (!window.confirm("Delete this resume? Attached applications will keep their submitted snapshot.")) return;
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch(`/resumes/${resumeId}`, { method: "DELETE" });
+      setNotice("Resume deleted.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete resume.");
+    }
+  }
+
+  async function deleteResumeVersionItem(versionId: string) {
+    if (!window.confirm("Delete this AI-tailored resume version?")) return;
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch(`/resumes/versions/${versionId}`, { method: "DELETE" });
+      setNotice("Resume version deleted.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete resume version.");
     }
   }
 
@@ -336,7 +397,7 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
           <p className="text-xs text-[#5A6B8C]">
             Profile completion:{" "}
             <strong className="font-mono text-[#075BCC]">{profile?.completion_percent ?? 0}%</strong> ·{" "}
-            {applications.length} applications · {resumes.length} resumes
+            {applications.length + oppApplications.length} applications · {resumes.length} resumes
           </p>
         </div>
 
@@ -364,7 +425,7 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
           [
             ["overview", "Profile & Skills", "/dashboard"],
             ["resumes", `Resumes (${resumes.length})`, "/dashboard/resumes"],
-            ["applications", `Applications (${applications.length})`, "/dashboard/applications"],
+            ["applications", `Applications (${applications.length + oppApplications.length})`, "/dashboard/applications"],
             ["saved", `Saved Jobs (${savedJobs.length})`, "/dashboard/saved"],
           ] as const
         ).map(([key, label, href]) => (
@@ -586,6 +647,14 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
                       Set Default
                     </button>
                   )}
+                  <button
+                    type="button"
+                    aria-label={`Delete ${r.title}`}
+                    onClick={() => void deleteResumeItem(r.id)}
+                    className="rounded-lg border border-[#DCE6F5] p-1.5 text-[#5A6B8C] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
             ))}
@@ -637,6 +706,14 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
                             <Download className="h-3.5 w-3.5" /> HTML
                           </button>
                         )}
+                        <button
+                          type="button"
+                          aria-label={`Delete ${v.title}`}
+                          onClick={() => void deleteResumeVersionItem(v.id)}
+                          className="rounded-lg border border-[#DCE6F5] bg-white p-1.5 text-[#5A6B8C] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -646,93 +723,167 @@ export default function StudentDashboardPage({ routeTab = "overview" }: { routeT
           )}
         </div>
       ) : tab === "applications" ? (
-        <div className="mt-6 space-y-3">
-          {applications.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[#C7D7EE] bg-white p-8 text-center text-sm text-[#5A6B8C]">
-              No applications submitted yet.{" "}
-              <Link href="/jobs" className="font-bold text-[#075BCC] underline">
-                Browse verified jobs →
-              </Link>
-            </div>
-          ) : (
-            applications.map((a) => (
-              <div
-                key={a.id}
-                className="rounded-2xl border border-[#DCE6F5] bg-white p-5 space-y-3"
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-base font-extrabold text-[#061A48]">{a.job_title}</p>
-                    <p className="text-xs text-[#5A6B8C]">
-                      {a.company_name}
-                      {a.resume_title ? ` · Resume: ${a.resume_title}` : ""}
-                      {typeof a.ats_score === "number" ? ` · ATS ${a.ats_score}/100` : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="rounded-lg bg-[#EFF7FF] px-3 py-1 font-mono text-xs font-bold uppercase text-[#075BCC]">
-                      {a.status.replace("_", " ")}
-                    </span>
-                    {!["withdrawn", "rejected", "selected"].includes(a.status) && (
-                      <button
-                        type="button"
-                        onClick={() => void withdrawApp(a.id)}
-                        className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:text-red-600"
-                      >
-                        Withdraw
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Scheduled Interviews */}
-                {a.interviews && a.interviews.length > 0 && (
-                  <div className="rounded-xl border border-[#079BEA]/30 bg-[#EFF7FF] p-3 text-xs space-y-1">
-                    <p className="font-bold text-[#061A48]">Scheduled Interview</p>
-                    {a.interviews.map((iv) => (
-                      <div key={iv.id} className="flex flex-wrap items-center justify-between gap-2">
-                        <span>
-                          <strong>{iv.title}</strong> — {new Date(iv.scheduled_at).toLocaleString()}
-                        </span>
-                        {iv.meeting_link && (
-                          <a
-                            href={iv.meeting_link}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-bold text-[#075BCC] underline"
-                          >
-                            Join Meeting →
-                          </a>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Recruiter Replies & Timeline */}
-                {a.events && a.events.length > 0 && (
-                  <div className="rounded-xl bg-[#F8FAFE] p-3 space-y-1.5 text-xs">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#5A6B8C]">
-                      Updates &amp; Recruiter Replies
-                    </p>
-                    {a.events.map((ev) => (
-                      <div key={ev.id} className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="text-[#111F3F]">
-                          <strong className="uppercase text-[#075BCC]">
-                            {(ev.new_status || ev.event_type).replace("_", " ")}:
-                          </strong>{" "}
-                          {ev.note || "Updated"}
-                        </span>
-                        <span className="text-[10px] text-[#5A6B8C]">
-                          {new Date(ev.created_at).toLocaleString()}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+        <div className="mt-6 space-y-6">
+          {/* Job Applications */}
+          <div className="space-y-3">
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#495A7A]">
+              Job Applications ({applications.length})
+            </h2>
+            {applications.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#C7D7EE] bg-white p-8 text-center text-sm text-[#5A6B8C]">
+                No job applications submitted yet.{" "}
+                <Link href="/jobs" className="font-bold text-[#075BCC] underline">
+                  Browse verified jobs →
+                </Link>
               </div>
-            ))
-          )}
+            ) : (
+              applications.map((a) => (
+                <div
+                  key={a.id}
+                  className="rounded-2xl border border-[#DCE6F5] bg-white p-5 space-y-3"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-base font-extrabold text-[#061A48]">{a.job_title}</p>
+                      <p className="text-xs text-[#5A6B8C]">
+                        {a.company_name}
+                        {a.resume_title ? ` · Resume: ${a.resume_title}` : ""}
+                        {typeof a.ats_score === "number" ? ` · ATS ${a.ats_score}/100` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="rounded-lg bg-[#EFF7FF] px-3 py-1 font-mono text-xs font-bold uppercase text-[#075BCC]">
+                        {a.status.replace("_", " ")}
+                      </span>
+                      {!["withdrawn", "rejected", "selected"].includes(a.status) && (
+                        <button
+                          type="button"
+                          onClick={() => void withdrawApp(a.id)}
+                          className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:text-red-600"
+                        >
+                          Withdraw
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Scheduled Interviews */}
+                  {a.interviews && a.interviews.length > 0 && (
+                    <div className="rounded-xl border border-[#079BEA]/30 bg-[#EFF7FF] p-3 text-xs space-y-1">
+                      <p className="font-bold text-[#061A48]">Scheduled Interview</p>
+                      {a.interviews.map((iv) => (
+                        <div key={iv.id} className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            <strong>{iv.title}</strong> — {new Date(iv.scheduled_at).toLocaleString()}
+                          </span>
+                          {iv.meeting_link && (
+                            <a
+                              href={iv.meeting_link}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-bold text-[#075BCC] underline"
+                            >
+                              Join Meeting →
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Recruiter Replies & Timeline */}
+                  {a.events && a.events.length > 0 && (
+                    <div className="rounded-xl bg-[#F8FAFE] p-3 space-y-1.5 text-xs">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#5A6B8C]">
+                        Updates &amp; Recruiter Replies
+                      </p>
+                      {a.events.map((ev) => (
+                        <div key={ev.id} className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-[#111F3F]">
+                            <strong className="uppercase text-[#075BCC]">
+                              {(ev.new_status || ev.event_type).replace("_", " ")}:
+                            </strong>{" "}
+                            {ev.note || "Updated"}
+                          </span>
+                          <span className="text-[10px] text-[#5A6B8C]">
+                            {new Date(ev.created_at).toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Hackathons, Scholarships, Fellowships & Internships Applications */}
+          <div className="space-y-3">
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#495A7A]">
+              Hackathons, Scholarships, Fellowships &amp; Internships ({oppApplications.length})
+            </h2>
+            {oppApplications.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#C7D7EE] bg-white p-8 text-center text-sm text-[#5A6B8C]">
+                No program applications submitted yet.{" "}
+                <Link href="/opportunities" className="font-bold text-[#075BCC] underline">
+                  Explore opportunities →
+                </Link>
+              </div>
+            ) : (
+              oppApplications.map((oa) => (
+                <div
+                  key={oa.id}
+                  className="rounded-2xl border border-[#DCE6F5] bg-white p-5 space-y-2.5"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-[#EEF4FF] px-2 py-0.5 text-[10px] font-bold uppercase text-[#275DF5]">
+                          {oa.category}
+                        </span>
+                        <p className="text-base font-extrabold text-[#061A48]">{oa.title}</p>
+                      </div>
+                      <p className="mt-1 text-xs text-[#5A6B8C]">
+                        {oa.organizer}
+                        {oa.mode ? ` · ${oa.mode}` : ""}
+                        {oa.created_at ? ` · Applied ${new Date(oa.created_at).toLocaleDateString()}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`inline-flex w-fit rounded-lg px-3 py-1 font-mono text-xs font-bold uppercase ${
+                          oa.status === "shortlisted" || oa.status === "selected"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : oa.status === "rejected"
+                              ? "bg-rose-50 text-rose-700"
+                              : "bg-[#EFF7FF] text-[#075BCC]"
+                        }`}
+                      >
+                        {oa.status.replace("_", " ")}
+                      </span>
+                      {!["withdrawn", "rejected", "selected"].includes(oa.status) && (
+                        <button
+                          type="button"
+                          onClick={() => void withdrawOppApp(oa.id)}
+                          className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:text-red-600"
+                        >
+                          Withdraw
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {oa.recruiter_note && (
+                    <div className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-xs text-[#111F3F]">
+                      <span className="font-bold uppercase tracking-wider text-[10px] text-[#075BCC]">
+                        Organizer Note:{" "}
+                      </span>
+                      {oa.recruiter_note}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
         </div>
       ) : (
         <div className="mt-6 grid gap-4 md:grid-cols-2">

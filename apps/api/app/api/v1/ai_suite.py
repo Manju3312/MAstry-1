@@ -447,6 +447,16 @@ def download_cover_letter(cl_id: str, user: Profile = Depends(require_roles("stu
     )
 
 
+@router.delete("/cover-letters/{cl_id}")
+def delete_cover_letter(cl_id: str, user: Profile = Depends(require_roles("student")), db: Session = Depends(get_db)):
+    row = db.get(AICoverLetter, cl_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(404, "Cover letter not found.")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True, "id": cl_id}
+
+
 # ---------------------------------------------------------------------------
 # Hybrid Deterministic-First Job Match Endpoint
 # ---------------------------------------------------------------------------

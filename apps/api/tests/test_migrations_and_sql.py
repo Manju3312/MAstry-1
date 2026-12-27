@@ -41,6 +41,7 @@ def test_orm_models_match_the_current_supabase_public_table_inventory():
         "organizations", "organization_members", "organization_verifications",
         "job_sources", "jobs", "job_application_questions", "job_skills",
         "job_status_history", "job_verifications", "saved_jobs", "opportunities",
+        "opportunity_applications",
         "resumes", "resume_facts", "resume_versions", "resume_analysis",
         "job_matches", "agent_runs", "agent_steps", "agent_approvals",
         "agent_tool_executions", "applications", "application_answers",
@@ -58,5 +59,5 @@ def test_orm_models_match_the_current_supabase_public_table_inventory():
     }
 
     mapped = {table_name.split(".")[-1] for table_name in Base.metadata.tables}
-    assert len(expected) == 68
+    assert len(expected) == 69
     assert mapped == expected

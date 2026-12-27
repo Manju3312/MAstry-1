@@ -56,6 +56,17 @@ def update_notification_preferences(payload: NotificationPreferencesUpdate, user
     return _serialize_preferences(pref)
 
 
+@router.post("/notifications/read-all")
+def mark_all_read(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    updated = (
+        db.query(Notification)
+        .filter_by(user_id=user.id, read=False)
+        .update({"read": True})
+    )
+    db.commit()
+    return {"updated": updated}
+
+
 @router.post("/notifications/{notification_id}/read")
 def mark_read(notification_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
     n = db.get(Notification, notification_id)
@@ -64,6 +75,16 @@ def mark_read(notification_id: str, user: Profile = Depends(get_current_user), d
     n.read = True
     db.commit()
     return {"id": n.id, "read": True}
+
+
+@router.delete("/notifications/{notification_id}")
+def delete_notification(notification_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    n = db.get(Notification, notification_id)
+    if not n or n.user_id != user.id:
+        raise HTTPException(404, "Notification not found.")
+    db.delete(n)
+    db.commit()
+    return {"deleted": True, "id": notification_id}
 
 
 @router.get("/interviews/questions")
@@ -117,6 +138,16 @@ def submit_mock_session(payload: MockInterviewRequest, user: Profile = Depends(g
     db.add(row)
     db.commit()
     return {"id": row.id, "score": score, "feedback": feedback}
+
+
+@router.delete("/interviews/sessions/{session_id}")
+def delete_mock_session(session_id: str, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = db.get(MockInterviewSession, session_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(404, "Mock interview session not found.")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True, "id": session_id}
 
 
 @router.post("/support/tickets", status_code=201)

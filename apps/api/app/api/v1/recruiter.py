@@ -30,6 +30,8 @@ from app.models.entities import (
     JobStatusHistory,
     JobVerification,
     Notification,
+    Opportunity,
+    OpportunityApplication,
     Organization,
     OrganizationMember,
     OrganizationVerification,
@@ -94,7 +96,11 @@ def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "empl
             "pending_verification": True,
             "active_jobs": 0,
             "total_jobs": 0,
+            "active_opportunities": 0,
+            "total_opportunities": 0,
             "total_applications": 0,
+            "submitted": 0,
+            "under_review": 0,
             "shortlisted": 0,
             "interviews": 0,
             "selected": 0,
@@ -102,16 +108,37 @@ def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "empl
         }
     jobs = db.query(Job).filter_by(organization_id=org.id).order_by(Job.created_at.desc()).all()
     apps = [a for a in db.query(Application).filter_by(organization_id=org.id).all() if a.status != "draft"]
+    opps = db.query(Opportunity).filter_by(organization_id=org.id).all()
+    counts_by_job: dict[str, int] = {}
+    for a in apps:
+        counts_by_job[a.job_id] = counts_by_job.get(a.job_id, 0) + 1
     return {
         "organization": {"id": org.id, "name": org.name, "verification_status": org.verification_status},
         "pending_verification": False,
         "active_jobs": sum(1 for j in jobs if j.status == "published"),
         "total_jobs": len(jobs),
+        "active_opportunities": sum(1 for o in opps if o.published),
+        "total_opportunities": len(opps),
         "total_applications": len(apps),
+        "submitted": sum(1 for a in apps if a.status == "submitted"),
+        "under_review": sum(1 for a in apps if a.status == "under_review"),
         "shortlisted": sum(1 for a in apps if a.status == "shortlisted"),
         "interviews": sum(1 for a in apps if a.status == "interview"),
         "selected": sum(1 for a in apps if a.status == "selected"),
-        "jobs": [{"id": j.id, "title": j.title, "status": j.status, "verification_status": j.verification_status, "city": j.city, "work_mode": j.work_mode} for j in jobs],
+        "jobs": [
+            {
+                "id": j.id,
+                "slug": j.slug,
+                "title": j.title,
+                "employment_type": j.employment_type,
+                "status": j.status,
+                "verification_status": j.verification_status,
+                "city": j.city,
+                "work_mode": j.work_mode,
+                "applicants_count": counts_by_job.get(j.id, 0),
+            }
+            for j in jobs
+        ],
     }
 
 
@@ -315,8 +342,8 @@ def update_recruiter_job(
     if payload.deadline_at is not None:
         try:
             job.deadline_at = datetime.fromisoformat(payload.deadline_at.replace("Z", "+00:00")) if payload.deadline_at else None
-        except ValueError:
-            pass
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid deadline_at ISO timestamp.") from exc
 
     if payload.required_skills is not None or payload.preferred_skills is not None:
         db.query(JobSkill).filter_by(job_id=job.id).delete()
@@ -382,7 +409,58 @@ def update_recruiter_job(
 
     db.add(AuditLog(actor_user_id=user.id, action="recruiter_job_updated", resource_type="job", resource_id=job.id))
     db.commit()
+    realtime_hub.emit(f"org:{org.id}", "job.updated", {"id": job.id, "title": job.title, "status": job.status})
+    if job.status == "pending_review":
+        realtime_hub.emit("admin:queues", "verification.updated", {"kind": "job", "id": job.id})
     return {"id": job.id, "title": job.title, "status": job.status, "verification_status": job.verification_status}
+
+
+@router.delete("/jobs/{job_id}")
+def delete_recruiter_job(
+    job_id: str,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    from app.models.entities import (
+        AICoverLetter,
+        AgentApproval,
+        ApplicationConsent,
+        JobMatch,
+        JobVerification,
+        ResumeAnalysis,
+        SavedJob,
+    )
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+
+    # Explicit cleanup for SQLite parity (Postgres also has ON DELETE CASCADE / SET NULL)
+    app_ids = [a.id for a in db.query(Application).filter_by(job_id=job.id).all()]
+    if app_ids:
+        db.query(ApplicationAnswer).filter(ApplicationAnswer.application_id.in_(app_ids)).delete(synchronize_session=False)
+        db.query(ApplicationEvent).filter(ApplicationEvent.application_id.in_(app_ids)).delete(synchronize_session=False)
+        db.query(ApplicationConsent).filter(ApplicationConsent.application_id.in_(app_ids)).delete(synchronize_session=False)
+        db.query(CandidateNote).filter(CandidateNote.application_id.in_(app_ids)).delete(synchronize_session=False)
+        db.query(RecruiterInterview).filter(RecruiterInterview.application_id.in_(app_ids)).delete(synchronize_session=False)
+        db.query(AgentApproval).filter(AgentApproval.application_id.in_(app_ids)).update({"application_id": None}, synchronize_session=False)
+        db.query(Application).filter_by(job_id=job.id).delete()
+    db.query(JobApplicationQuestion).filter_by(job_id=job.id).delete()
+    db.query(JobSkill).filter_by(job_id=job.id).delete()
+    db.query(JobStatusHistory).filter_by(job_id=job.id).delete()
+    db.query(JobVerification).filter_by(job_id=job.id).delete()
+    db.query(JobMatch).filter_by(job_id=job.id).delete()
+    db.query(ResumeAnalysis).filter_by(job_id=job.id).delete()
+    db.query(SavedJob).filter_by(job_id=job.id).delete()
+    db.query(AgentApproval).filter_by(job_id=job.id).delete()
+    db.query(ResumeVersion).filter_by(job_id=job.id).update({"job_id": None})
+    db.query(AICoverLetter).filter_by(job_id=job.id).update({"job_id": None})
+    db.delete(job)
+    db.add(AuditLog(actor_user_id=user.id, action="recruiter_job_deleted", resource_type="job", resource_id=job_id))
+    db.commit()
+    realtime_hub.emit(f"org:{org.id}", "job.updated", {"id": job_id, "deleted": True})
+    realtime_hub.emit("public:marketplace", "job.published", {"id": job_id, "deleted": True})
+    return {"deleted": True, "id": job_id}
 
 
 @router.post("/jobs/{job_id}/submit-verification", status_code=201)
@@ -908,6 +986,81 @@ def list_recruiter_interviews(user: Profile = Depends(require_roles("recruiter",
     return out
 
 
+@router.patch("/interviews/{interview_id}")
+def update_recruiter_interview(
+    interview_id: str,
+    payload: dict,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    iv = db.get(RecruiterInterview, interview_id)
+    if not iv:
+        raise HTTPException(404, "Interview not found.")
+    app_row = db.get(Application, iv.application_id)
+    if not app_row or app_row.organization_id != org.id:
+        raise HTTPException(404, "Interview not found in your organization.")
+    if "title" in payload and str(payload["title"] or "").strip():
+        iv.title = str(payload["title"]).strip()[:160]
+    if "scheduled_at" in payload and payload["scheduled_at"]:
+        try:
+            iv.scheduled_at = datetime.fromisoformat(str(payload["scheduled_at"]).replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid scheduled_at ISO timestamp.") from exc
+    if "meeting_link" in payload:
+        link = str(payload["meeting_link"] or "").strip()
+        if link and not re.match(r"^https?://", link, re.IGNORECASE):
+            raise HTTPException(422, "Meeting link must start with http:// or https://.")
+        iv.meeting_link = link or None
+    if "status" in payload:
+        st = str(payload["status"] or "").strip().lower()
+        if st not in {"scheduled", "completed", "cancelled", "rescheduled"}:
+            raise HTTPException(422, "Invalid interview status.")
+        iv.status = st
+    db.add(
+        Notification(
+            user_id=app_row.user_id,
+            title=f"Interview Updated: {iv.title}",
+            body=f"Scheduled for {iv.scheduled_at.isoformat()} · Status: {iv.status.title()}",
+            kind="interview",
+            action_url="/dashboard/applications",
+        )
+    )
+    db.commit()
+    realtime_hub.emit(f"user:{app_row.user_id}", "interview.scheduled", {"id": iv.id, "title": iv.title, "status": iv.status})
+    realtime_hub.emit(f"org:{org.id}", "interview.scheduled", {"id": iv.id, "status": iv.status})
+    return {"id": iv.id, "title": iv.title, "scheduled_at": iv.scheduled_at.isoformat(), "meeting_link": iv.meeting_link, "status": iv.status}
+
+
+@router.delete("/interviews/{interview_id}")
+def delete_recruiter_interview(
+    interview_id: str,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    iv = db.get(RecruiterInterview, interview_id)
+    if not iv:
+        raise HTTPException(404, "Interview not found.")
+    app_row = db.get(Application, iv.application_id)
+    if not app_row or app_row.organization_id != org.id:
+        raise HTTPException(404, "Interview not found in your organization.")
+    db.delete(iv)
+    db.add(
+        Notification(
+            user_id=app_row.user_id,
+            title=f"Interview Cancelled: {iv.title}",
+            body=f"The scheduled interview '{iv.title}' has been cancelled by {org.name}.",
+            kind="interview",
+            action_url="/dashboard/applications",
+        )
+    )
+    db.commit()
+    realtime_hub.emit(f"user:{app_row.user_id}", "interview.scheduled", {"id": interview_id, "deleted": True})
+    realtime_hub.emit(f"org:{org.id}", "interview.scheduled", {"id": interview_id, "deleted": True})
+    return {"deleted": True, "id": interview_id}
+
+
 @router.post("/team/invite", status_code=201)
 def invite_team_member(email: str, role: str = "recruiter", user: Profile = Depends(require_roles("employer_admin")), db: Session = Depends(get_db)):
     org = require_verified_org(user, db, "employer")
@@ -1301,3 +1454,369 @@ def ai_shortlist_job_applicants(
         "apply_shortlist": apply_shortlist,
         "candidates": ranked,
     }
+
+
+ALLOWED_OPPORTUNITY_CATEGORIES = {"internship", "hackathon", "fellowship", "scholarship"}
+ALLOWED_OPPORTUNITY_MODES = {"online", "offline", "hybrid"}
+
+
+def _serialize_recruiter_opportunity(o: Opportunity, applicants_count: int = 0) -> dict:
+    return {
+        "id": o.id,
+        "organization_id": o.organization_id,
+        "title": o.title,
+        "slug": o.slug,
+        "category": o.category,
+        "organizer": o.organizer,
+        "mode": o.mode,
+        "location": o.location,
+        "deadline_at": o.deadline_at.isoformat() if o.deadline_at else None,
+        "description": o.description,
+        "apply_url": o.apply_url,
+        "published": bool(o.published),
+        "applicants_count": applicants_count,
+        "created_at": o.created_at.isoformat() if o.created_at else None,
+    }
+
+
+def _validate_opportunity_url(url: str | None) -> str | None:
+    clean = (url or "").strip()
+    if not clean:
+        return None
+    if not re.match(r"^https?://", clean, re.IGNORECASE):
+        raise HTTPException(422, "Application URL must start with http:// or https://.")
+    return clean
+
+
+@router.get("/opportunities")
+def list_recruiter_opportunities(
+    user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)),
+    db: Session = Depends(get_db),
+):
+    org, is_verified = get_member_org(user, db, "employer")
+    if not org:
+        return []
+    rows = (
+        db.query(Opportunity)
+        .filter_by(organization_id=org.id)
+        .order_by(Opportunity.created_at.desc())
+        .all()
+    )
+    counts: dict[str, int] = {}
+    if rows:
+        opp_ids = [o.id for o in rows]
+        for oa in db.query(OpportunityApplication).filter(OpportunityApplication.opportunity_id.in_(opp_ids)).all():
+            counts[oa.opportunity_id] = counts.get(oa.opportunity_id, 0) + 1
+    return [_serialize_recruiter_opportunity(o, counts.get(o.id, 0)) for o in rows]
+
+
+@router.post("/opportunities", status_code=201)
+def create_recruiter_opportunity(
+    payload: dict,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    title = str(payload.get("title") or "").strip()
+    description = str(payload.get("description") or "").strip()
+    category = str(payload.get("category") or "").strip().lower()
+    mode = str(payload.get("mode") or "online").strip().lower()
+    organizer = str(payload.get("organizer") or org.name).strip() or org.name
+    location = str(payload.get("location") or "").strip() or None
+    apply_url = _validate_opportunity_url(payload.get("apply_url"))
+    published = bool(payload.get("published", True))
+
+    if len(title) < 3:
+        raise HTTPException(422, "Title must be at least 3 characters.")
+    if len(description) < 15:
+        raise HTTPException(422, "Description must be at least 15 characters.")
+    if category not in ALLOWED_OPPORTUNITY_CATEGORIES:
+        raise HTTPException(422, "Category must be internship, hackathon, fellowship, or scholarship.")
+    if mode not in ALLOWED_OPPORTUNITY_MODES:
+        raise HTTPException(422, "Mode must be online, offline, or hybrid.")
+
+    deadline_dt = None
+    raw_deadline = str(payload.get("deadline_at") or "").strip()
+    if raw_deadline:
+        try:
+            deadline_dt = datetime.fromisoformat(raw_deadline.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid deadline date format.") from exc
+
+    slug_base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:180] or category
+    slug = f"{slug_base}-{secrets.token_hex(4)}"
+
+    opp = Opportunity(
+        organization_id=org.id,
+        created_by=user.id,
+        title=title,
+        slug=slug,
+        category=category,
+        organizer=organizer,
+        mode=mode,
+        location=location,
+        deadline_at=deadline_dt,
+        description=description,
+        apply_url=apply_url,
+        published=published,
+    )
+    db.add(opp)
+    db.flush()
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="recruiter_opportunity_created",
+            resource_type="opportunity",
+            resource_id=opp.id,
+            detail={"category": category, "title": title, "published": published},
+        )
+    )
+    db.commit()
+    db.refresh(opp)
+
+    if opp.published:
+        realtime_hub.emit(
+            "public:marketplace",
+            "opportunity.published",
+            {"id": opp.id, "slug": opp.slug, "category": opp.category, "title": opp.title},
+        )
+    return _serialize_recruiter_opportunity(opp)
+
+
+@router.patch("/opportunities/{opportunity_id}")
+def update_recruiter_opportunity(
+    opportunity_id: str,
+    payload: dict,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    opp = db.get(Opportunity, opportunity_id)
+    if not opp or opp.organization_id != org.id:
+        raise HTTPException(404, "Opportunity not found in your organization.")
+
+    if "title" in payload:
+        t = str(payload["title"] or "").strip()
+        if len(t) < 3:
+            raise HTTPException(422, "Title must be at least 3 characters.")
+        opp.title = t
+    if "description" in payload:
+        d = str(payload["description"] or "").strip()
+        if len(d) < 15:
+            raise HTTPException(422, "Description must be at least 15 characters.")
+        opp.description = d
+    if "category" in payload:
+        c = str(payload["category"] or "").strip().lower()
+        if c not in ALLOWED_OPPORTUNITY_CATEGORIES:
+            raise HTTPException(422, "Category must be internship, hackathon, fellowship, or scholarship.")
+        opp.category = c
+    if "mode" in payload:
+        m = str(payload["mode"] or "").strip().lower()
+        if m not in ALLOWED_OPPORTUNITY_MODES:
+            raise HTTPException(422, "Mode must be online, offline, or hybrid.")
+        opp.mode = m
+    if "organizer" in payload:
+        opp.organizer = str(payload["organizer"] or "").strip() or org.name
+    if "location" in payload:
+        opp.location = str(payload["location"] or "").strip() or None
+    if "apply_url" in payload:
+        opp.apply_url = _validate_opportunity_url(payload["apply_url"])
+    if "deadline_at" in payload:
+        raw_d = str(payload["deadline_at"] or "").strip()
+        if not raw_d:
+            opp.deadline_at = None
+        else:
+            try:
+                opp.deadline_at = datetime.fromisoformat(raw_d.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise HTTPException(422, "Invalid deadline date format.") from exc
+    if "published" in payload:
+        opp.published = bool(payload["published"])
+
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="recruiter_opportunity_updated",
+            resource_type="opportunity",
+            resource_id=opp.id,
+            detail={"published": opp.published},
+        )
+    )
+    db.commit()
+    db.refresh(opp)
+
+    realtime_hub.emit(
+        "public:marketplace",
+        "opportunity.published",
+        {"id": opp.id, "slug": opp.slug, "category": opp.category, "published": opp.published},
+    )
+    app_count = db.query(OpportunityApplication).filter_by(opportunity_id=opp.id).count()
+    return _serialize_recruiter_opportunity(opp, app_count)
+
+
+@router.delete("/opportunities/{opportunity_id}")
+def delete_recruiter_opportunity(
+    opportunity_id: str,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    opp = db.get(Opportunity, opportunity_id)
+    if not opp or opp.organization_id != org.id:
+        raise HTTPException(404, "Opportunity not found in your organization.")
+    db.query(OpportunityApplication).filter_by(opportunity_id=opp.id).delete()
+    db.delete(opp)
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="recruiter_opportunity_deleted",
+            resource_type="opportunity",
+            resource_id=opportunity_id,
+        )
+    )
+    db.commit()
+    realtime_hub.emit("public:marketplace", "opportunity.published", {"id": opportunity_id, "deleted": True})
+    return {"deleted": True, "id": opportunity_id}
+
+
+@router.get("/opportunities/{opportunity_id}/applicants")
+def list_opportunity_applicants(
+    opportunity_id: str,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    from app.models.entities import Resume
+    org = require_verified_org(user, db, "employer")
+    opp = db.get(Opportunity, opportunity_id)
+    if not opp or opp.organization_id != org.id:
+        raise HTTPException(404, "Opportunity not found in your organization.")
+    rows = (
+        db.query(OpportunityApplication)
+        .filter_by(opportunity_id=opp.id)
+        .order_by(OpportunityApplication.created_at.desc())
+        .all()
+    )
+    out = []
+    for a in rows:
+        res = db.get(Resume, a.resume_id) if a.resume_id else None
+        out.append({
+            "id": a.id,
+            "opportunity_id": a.opportunity_id,
+            "opportunity_title": opp.title,
+            "opportunity_category": opp.category,
+            "user_id": a.user_id,
+            "full_name": a.full_name,
+            "email": a.email,
+            "phone": a.phone,
+            "college_or_company": a.college_or_company,
+            "portfolio_url": a.portfolio_url,
+            "motivation": a.motivation,
+            "resume_id": a.resume_id,
+            "resume_file_name": res.file_name if res else None,
+            "status": a.status,
+            "recruiter_note": a.recruiter_note,
+            "created_at": a.created_at.isoformat() if a.created_at else None,
+        })
+    return out
+
+
+@router.patch("/opportunity-applications/{app_id}/stage")
+def update_opportunity_application_stage(
+    app_id: str,
+    payload: dict,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    org = require_verified_org(user, db, "employer")
+    oa = db.get(OpportunityApplication, app_id)
+    if not oa or oa.organization_id != org.id:
+        raise HTTPException(404, "Program application not found in your organization.")
+    if oa.status == "withdrawn":
+        raise HTTPException(409, "Cannot update stage for a withdrawn program application.")
+    new_status = str(payload.get("status") or "").strip().lower()
+    if new_status not in {"submitted", "under_review", "shortlisted", "selected", "rejected"}:
+        raise HTTPException(422, f"Invalid status '{new_status}'.")
+    note = str(payload.get("note") or "").strip() or None
+    oa.status = new_status
+    oa.recruiter_note = note
+    opp = db.get(Opportunity, oa.opportunity_id)
+    opp_title = opp.title if opp else "Program"
+    db.add(
+        Notification(
+            user_id=oa.user_id,
+            title=f"Program Update: {opp_title}",
+            body=f"Status: {new_status.replace('_', ' ').title()}{f' — {note}' if note else ''}",
+            kind="application",
+            action_url="/dashboard/applications",
+        )
+    )
+    db.commit()
+
+    if email_configured() and oa.email:
+        subj, html, text = application_status_email(
+            oa.full_name,
+            opp_title,
+            org.name,
+            new_status,
+            settings.primary_web_origin,
+            reply_message=note or "",
+        )
+        send_transactional_email(
+            oa.email,
+            subj,
+            html,
+            text,
+            db=db,
+            user_id=oa.user_id,
+            category="application_update",
+            idempotency_key=f"opp-stage-{oa.id}-{new_status}-{secrets.token_hex(3)}",
+            background=True,
+        )
+
+    realtime_hub.emit(
+        f"user:{oa.user_id}",
+        "opportunity.application_updated",
+        {"id": oa.id, "opportunity_id": oa.opportunity_id, "status": new_status, "note": note},
+    )
+    return {"id": oa.id, "status": oa.status, "recruiter_note": oa.recruiter_note}
+
+
+@router.get("/opportunity-applications/{app_id}/resume/download")
+def download_opportunity_applicant_resume(
+    app_id: str,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    from app.models.entities import Resume
+    from app.integrations.supabase_client import get_supabase_admin
+    org = require_verified_org(user, db, "employer")
+    oa = db.get(OpportunityApplication, app_id)
+    if not oa or oa.organization_id != org.id:
+        raise HTTPException(404, "Program application not found in your organization.")
+    if not oa.resume_id:
+        raise HTTPException(404, "No resume attached to this program application.")
+    resume = db.get(Resume, oa.resume_id)
+    if not resume:
+        raise HTTPException(404, "Attached resume file is no longer available.")
+    if resume.storage_path.startswith("supabase://"):
+        _, rest = resume.storage_path.split("supabase://", 1)
+        bucket, obj_key = rest.split("/", 1)
+        client = get_supabase_admin()
+        if client:
+            raw = client.storage.from_(bucket).download(obj_key)
+            return Response(
+                content=raw,
+                media_type=resume.file_type or "application/pdf",
+                headers={"Content-Disposition": f'attachment; filename="{resume.file_name}"'},
+            )
+    p = Path(resume.storage_path)
+    if p.exists():
+        return Response(
+            content=p.read_bytes(),
+            media_type=resume.file_type or "application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{resume.file_name}"'},
+        )
+    return PlainTextResponse(
+        resume.raw_text or resume.title,
+        headers={"Content-Disposition": f'attachment; filename="{resume.file_name}.txt"'},
+    )

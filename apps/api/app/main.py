@@ -93,10 +93,22 @@ app.add_exception_handler(RateLimitExceeded, cast(Any, _rate_limit_exceeded_hand
 
 
 @app.exception_handler(DataError)
-async def invalid_identifier_handler(_request, _exc):
+async def invalid_identifier_handler(_request, exc: DataError):
+    msg = str(getattr(exc, "orig", exc)).lower()
     # Malformed UUID/identifier in a path or query param (e.g. a job slug
     # compared against a uuid column) should 404, not 500.
-    return JSONResponse(status_code=404, content={"detail": "Resource not found."})
+    if "invalid input syntax for type uuid" in msg or "uuid" in msg and "invalid" in msg:
+        return JSONResponse(status_code=404, content={"detail": "Resource not found."})
+    # Numeric overflow, out-of-range integer, or invalid field data should return 422 with clarity.
+    if "numeric field overflow" in msg or "out of range" in msg:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "One of the numeric values (salary, experience, or CGPA) is out of the allowed range."},
+        )
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "Invalid input value. Please verify all fields and try again."},
+    )
 
 origins: list[str] = []
 for raw_origin in (settings.web_origin or "").split(","):

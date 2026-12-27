@@ -211,6 +211,19 @@ export interface OpportunityItem {
   deadline_at?: string | null;
   apply_url?: string | null;
   description: string;
+  organization_id?: string | null;
+}
+
+export interface OpportunityApplicationItem {
+  id: string;
+  opportunity_id: string;
+  title: string;
+  category: string;
+  organizer: string;
+  mode: string;
+  status: string;
+  recruiter_note?: string | null;
+  created_at?: string | null;
 }
 
 export interface ResumeItem {

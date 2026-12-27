@@ -19,6 +19,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  Trophy,
   Users,
 } from "lucide-react";
 import {
@@ -36,23 +38,31 @@ import {
 import { useAuth } from "@/components/AuthContext";
 import { useRealtimeTopics } from "@/lib/realtime";
 import { ApplicationRequirementsBuilder } from "@/components/ApplicationRequirementsBuilder";
+import { RecruiterOpportunitiesPanel } from "@/components/RecruiterOpportunitiesPanel";
 
 interface RecruiterDashboardData {
   organization: { id: string; name: string; verification_status: string };
   pending_verification: boolean;
   active_jobs: number;
   total_jobs: number;
+  active_opportunities?: number;
+  total_opportunities?: number;
   total_applications: number;
+  submitted?: number;
+  under_review?: number;
   shortlisted: number;
   interviews: number;
   selected: number;
   jobs: Array<{
     id: string;
+    slug?: string;
     title: string;
+    employment_type?: string;
     status: string;
     verification_status: string;
     city?: string | null;
     work_mode: string;
+    applicants_count?: number;
   }>;
 }
 
@@ -112,7 +122,7 @@ const STAGES = [
   { value: "rejected", label: "Not Selected" },
 ];
 
-export type RecruiterRouteTab = "overview" | "post-job" | "applicants" | "screening" | "verification";
+export type RecruiterRouteTab = "overview" | "post-job" | "opportunities" | "applicants" | "screening" | "verification";
 
 export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?: RecruiterRouteTab }) {
   const { user, loading: authLoading } = useAuth();
@@ -176,6 +186,16 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
   const [orgWebsite, setOrgWebsite] = useState("");
   const [regRef, setRegRef] = useState("");
   const [docNotes, setDocNotes] = useState("");
+
+  const handlePanelNotice = useCallback((m: string) => {
+    setError("");
+    setNotice(m);
+  }, []);
+
+  const handlePanelError = useCallback((m: string) => {
+    setNotice("");
+    setError(m);
+  }, []);
 
   const loadAll = useCallback(async () => {
     if (!user) return;
@@ -252,6 +272,21 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
       const eligibilityRules: Record<string, unknown> = {};
       if (minCgpa.trim()) eligibilityRules.min_cgpa = Number(minCgpa);
 
+      const parsedMinSal = salaryMin.trim() ? Number(salaryMin) : null;
+      const parsedMaxSal = salaryMax.trim() ? Number(salaryMax) : null;
+      if (parsedMinSal !== null && (Number.isNaN(parsedMinSal) || parsedMinSal < 0 || parsedMinSal > 1_000_000_000)) {
+        setError("Minimum salary must be between 0 and 1,000,000,000.");
+        return;
+      }
+      if (parsedMaxSal !== null && (Number.isNaN(parsedMaxSal) || parsedMaxSal < 0 || parsedMaxSal > 1_000_000_000)) {
+        setError("Maximum salary must be between 0 and 1,000,000,000.");
+        return;
+      }
+      if (parsedMinSal !== null && parsedMaxSal !== null && parsedMaxSal < parsedMinSal) {
+        setError("Maximum salary must be greater than or equal to minimum salary.");
+        return;
+      }
+
       await apiFetch("/recruiter/jobs", {
         method: "POST",
         body: JSON.stringify({
@@ -263,8 +298,8 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           work_mode: jobMode,
           city: jobCity.trim() || null,
           experience_min_months: Number(expMonths) || 0,
-          salary_min: salaryMin ? Number(salaryMin) : null,
-          salary_max: salaryMax ? Number(salaryMax) : null,
+          salary_min: parsedMinSal,
+          salary_max: parsedMaxSal,
           graduation_years: gradYears,
           eligibility_rules: eligibilityRules,
           required_skills: skillsCsv.split(",").map((s) => s.trim()).filter(Boolean),
@@ -288,6 +323,19 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
       router.push("/recruiter");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create job.");
+    }
+  }
+
+  async function deleteJob(jobId: string, title: string) {
+    if (!window.confirm(`Delete requisition "${title}" and its associated applicants?`)) return;
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch(`/recruiter/jobs/${jobId}`, { method: "DELETE" });
+      setNotice(`Requisition "${title}" deleted.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete job requisition.");
     }
   }
 
@@ -528,7 +576,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
               {(
                 [
                   { k: "overview", label: "Dashboard", href: "/recruiter", icon: LayoutDashboard },
-                  { k: "post-job", label: "Post Requisition", href: "/recruiter/post-job", icon: PlusCircle },
+                  { k: "opportunities", label: "Programs & Events", href: "/recruiter/opportunities", icon: Trophy },
                   {
                     k: "applicants",
                     label: "Manage Applicants",
@@ -615,42 +663,23 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
         {/* Main Employer Workspace Content */}
         <div className="min-w-0 flex-1 space-y-5">
           {/* Top Context Header */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-[#E7E7F1] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#275DF5]">
-                Employer Zone · {user.email}
-              </p>
-              <h1 className="mt-0.5 text-xl font-extrabold text-[#121224] sm:text-2xl">
-                {tab === "overview"
-                  ? dash?.organization.name || "Hiring Dashboard"
-                  : tab === "post-job"
-                    ? "Publish Job Requisition"
+          <div className="rounded-2xl border border-[#E7E7F1] bg-white p-5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#275DF5]">
+              Employer Zone · {user.email}
+            </p>
+            <h1 className="mt-0.5 text-xl font-extrabold text-[#121224] sm:text-2xl">
+              {tab === "overview"
+                ? dash?.organization.name || "Hiring Dashboard"
+                : tab === "post-job"
+                  ? "Publish Job Requisition"
+                  : tab === "opportunities"
+                    ? "Programs & Events"
                     : tab === "applicants"
                       ? "Manage Applicants"
                       : tab === "screening"
                         ? "AI Talent Screening"
                         : "Company Verification"}
-              </h1>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {tab !== "applicants" && (
-                <Link
-                  href="/recruiter/applicants"
-                  className="rounded-full border border-[#E7E7F1] bg-white px-4 py-2 text-xs font-bold text-[#121224] hover:border-[#275DF5] hover:text-[#275DF5]"
-                >
-                  Applicants ({applicants.length})
-                </Link>
-              )}
-              {tab !== "post-job" && (
-                <Link
-                  href="/recruiter/post-job"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#121224] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#275DF5]"
-                >
-                  <PlusCircle className="h-3.5 w-3.5" />
-                  Post Job
-                </Link>
-              )}
-            </div>
+            </h1>
           </div>
 
           {dash?.pending_verification && (
@@ -711,27 +740,60 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
             </form>
           ) : tab === "overview" ? (
             <div className="space-y-5">
-              {/* Naukri Employer KPI Strip */}
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {/* Clickable Naukri Employer KPI Strip */}
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                 {[
-                  { label: "Active Jobs", val: dash?.active_jobs ?? 0, icon: BriefcaseBusiness, tone: "bg-[#EEF4FF] text-[#275DF5]" },
-                  { label: "Total Applications", val: dash?.total_applications ?? 0, icon: Users, tone: "bg-[#F5F0FF] text-[#6B46C1]" },
-                  { label: "Shortlisted", val: dash?.shortlisted ?? 0, icon: CheckCircle2, tone: "bg-[#EDFBF4] text-[#0E8A55]" },
-                  { label: "Interviews", val: dash?.interviews ?? 0, icon: Calendar, tone: "bg-[#FFF3E6] text-[#D96B27]" },
+                  { label: "Active Jobs", val: dash?.active_jobs ?? 0, href: "/recruiter/post-job", icon: BriefcaseBusiness, tone: "bg-[#EEF4FF] text-[#275DF5]" },
+                  { label: "Live Programs", val: dash?.active_opportunities ?? 0, href: "/recruiter/opportunities", icon: Trophy, tone: "bg-[#FDF6E3] text-[#9A6F00]" },
+                  { label: "Applications", val: dash?.total_applications ?? 0, href: "/recruiter/applicants", icon: Users, tone: "bg-[#F5F0FF] text-[#6B46C1]" },
+                  { label: "Shortlisted", val: dash?.shortlisted ?? 0, href: "/recruiter/applicants", icon: CheckCircle2, tone: "bg-[#EDFBF4] text-[#0E8A55]" },
+                  { label: "Interviews", val: dash?.interviews ?? 0, href: "/recruiter/applicants", icon: Calendar, tone: "bg-[#FFF3E6] text-[#D96B27]" },
                 ].map((kpi) => {
                   const Icon = kpi.icon;
                   return (
-                    <div key={kpi.label} className="naukri-card flex items-center justify-between rounded-2xl p-5">
+                    <Link
+                      key={kpi.label}
+                      href={kpi.href}
+                      className="naukri-card group flex items-center justify-between rounded-2xl p-4"
+                    >
                       <div>
-                        <p className="text-xs font-semibold text-[#474D6A]">{kpi.label}</p>
+                        <p className="text-[11px] font-semibold text-[#474D6A] group-hover:text-[#275DF5]">{kpi.label}</p>
                         <p className="mt-1 font-mono text-2xl font-extrabold text-[#121224]">{kpi.val}</p>
                       </div>
-                      <span className={`inline-flex h-11 w-11 items-center justify-center rounded-xl ${kpi.tone}`}>
+                      <span className={`inline-flex h-10 w-10 items-center justify-center rounded-xl ${kpi.tone}`}>
                         <Icon className="h-5 w-5" />
                       </span>
-                    </div>
+                    </Link>
                   );
                 })}
+              </div>
+
+              {/* Hiring Pipeline Funnel */}
+              <div className="rounded-2xl border border-[#E7E7F1] bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[#121224]">Hiring Pipeline</h2>
+                    <p className="text-[11px] text-[#717B9E]">Live stage breakdown across all active requisitions.</p>
+                  </div>
+                  <Link href="/recruiter/screening" className="text-xs font-bold text-[#275DF5] hover:underline">
+                    Run AI Screening →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                  {[
+                    { label: "New / Submitted", val: dash?.submitted ?? 0, bar: "bg-[#275DF5]" },
+                    { label: "Under Review", val: dash?.under_review ?? 0, bar: "bg-[#6B46C1]" },
+                    { label: "Shortlisted", val: dash?.shortlisted ?? 0, bar: "bg-[#0E8A55]" },
+                    { label: "Interview", val: dash?.interviews ?? 0, bar: "bg-[#D96B27]" },
+                    { label: "Selected", val: dash?.selected ?? 0, bar: "bg-[#E0B03C]" },
+                  ].map((s) => (
+                    <div key={s.label} className="rounded-xl border border-[#E7E7F1] bg-[#F7F8FA] p-3">
+                      <div className={`h-1 w-8 rounded-full ${s.bar}`} />
+                      <p className="mt-2 font-mono text-lg font-extrabold text-[#121224]">{s.val}</p>
+                      <p className="text-[11px] font-medium text-[#474D6A]">{s.label}</p>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {/* Manage Jobs Table (Naukri Employer Style) */}
@@ -739,14 +801,16 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0F1F6] pb-4">
                   <div>
                     <h2 className="text-base font-extrabold text-[#121224]">Organization Requisitions</h2>
-                    <p className="text-xs text-[#717B9E]">Track active roles, verification status, and applicant pipelines.</p>
+                    <p className="text-xs text-[#717B9E]">Track active roles, verification status, and applicant counts.</p>
                   </div>
-                  <Link
-                    href="/recruiter/post-job"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF4FF] px-4 py-2 text-xs font-bold text-[#275DF5] hover:bg-[#DCE8FF]"
-                  >
-                    <PlusCircle className="h-3.5 w-3.5" /> Post Job
-                  </Link>
+                  {(dash?.jobs || []).length > 0 && (
+                    <Link
+                      href="/recruiter/post-job"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF4FF] px-4 py-2 text-xs font-bold text-[#275DF5] hover:bg-[#DCE8FF]"
+                    >
+                      <PlusCircle className="h-3.5 w-3.5" /> Post Job
+                    </Link>
+                  )}
                 </div>
 
                 {(dash?.jobs || []).length === 0 ? (
@@ -763,11 +827,12 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                   </div>
                 ) : (
                   <div className="mt-2 overflow-x-auto">
-                    <table className="w-full min-w-[600px] text-left text-xs">
+                    <table className="w-full min-w-[640px] text-left text-xs">
                       <thead>
                         <tr className="border-b border-[#F0F1F6] text-[10px] font-bold uppercase tracking-wider text-[#717B9E]">
                           <th className="py-3 pr-3">Role</th>
                           <th className="py-3 pr-3">Mode</th>
+                          <th className="py-3 pr-3">Applicants</th>
                           <th className="py-3 pr-3">Status</th>
                           <th className="py-3 pr-3">Verification</th>
                           <th className="py-3 text-right">Actions</th>
@@ -778,9 +843,20 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                           <tr key={j.id} className="hover:bg-[#F7F8FA]/60">
                             <td className="py-3.5 pr-3">
                               <p className="font-bold text-[#121224]">{j.title}</p>
-                              <p className="text-[11px] text-[#717B9E]">{j.city || "India"}</p>
+                              <p className="text-[11px] text-[#717B9E]">
+                                {j.city || "India"}
+                                {j.employment_type ? ` · ${j.employment_type.replace("_", " ")}` : ""}
+                              </p>
                             </td>
                             <td className="py-3.5 pr-3 capitalize text-[#474D6A]">{j.work_mode}</td>
+                            <td className="py-3.5 pr-3">
+                              <Link
+                                href="/recruiter/applicants"
+                                className="inline-flex items-center rounded-full bg-[#F5F0FF] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#6B46C1] hover:bg-[#EAE0FF]"
+                              >
+                                {j.applicants_count ?? 0}
+                              </Link>
+                            </td>
                             <td className="py-3.5 pr-3">
                               <span className="rounded-full bg-[#EEF4FF] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#275DF5]">
                                 {j.status}
@@ -795,7 +871,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                               <div className="inline-flex items-center gap-2">
                                 {j.status === "published" && (
                                   <Link
-                                    href={`/jobs/${j.id}`}
+                                    href={`/jobs/${j.slug || j.id}`}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="inline-flex items-center gap-1 rounded-full border border-[#E7E7F1] bg-white px-3 py-1 font-bold text-[#275DF5] hover:border-[#275DF5]"
@@ -807,8 +883,16 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                                   href="/recruiter/applicants"
                                   className="rounded-full bg-[#121224] px-3 py-1 font-bold text-white hover:bg-[#275DF5]"
                                 >
-                                  Applicants
+                                  Review
                                 </Link>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${j.title}`}
+                                  onClick={() => void deleteJob(j.id, j.title)}
+                                  className="rounded-full border border-[#E7E7F1] p-1.5 text-[#717B9E] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
                               </div>
                             </td>
                           </tr>
@@ -918,6 +1002,8 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
             />
             <input
               type="number"
+              min={0}
+              max={10}
               step="0.1"
               value={minCgpa}
               onChange={(e) => setMinCgpa(e.target.value)}
@@ -932,6 +1018,8 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
             />
             <input
               type="number"
+              min={0}
+              max={600}
               value={expMonths}
               onChange={(e) => setExpMonths(e.target.value)}
               placeholder="Min Exp (mos)"
@@ -942,6 +1030,8 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           <div className="grid gap-3 sm:grid-cols-2">
             <input
               type="number"
+              min={0}
+              max={1000000000}
               value={salaryMin}
               onChange={(e) => setSalaryMin(e.target.value)}
               placeholder="Min Salary (INR / year or month)"
@@ -949,6 +1039,8 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
             />
             <input
               type="number"
+              min={0}
+              max={1000000000}
               value={salaryMax}
               onChange={(e) => setSalaryMax(e.target.value)}
               placeholder="Max Salary (INR)"
@@ -967,6 +1059,13 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
             Publish Requisition
           </button>
         </form>
+      ) : tab === "opportunities" ? (
+        <RecruiterOpportunitiesPanel
+          organizationId={dash?.organization.id}
+          organizationName={dash?.organization.name}
+          onNotice={handlePanelNotice}
+          onError={handlePanelError}
+        />
       ) : tab === "screening" ? (
         <div className="space-y-5">
           {/* Dedicated AI Resume Shortlisting Page */}
@@ -1378,7 +1477,20 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
         </div>
       ) : (
         <form onSubmit={submitVerification} className="space-y-4 rounded-2xl border border-[#E7E7F1] bg-white p-6">
-          <h2 className="text-base font-extrabold text-[#061A48]">Company Verification Details</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0F1F6] pb-3.5">
+            <div>
+              <h2 className="text-base font-extrabold text-[#121224]">Company Verification Details</h2>
+              <p className="text-xs text-[#717B9E]">Submit official registration details to verify your organization badge.</p>
+            </div>
+            <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold uppercase ${
+              dash?.organization.verification_status === "verified"
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-amber-50 text-amber-800"
+            }`}>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {dash?.organization.verification_status || "Pending"}
+            </span>
+          </div>
           <input
             required
             minLength={3}

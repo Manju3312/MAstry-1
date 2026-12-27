@@ -123,8 +123,15 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       href: "/recruiter",
     },
     {
-      label: "Post a Job",
-      href: "/recruiter/post-job",
+      label: "Opportunities",
+      href: "/recruiter/opportunities",
+      items: [
+        { label: "Manage Programs", desc: "All hackathons, scholarships & events", href: "/recruiter/opportunities" },
+        { label: "Post Hackathon", desc: "Publish coding & innovation events", href: "/recruiter/opportunities?category=hackathon" },
+        { label: "Post Scholarship", desc: "Publish merit & academic grants", href: "/recruiter/opportunities?category=scholarship" },
+        { label: "Post Fellowship", desc: "Publish leadership & research programs", href: "/recruiter/opportunities?category=fellowship" },
+        { label: "Post Internship", desc: "Publish early-career internship tracks", href: "/recruiter/opportunities?category=internship" },
+      ],
     },
     {
       label: "Applicants",
@@ -162,6 +169,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       ? [
           { label: "Employer Dashboard", href: "/recruiter" },
           { label: "Post a Job", href: "/recruiter/post-job" },
+          { label: "Programs & Events", href: "/recruiter/opportunities" },
           { label: "Manage Applicants", href: "/recruiter/applicants" },
           { label: "AI Talent Screening", href: "/recruiter/screening" },
           { label: "Company Verification", href: "/recruiter/verification" },
