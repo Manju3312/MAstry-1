@@ -1,7 +1,7 @@
 [project]
 name = "mastry-platform"
 version = "1.0.0"
-description = "MAstry™ — AI-powered Career, Recruitment and Student Community Ecosystem"
+description = "MHAstry™ — AI-Powered Career, Recruitment, Opportunities & Community Platform"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0,<1.0.0",

@@ -1,7 +1,7 @@
 "use client";
 
-import StudentDashboardPage from "@/components/StudentDashboardPage";
+import CandidateDashboardPage from "@/components/CandidateDashboardPage";
 
-export default function StudentResumesRoutePage() {
-  return <StudentDashboardPage routeTab="resumes" />;
+export default function CandidateResumesRoutePage() {
+  return <CandidateDashboardPage routeTab="resumes" />;
 }

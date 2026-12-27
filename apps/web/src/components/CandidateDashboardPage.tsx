@@ -50,9 +50,9 @@ interface StudentProfileData {
   };
 }
 
-export type StudentRouteTab = "overview" | "resumes" | "applications" | "saved";
+export type CandidateRouteTab = "overview" | "resumes" | "applications" | "saved";
 
-export default function StudentDashboardPage({ routeTab = "overview" }: { routeTab?: StudentRouteTab }) {
+export default function CandidateDashboardPage({ routeTab = "overview" }: { routeTab?: CandidateRouteTab }) {
   const { user, loading: authLoading } = useAuth();
   const tab = routeTab;
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
